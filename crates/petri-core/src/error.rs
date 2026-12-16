@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{PlaceId, TransitionId};
+use crate::{ObjectId, PlaceId, TransitionId};
 
 /// Errors raised when a net refers to something that does not exist or breaks a rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +23,10 @@ pub enum Error {
     InvalidDelay(TransitionId),
     /// A transition is limited to zero channels, so it could never fire.
     NoChannels(TransitionId),
+    /// No Petri object with this id.
+    UnknownObject(ObjectId),
+    /// A reference place stands for itself, for no place, or for another reference place.
+    BadReference(PlaceId),
 }
 
 impl fmt::Display for Error {
@@ -37,6 +41,10 @@ impl fmt::Display for Error {
             Self::NotEnabled(id) => write!(f, "transition {} is not enabled", id.0),
             Self::InvalidDelay(id) => write!(f, "transition {} has an invalid delay", id.0),
             Self::NoChannels(id) => write!(f, "transition {} has no channels", id.0),
+            Self::UnknownObject(id) => write!(f, "unknown Petri object {}", id.0),
+            Self::BadReference(id) => {
+                write!(f, "reference place {} does not stand for a place", id.0)
+            }
             Self::InvalidWeight { kind, weight } => {
                 write!(f, "a `{kind}` arc cannot have weight {weight}")
             }

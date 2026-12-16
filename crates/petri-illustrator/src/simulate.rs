@@ -161,10 +161,7 @@ impl SimPanel {
         // Only the last ones are kept: do not format the rest.
         let skip = events.len().saturating_sub(TRACE_LIMIT);
         for event in &events[skip..] {
-            let name = net
-                .transitions
-                .get(event.transition.0 as usize)
-                .map_or("?", |t| t.name.as_str());
+            let name = net.qualified_transition_name(event.transition);
             let what = match event.kind {
                 EventKind::Start => "starts",
                 EventKind::End => "ends",
@@ -239,10 +236,15 @@ impl SimPanel {
             ui.label(RichText::new("Mean").weak());
             ui.label(RichText::new("Max").weak());
             ui.end_row();
-            for (i, place) in net.places.iter().enumerate() {
+            // Grouped by object; reference places share the row of their place.
+            let mut rows: Vec<usize> = (0..net.places.len())
+                .filter(|&i| net.places[i].reference.is_none())
+                .collect();
+            rows.sort_by_key(|&i| net.places[i].object);
+            for i in rows {
                 let now = run.marking().as_slice().get(i).copied().unwrap_or(0);
                 let s = stats.places.get(i).copied().unwrap_or_default();
-                ui.label(&place.name);
+                ui.label(net.qualified_place_name(crate::diagram::place_id(i)));
                 ui.label(now.to_string());
                 ui.label(format!("{:.4}", s.mean));
                 ui.label(s.max.to_string());
@@ -263,9 +265,11 @@ impl SimPanel {
                 ui.label(RichText::new("Ended").weak());
                 ui.label(RichText::new("Interrupted").weak());
                 ui.end_row();
-                for (i, transition) in net.transitions.iter().enumerate() {
+                let mut rows: Vec<usize> = (0..net.transitions.len()).collect();
+                rows.sort_by_key(|&i| net.transitions[i].object);
+                for i in rows {
                     let s = stats.transitions.get(i).copied().unwrap_or_default();
-                    ui.label(&transition.name);
+                    ui.label(net.qualified_transition_name(crate::diagram::transition_id(i)));
                     ui.label(format!("{:.4}", s.busy));
                     ui.label(s.ends.to_string());
                     ui.label(s.interrupts.to_string());

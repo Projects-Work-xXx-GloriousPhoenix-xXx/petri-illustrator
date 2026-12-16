@@ -13,14 +13,14 @@
 </div>
 
 > **Status: early development.** You can draw nets, save them, play the token game and run a
-> timed stochastic simulation with statistics; Petri-object models and PNML are next. Nothing is
+> timed stochastic simulation with statistics; divide a net into Petri objects that share places; nets open from and save to PNML, PetriObjModelPaint files included. Nothing is
 > released yet.
 
 ## What it is for
 
 - Drawing place/transition nets on a canvas and running them, step by step or as a timed
   stochastic simulation with statistics.
-- Petri-object models: nets linked into larger models, as in Petri-object modelling.
+- Petri-object models: a net divided into objects that share places through reference places, with object priorities, as in Petri-object modelling.
 - **Extensions of the formalism.** Arc kinds are pluggable. Built in so far:
   - standard arcs (solid line, filled arrowhead);
   - inhibitor arcs (small circle) — the transition fires only while the place holds fewer tokens
@@ -33,7 +33,7 @@
     negative.
 
   More kinds can be added the same way. See [how arc kinds work](docs/architecture.md#extensions-of-the-formalism).
-- Files in a native JSON format; PNML import and export are planned.
+- Files in a native JSON format, and PNML for exchange: files of PetriObjModelPaint open with their delays, priorities and information, hold and dynamic-priority arcs, and nets saved as PNML open there.
 
 ## Build from source
 
@@ -61,11 +61,13 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Turn a transition (standing / lying bar) | `R`, or *Orientation* in the panel |
 | Change an output arc into an input arc (to give it a kind) | *Reverse arc* in the panel |
 | Where a name is drawn | *Label* in the panel: one of eight directions, or auto |
+| Petri objects | Select nodes, then `Ctrl+G` (*Edit → Make Petri object*): a frame with the object's name. Drag the name to move the object, double-click it to fold the object into one box. In the panel: name, priority (higher wins when objects compete for a token), *Duplicate*, *Ungroup*, *Delete*. A node's object can also be chosen in its panel |
+| Shared places | Select a place, then *Use in* another object: a reference place (dashed circle) in that object shares the place's tokens. Draw its arcs like any place's. Deleting a place deletes its references |
 | Light / dark theme | *View → Theme* (remembered) |
 | Delete | `Del` or the button in the panel; deletes everything selected |
 | Pan / zoom | Scroll, or drag with the right or middle button (with the Place, Transition and Arc tools also the left one); `Ctrl` + scroll to zoom; `F` fits the net to the window |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Y` |
-| Files | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` (native JSON); *File → Open Recent* lists the last 10 files |
+| Files | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S`: native JSON, or PNML for a `.pnml` file (pages are Petri objects); *File → Open Recent* lists the last 10 files |
 | Tokens | Up to 9 are drawn as dots, more as a number, shortened from 1000 on: `1.5k`, `100M`; in the panel you can type `250k` or `1.5M` |
 | Token game | **Token game**: enabled transitions are green, the most preferred one brighter; click one to fire it, or **Step** |
 | Channels of a transition | *Channels* in the panel: unlimited (as many firings at once as the tokens allow) or a number; a firing transition shows a dot per firing in progress, more than three as a number |

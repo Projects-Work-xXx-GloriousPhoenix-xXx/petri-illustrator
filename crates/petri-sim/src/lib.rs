@@ -1,6 +1,6 @@
 //! Simulation of Petri nets: the order of preference for the token game, and the timed,
-//! event-driven [`Simulation`] with delays, hold arcs, statistics and seeded random choice.
-//! Petri-object models and multi-channel transitions come later.
+//! event-driven [`Simulation`] with delays, hold arcs, multi-channel transitions, Petri objects,
+//! statistics and seeded random choice.
 
 mod engine;
 mod rng;
@@ -9,8 +9,8 @@ pub use engine::{Event, EventKind, PlaceStats, SimError, Simulation, Statistics,
 
 use petri_core::{ArcKindRegistry, Error, Marking, Net, TransitionId};
 
-/// Transitions enabled in `marking`, most preferred first: by dynamic priority, then by static
-/// priority, then by id. Ties after the priorities are to be broken at random by the engine.
+/// Transitions enabled in `marking`, most preferred first: by the priority of their Petri object,
+/// then by dynamic priority, then by static priority, then by id. Ties after the priorities are to be broken at random by the engine.
 ///
 /// # Errors
 /// An unknown transition, place or arc kind in `net`.
@@ -25,11 +25,11 @@ pub fn enabled_by_preference(
         if net.is_enabled(t, marking, registry)? {
             let dynamic = net.dynamic_priority(t, marking, registry)?;
             let fixed = net.transition(t)?.priority;
-            enabled.push((dynamic, fixed, t));
+            enabled.push(((net.object_priority(t), dynamic, fixed), t));
         }
     }
-    enabled.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
-    Ok(enabled.into_iter().map(|(_, _, t)| t).collect())
+    enabled.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    Ok(enabled.into_iter().map(|(_, t)| t).collect())
 }
 
 #[cfg(test)]
