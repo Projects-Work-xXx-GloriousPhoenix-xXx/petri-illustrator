@@ -21,6 +21,8 @@ pub enum Error {
     InvalidWeight { kind: String, weight: i64 },
     /// A transition's delay has a negative or non-finite parameter.
     InvalidDelay(TransitionId),
+    /// A transition is limited to zero channels, so it could never fire.
+    NoChannels(TransitionId),
 }
 
 impl fmt::Display for Error {
@@ -34,6 +36,7 @@ impl fmt::Display for Error {
             }
             Self::NotEnabled(id) => write!(f, "transition {} is not enabled", id.0),
             Self::InvalidDelay(id) => write!(f, "transition {} has an invalid delay", id.0),
+            Self::NoChannels(id) => write!(f, "transition {} has no channels", id.0),
             Self::InvalidWeight { kind, weight } => {
                 write!(f, "a `{kind}` arc cannot have weight {weight}")
             }
