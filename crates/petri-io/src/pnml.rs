@@ -1,0 +1,819 @@
+//! PNML (ISO/IEC 15909-2) for place/transition nets, with the extensions of PetriObjModelPaint.
+//!
+//! Reading takes the standard parts (places, transitions, arcs, names, markings, positions, arc
+//! inscriptions) and the `toolspecific` elements of PetriObjModelPaint (`tool="PetriObjModel"`):
+//! delays, priorities, and information, hold and dynamic-priority arcs. Pages are Petri objects,
+//! and reference places (`referencePlace`) stand for the place they refer to.
+//!
+//! Writing produces the same PetriObjModelPaint elements, a page per object, so the net opens
+//! there too. What PetriObjModelPaint has no element for (inhibitor arcs, channels, label positions,
+//! orientation) goes into a separate `toolspecific tool="petri-illustrator"` element, which
+//! other tools skip.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use petri_core::{
+    Delay, Direction, LabelPosition, Net, ObjectId, Orientation, PlaceId, TransitionId,
+};
+
+const NAMESPACE: &str = "http://www.pnml.org/version-2009/grammar/pnml";
+const PT_NET: &str = "http://www.pnml.org/version-2009/grammar/ptnet";
+const PETRI_OBJ: &str = "PetriObjModel";
+const PETRI_OBJ_VERSION: &str = "2.8.1";
+const OURS: &str = "petri-illustrator";
+
+/// Errors when reading PNML.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum PnmlError {
+    /// Not well-formed XML.
+    Xml(roxmltree::Error),
+    /// Well-formed, but not a PNML net this reader understands.
+    Invalid(String),
+}
+
+impl std::fmt::Display for PnmlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Xml(e) => write!(f, "invalid XML: {e}"),
+            Self::Invalid(why) => write!(f, "invalid PNML: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for PnmlError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Xml(e) => Some(e),
+            Self::Invalid(_) => None,
+        }
+    }
+}
+
+impl From<roxmltree::Error> for PnmlError {
+    fn from(e: roxmltree::Error) -> Self {
+        Self::Xml(e)
+    }
+}
+
+/// A net read from PNML, with what could not be carried over.
+#[derive(Debug)]
+pub struct Imported {
+    pub net: Net,
+    /// Parts of the file that were skipped or changed, in words, for the user.
+    pub warnings: Vec<String>,
+}
+
+// ---- reading -----------------------------------------------------------------------------------
+
+type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
+
+fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
+    node.children().find(|c| c.has_tag_name(name))
+}
+
+/// The text of `<name><text>…</text></name>` and the like.
+fn text_of(node: Node<'_, '_>, name: &str) -> Option<String> {
+    let text = child(child(node, name)?, "text")?.text()?;
+    Some(text.trim().to_owned())
+}
+
+/// `toolspecific` children of `node` for `tool`.
+fn tool<'a, 'i>(node: Node<'a, 'i>, tool: &'a str) -> impl Iterator<Item = Node<'a, 'i>> + 'a {
+    node.children()
+        .filter(move |c| c.has_tag_name("toolspecific") && c.attribute("tool") == Some(tool))
+        .flat_map(|t| t.children().filter(Node::is_element))
+}
+
+/// The value of the element `name` in the `toolspecific` of `tool`.
+fn tool_value(node: Node<'_, '_>, tool_name: &str, name: &str) -> Option<String> {
+    tool(node, tool_name)
+        .find(|c| c.has_tag_name(name))
+        .and_then(|c| c.text())
+        .map(|t| t.trim().to_owned())
+}
+
+fn position(node: Node<'_, '_>) -> [f32; 2] {
+    let Some(p) = child(node, "graphics").and_then(|g| child(g, "position")) else {
+        return [0.0, 0.0];
+    };
+    let coord = |name| {
+        p.attribute(name)
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .unwrap_or(0.0)
+    };
+    [coord("x"), coord("y")]
+}
+
+fn kebab<T: serde::de::DeserializeOwned>(value: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(value.to_owned())).ok()
+}
+
+/// Reads a PNML document. Several nets: the first is read. Pages are merged.
+///
+/// # Errors
+/// Not XML, no net, or arcs that do not join a place and a transition.
+pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
+    let doc = roxmltree::Document::parse(text)?;
+    let root = doc.root_element();
+    if !root.has_tag_name("pnml") {
+        return Err(PnmlError::Invalid("the root element is not <pnml>".into()));
+    }
+    let net_node = child(root, "net").ok_or_else(|| PnmlError::Invalid("no <net>".into()))?;
+    let mut warnings = Vec::new();
+    if let Some(kind) = net_node.attribute("type")
+        && !kind.ends_with("/ptnet")
+    {
+        warnings.push(format!(
+            "The net type is {kind}; it is read as a place/transition net."
+        ));
+    }
+
+    let name = text_of(net_node, "name")
+        .or_else(|| net_node.attribute("id").map(str::to_owned))
+        .unwrap_or_default();
+    let mut net = Net::new(name);
+
+    // Nodes are in the net itself or in pages, which may nest.
+    let nodes: Vec<Node<'_, '_>> = net_node
+        .descendants()
+        .filter(|n| n.is_element() && n.ancestors().filter(|a| a.has_tag_name("net")).count() == 1)
+        .collect();
+    // Pages are Petri objects, except PetriObjModelPaint's page of free elements, and a lone
+    // page that does not say it is an object.
+    let pages: Vec<Node<'_, '_>> = nodes
+        .iter()
+        .copied()
+        .filter(|n| n.has_tag_name("page"))
+        .collect();
+    let mut objects: HashMap<roxmltree::NodeId, ObjectId> = HashMap::new();
+    for page in &pages {
+        let info = tool(*page, PETRI_OBJ).find(|c| c.has_tag_name("petriObject"));
+        if info.and_then(|i| i.attribute("modelId")) == Some("free")
+            || (info.is_none() && pages.len() == 1)
+        {
+            continue;
+        }
+        let name = info
+            .and_then(|i| i.attribute("name"))
+            .map(str::to_owned)
+            .or_else(|| text_of(*page, "name"))
+            .or_else(|| page.attribute("id").map(str::to_owned))
+            .unwrap_or_default();
+        let priority = info
+            .and_then(|i| i.attribute("priority"))
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0);
+        let object = net.add_object(name, priority);
+        net.objects[object.0 as usize].collapsed =
+            info.and_then(|i| i.attribute("contentVisible")) == Some("false");
+        objects.insert(page.id(), object);
+    }
+    // The object of a node: that of the nearest page that is one.
+    let object_of = |node: Node<'_, '_>| {
+        node.ancestors()
+            .filter(|a| a.has_tag_name("page"))
+            .find_map(|a| objects.get(&a.id()).copied())
+    };
+
+    let mut place_ids: HashMap<&str, PlaceId> = HashMap::new();
+    let mut transition_ids: HashMap<&str, TransitionId> = HashMap::new();
+
+    for node in nodes.iter().filter(|n| n.has_tag_name("place")) {
+        let Some(id) = node.attribute("id") else {
+            continue;
+        };
+        let tokens = text_of(*node, "initialMarking")
+            .and_then(|t| t.parse::<u64>().ok())
+            .unwrap_or(0);
+        let name = text_of(*node, "name").unwrap_or_else(|| id.to_owned());
+        let place = net.add_place(name, tokens);
+        let p = &mut net.places[place.0 as usize];
+        p.position = position(*node);
+        if let Some(label) = tool_value(*node, OURS, "label").and_then(|v| kebab(&v)) {
+            p.label = label;
+        }
+        p.object = object_of(*node);
+        place_ids.insert(id, place);
+    }
+
+    // Reference places stand for the place they refer to; references may chain.
+    let references: HashMap<&str, &str> = nodes
+        .iter()
+        .filter(|n| n.has_tag_name("referencePlace"))
+        .filter_map(|n| Some((n.attribute("id")?, n.attribute("ref")?)))
+        .collect();
+    for node in nodes.iter().filter(|n| n.has_tag_name("referencePlace")) {
+        let Some(reference) = node.attribute("id") else {
+            continue;
+        };
+        let mut target = reference;
+        for _ in 0..=references.len() {
+            match references.get(target) {
+                Some(next) => target = next,
+                None => break,
+            }
+        }
+        let Some(&original) = place_ids.get(target) else {
+            warnings.push(format!(
+                "Reference place {reference} refers to no place; its arcs are skipped."
+            ));
+            continue;
+        };
+        let name = net.places[original.0 as usize].name.clone();
+        let place = net.add_place(name, 0);
+        let p = &mut net.places[place.0 as usize];
+        p.reference = Some(original);
+        p.position = position(*node);
+        p.object = object_of(*node);
+        if let Some(label) = tool_value(*node, OURS, "label").and_then(|v| kebab(&v)) {
+            p.label = label;
+        }
+        place_ids.insert(reference, place);
+    }
+
+    for node in nodes.iter().filter(|n| n.has_tag_name("transition")) {
+        let Some(id) = node.attribute("id") else {
+            continue;
+        };
+        let name = text_of(*node, "name").unwrap_or_else(|| id.to_owned());
+        let priority = tool_value(*node, PETRI_OBJ, "priority")
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+        let transition = net.add_transition(name.clone(), priority);
+        let t = &mut net.transitions[transition.0 as usize];
+        t.position = position(*node);
+        t.delay = read_delay(*node, &name, &mut warnings);
+        if let Some(label) = tool_value(*node, OURS, "label").and_then(|v| kebab(&v)) {
+            t.label = label;
+        }
+        if let Some(orientation) =
+            tool_value(*node, OURS, "orientation").and_then(|v| kebab::<Orientation>(&v))
+        {
+            t.orientation = orientation;
+        }
+        t.channels = tool_value(*node, OURS, "channels").and_then(|v| v.parse().ok());
+        t.object = object_of(*node);
+        transition_ids.insert(id, transition);
+    }
+
+    for node in nodes.iter().filter(|n| n.has_tag_name("arc")) {
+        read_arc(*node, &place_ids, &transition_ids, &mut net, &mut warnings)?;
+    }
+
+    Ok(Imported { net, warnings })
+}
+
+/// The delay of a PetriObjModelPaint transition.
+fn read_delay(node: Node<'_, '_>, name: &str, warnings: &mut Vec<String>) -> Delay {
+    let number = |tag| {
+        tool_value(node, PETRI_OBJ, tag)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+    };
+    let mean = number("delayMeanValue").or_else(|| number("timeDelay"));
+    let Some(mean) = mean else {
+        return Delay::default();
+    };
+    let deviation = number("standardDeviation").unwrap_or(0.0);
+    match tool_value(node, PETRI_OBJ, "distribution").as_deref() {
+        None | Some("" | "null" | "const") => Delay::Constant { value: mean },
+        Some("exp") => Delay::Exponential { mean },
+        Some("unif") => Delay::Uniform {
+            mean,
+            spread: deviation,
+        },
+        Some(other) => {
+            warnings.push(format!(
+                "{name}: the {other} distribution is not supported yet; a constant delay of \
+                 {mean} is used."
+            ));
+            Delay::Constant { value: mean }
+        }
+    }
+}
+
+fn read_arc(
+    node: Node<'_, '_>,
+    places: &HashMap<&str, PlaceId>,
+    transitions: &HashMap<&str, TransitionId>,
+    net: &mut Net,
+    warnings: &mut Vec<String>,
+) -> Result<(), PnmlError> {
+    let (Some(source), Some(target)) = (node.attribute("source"), node.attribute("target")) else {
+        return Err(PnmlError::Invalid("an arc without source or target".into()));
+    };
+    let weight = text_of(node, "inscription")
+        .and_then(|t| t.parse::<i64>().ok())
+        .unwrap_or(1);
+    let flag = |tag| tool_value(node, PETRI_OBJ, tag).as_deref() == Some("true");
+    let dynamic =
+        tool_value(node, PETRI_OBJ, "dynamicPriority").and_then(|v| v.parse::<i64>().ok());
+    let ours = tool_value(node, OURS, "kind");
+
+    match (
+        places.get(source),
+        transitions.get(target),
+        transitions.get(source),
+        places.get(target),
+    ) {
+        (Some(&place), Some(&transition), _, _) => {
+            let (kind, weight) = match (ours.as_deref(), dynamic) {
+                (Some(kind), _) => (kind.to_owned(), weight),
+                (None, Some(w)) if w != 0 => ("dynamic-priority".to_owned(), w),
+                (None, _) if flag("hold") => ("hold".to_owned(), weight),
+                (None, _) if flag("informational") => ("information".to_owned(), weight),
+                (None, _) => ("standard".to_owned(), weight),
+            };
+            net.add_input(place, transition, weight, &kind);
+        }
+        (_, _, Some(&transition), Some(&place)) => {
+            if flag("informational") || dynamic.is_some() || ours.is_some() {
+                warnings.push(format!(
+                    "Arc {}: an output arc can only be standard; it was read as one.",
+                    node.attribute("id").unwrap_or("?")
+                ));
+            }
+            net.add_output(transition, place, weight.max(1));
+        }
+        _ => {
+            if places.contains_key(source) == places.contains_key(target) {
+                return Err(PnmlError::Invalid(format!(
+                    "arc {} does not join a place and a transition",
+                    node.attribute("id").unwrap_or("?")
+                )));
+            }
+            warnings.push(format!(
+                "Arc {} has an end that is not in the file; it is skipped.",
+                node.attribute("id").unwrap_or("?")
+            ));
+        }
+    }
+    Ok(())
+}
+
+// ---- writing -----------------------------------------------------------------------------------
+
+/// `text` with the five XML special characters escaped.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn kebab_name<T: serde::Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(s)) => s,
+        _ => String::new(),
+    }
+}
+
+/// Writes `net` as PNML, readable by PetriObjModelPaint and by [`from_pnml`].
+#[must_use]
+pub fn to_pnml(net: &Net) -> String {
+    // `write!` to a String cannot fail.
+    let mut out = String::new();
+    let mut line = |indent: usize, text: &str| {
+        let _ = writeln!(out, "{:width$}{text}", "", width = indent * 2);
+    };
+    line(0, r#"<?xml version="1.0" encoding="UTF-8"?>"#);
+    line(0, &format!(r#"<pnml xmlns="{NAMESPACE}">"#));
+    line(1, &format!(r#"<net id="net" type="{PT_NET}">"#));
+    line(
+        2,
+        &format!("<name><text>{}</text></name>", escape(&net.name)),
+    );
+    let pobj = format!(r#"<toolspecific tool="{PETRI_OBJ}" version="{PETRI_OBJ_VERSION}">"#);
+    let ours = format!(r#"<toolspecific tool="{OURS}" version="1">"#);
+    // One page per object, after a page of the nodes outside objects.
+    let mut pages: Vec<Option<ObjectId>> = vec![None];
+    pages.extend((0..net.objects.len()).map(|i| Some(ObjectId(index(i)))));
+    let with_objects = !net.objects.is_empty();
+    for (number, page) in pages.into_iter().enumerate() {
+        let in_page_place = |p: &petri_core::Place| p.object == page;
+        let in_page_transition = |t: &petri_core::Transition| t.object == page;
+        if with_objects
+            && page.is_none()
+            && !net.places.iter().any(in_page_place)
+            && !net.transitions.iter().any(in_page_transition)
+        {
+            continue;
+        }
+        line(2, &format!(r#"<page id="object{number}">"#));
+        if with_objects {
+            let (name, priority, model, visible) = match page {
+                Some(o) => {
+                    let object = &net.objects[o.0 as usize];
+                    (
+                        object.name.as_str(),
+                        object.priority,
+                        None,
+                        !object.collapsed,
+                    )
+                }
+                None => ("Free elements", 0, Some("free"), true),
+            };
+            line(3, &format!("<name><text>{}</text></name>", escape(name)));
+            line(3, &pobj);
+            let model = model
+                .map(|m| format!(r#" modelId="{m}""#))
+                .unwrap_or_default();
+            line(
+                4,
+                &format!(
+                    r#"<petriObject contentVisible="{visible}" index="{number}"{model} name="{}" priority="{priority}"/>"#,
+                    escape(name)
+                ),
+            );
+            line(3, "</toolspecific>");
+        }
+        write_page(net, page, &mut line, &pobj, &ours);
+        line(2, "</page>");
+    }
+    line(1, "</net>");
+    line(0, "</pnml>");
+    out
+}
+
+/// Writes the places, transitions and arcs of one page: the nodes of object `page`, or those
+/// outside objects. Arcs go with their transitions.
+fn write_page(
+    net: &Net,
+    page: Option<ObjectId>,
+    line: &mut impl FnMut(usize, &str),
+    pobj: &str,
+    ours: &str,
+) {
+    let position = |p: [f32; 2]| {
+        format!(
+            r#"<graphics><position x="{}" y="{}"/></graphics>"#,
+            p[0].round(),
+            p[1].round()
+        )
+    };
+
+    for (i, place) in net.places.iter().enumerate() {
+        if place.object != page {
+            continue;
+        }
+        if let Some(target) = place.reference {
+            line(
+                3,
+                &format!(r#"<referencePlace id="p{i}" ref="p{}">"#, target.0),
+            );
+            line(
+                4,
+                &format!(
+                    "<name><text>{}</text></name>",
+                    escape(net.place_name(target))
+                ),
+            );
+            line(4, pobj);
+            line(5, "<referenceRole>fusion</referenceRole>");
+            line(4, "</toolspecific>");
+            if place.label != LabelPosition::Auto {
+                line(4, ours);
+                line(5, &format!("<label>{}</label>", kebab_name(&place.label)));
+                line(4, "</toolspecific>");
+            }
+            line(4, &position(place.position));
+            line(3, "</referencePlace>");
+            continue;
+        }
+        line(3, &format!(r#"<place id="p{i}">"#));
+        line(
+            4,
+            &format!("<name><text>{}</text></name>", escape(&place.name)),
+        );
+        if place.initial_tokens > 0 {
+            line(
+                4,
+                &format!(
+                    "<initialMarking><text>{}</text></initialMarking>",
+                    place.initial_tokens
+                ),
+            );
+        }
+        if place.label != LabelPosition::Auto {
+            line(4, ours);
+            line(5, &format!("<label>{}</label>", kebab_name(&place.label)));
+            line(4, "</toolspecific>");
+        }
+        line(4, &position(place.position));
+        line(3, "</place>");
+    }
+
+    for (i, t) in net.transitions.iter().enumerate() {
+        if t.object != page {
+            continue;
+        }
+        line(3, &format!(r#"<transition id="t{i}">"#));
+        line(4, &format!("<name><text>{}</text></name>", escape(&t.name)));
+        let (mean, deviation, law) = match t.delay {
+            Delay::Constant { value } => (value, 0.0, None),
+            Delay::Uniform { mean, spread } => (mean, spread, Some("unif")),
+            Delay::Exponential { mean } => (mean, 0.0, Some("exp")),
+        };
+        line(4, pobj);
+        line(5, &format!("<timeDelay>{mean:?}</timeDelay>"));
+        line(5, &format!("<delayMeanValue>{mean:?}</delayMeanValue>"));
+        if deviation != 0.0 {
+            line(
+                5,
+                &format!("<standardDeviation>{deviation:?}</standardDeviation>"),
+            );
+        }
+        if t.priority != 0 {
+            line(5, &format!("<priority>{}</priority>", t.priority));
+        }
+        if let Some(law) = law {
+            line(5, &format!("<distribution>{law}</distribution>"));
+        }
+        line(4, "</toolspecific>");
+        let extras = [
+            (t.label != LabelPosition::Auto)
+                .then(|| format!("<label>{}</label>", kebab_name(&t.label))),
+            (t.orientation != Orientation::Vertical)
+                .then(|| format!("<orientation>{}</orientation>", kebab_name(&t.orientation))),
+            t.channels.map(|c| format!("<channels>{c}</channels>")),
+        ];
+        if extras.iter().any(Option::is_some) {
+            line(4, ours);
+            for extra in extras.into_iter().flatten() {
+                line(5, &extra);
+            }
+            line(4, "</toolspecific>");
+        }
+        line(4, &position(t.position));
+        line(3, "</transition>");
+    }
+
+    for (i, arc) in net.arcs.iter().enumerate() {
+        // An arc goes with its transition.
+        if net
+            .transitions
+            .get(arc.transition.0 as usize)
+            .map(|t| t.object)
+            != Some(page)
+        {
+            continue;
+        }
+        let (p, t) = (
+            format!("p{}", arc.place.0),
+            format!("t{}", arc.transition.0),
+        );
+        let (source, target) = match arc.direction {
+            Direction::Input => (p, t),
+            Direction::Output => (t, p),
+        };
+        line(
+            3,
+            &format!(r#"<arc id="a{i}" source="{source}" target="{target}">"#),
+        );
+        // PetriObjModelPaint keeps the dynamic-priority factor apart from the inscription.
+        let dynamic = arc.direction == Direction::Input && arc.kind == "dynamic-priority";
+        let inscription = if dynamic { 1 } else { arc.weight };
+        line(
+            4,
+            &format!("<inscription><text>{inscription}</text></inscription>"),
+        );
+        if arc.direction == Direction::Input {
+            match arc.kind.as_str() {
+                "standard" => {}
+                "information" => {
+                    line(4, pobj);
+                    line(5, "<informational>true</informational>");
+                    line(4, "</toolspecific>");
+                }
+                "hold" => {
+                    line(4, pobj);
+                    line(5, "<informational>true</informational>");
+                    line(5, "<hold>true</hold>");
+                    line(4, "</toolspecific>");
+                }
+                "dynamic-priority" => {
+                    line(4, pobj);
+                    line(5, "<informational>true</informational>");
+                    line(
+                        5,
+                        &format!("<dynamicPriority>{}</dynamicPriority>", arc.weight),
+                    );
+                    line(4, "</toolspecific>");
+                }
+                other => {
+                    line(4, ours);
+                    line(5, &format!("<kind>{}</kind>", escape(other)));
+                    line(4, "</toolspecific>");
+                }
+            }
+        }
+        line(3, "</arc>");
+    }
+}
+
+fn index(i: usize) -> u32 {
+    u32::try_from(i).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use petri_core::ArcKindRegistry;
+
+    use super::*;
+
+    /// A trimmed file as PetriObjModelPaint writes it.
+    const PETRI_OBJ_FILE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<pnml xmlns="http://www.pnml.org/version-2009/grammar/pnml">
+  <net id="cw" type="http://www.pnml.org/version-2009/grammar/ptnet">
+    <name><text>cw &amp; co</text></name>
+    <page id="object0">
+      <place id="p-ready"><name><text>Ready</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <graphics><position x="-540" y="-40"/></graphics></place>
+      <place id="p-store"><name><text>Storage</text></name>
+        <graphics><position x="-370" y="-42"/></graphics></place>
+      <transition id="t-recv"><name><text>Receive</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>9.0</timeDelay><delayMeanValue>9.0</delayMeanValue>
+          <standardDeviation>5.0</standardDeviation><priority>2</priority>
+          <distribution>unif</distribution>
+        </toolspecific>
+        <graphics><position x="-455" y="-41"/></graphics></transition>
+      <arc id="a1" source="p-ready" target="t-recv"><inscription><text>1</text></inscription></arc>
+      <arc id="a2" source="t-recv" target="p-store"><inscription><text>3</text></inscription></arc>
+    </page>
+    <page id="object1">
+      <referencePlace id="p-ref" ref="p-store"><name><text>Storage</text></name></referencePlace>
+      <transition id="t-serve"><name><text>Serve</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>2.0</timeDelay><delayMeanValue>2.0</delayMeanValue>
+          <distribution>exp</distribution>
+        </toolspecific></transition>
+      <arc id="a3" source="p-ref" target="t-serve"><inscription><text>1</text></inscription>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <informational>true</informational><hold>true</hold>
+        </toolspecific></arc>
+      <arc id="a4" source="p-ready" target="t-serve"><inscription><text>1</text></inscription>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <informational>true</informational><dynamicPriority>-1</dynamicPriority>
+        </toolspecific></arc>
+      <arc id="a5" source="p-store" target="t-serve"><inscription><text>1</text></inscription>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <informational>true</informational>
+        </toolspecific></arc>
+    </page>
+  </net>
+</pnml>"#;
+
+    #[test]
+    fn reads_a_petri_obj_model_paint_file() {
+        let Imported { net, warnings } = from_pnml(PETRI_OBJ_FILE).unwrap();
+        assert_eq!(net.name, "cw & co");
+        // Two pages, so two objects; the reference place is a place of its own.
+        assert_eq!(net.objects.len(), 2);
+        assert_eq!(net.places.len(), 3);
+        assert_eq!(net.places[2].reference, Some(PlaceId(1)));
+        assert_eq!(net.places[2].object, Some(ObjectId(1)));
+        assert_eq!(net.place_name(PlaceId(2)), "Storage");
+        assert_eq!(net.transitions[1].object, Some(ObjectId(1)));
+        assert_eq!(net.places[0].initial_tokens, 1);
+        assert_eq!(net.places[0].position, [-540.0, -40.0]);
+        let receive = &net.transitions[0];
+        assert_eq!(receive.priority, 2);
+        assert_eq!(
+            receive.delay,
+            Delay::Uniform {
+                mean: 9.0,
+                spread: 5.0
+            }
+        );
+        assert_eq!(net.transitions[1].delay, Delay::Exponential { mean: 2.0 });
+
+        let kinds: Vec<(&str, i64)> = net
+            .arcs
+            .iter()
+            .map(|a| (a.kind.as_str(), a.weight))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("standard", 1),
+                ("standard", 3),
+                ("hold", 1),
+                ("dynamic-priority", -1),
+                ("information", 1)
+            ]
+        );
+        // The hold arc starts at the reference place, which shares the storage's tokens.
+        assert_eq!(net.arcs[2].place, PlaceId(2));
+        assert_eq!(net.resolve(net.arcs[2].place), PlaceId(1));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        net.validate(&ArcKindRegistry::with_builtins()).unwrap();
+    }
+
+    #[test]
+    fn round_trip_keeps_the_net() {
+        let mut net = Net::new("a <net> & \"quotes\"");
+        let p = net.add_place("P1", 4);
+        let q = net.add_place("P2", 0);
+        let t = net.add_transition("T", -3);
+        net.add_input(p, t, 2, "standard");
+        net.add_input(q, t, 1, "inhibitor");
+        net.add_input(q, t, -2, "dynamic-priority");
+        net.add_input(p, t, 1, "hold");
+        net.add_input(p, t, 1, "information");
+        net.add_output(t, q, 5);
+        net.places[0].position = [10.0, -20.0];
+        net.places[1].label = LabelPosition::NorthEast;
+        let tr = &mut net.transitions[0];
+        tr.delay = Delay::Exponential { mean: 0.75 };
+        tr.orientation = Orientation::Horizontal;
+        tr.channels = Some(2);
+        tr.label = LabelPosition::West;
+
+        let back = from_pnml(&to_pnml(&net)).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert_eq!(back.net, net);
+    }
+
+    #[test]
+    fn round_trip_keeps_objects_and_references() {
+        let mut net = Net::new("objects");
+        let source = net.add_object("Source & Co", 2);
+        let sink = net.add_object("Sink", 0);
+        net.objects[sink.0 as usize].collapsed = true;
+        let free = net.add_place("Free", 1);
+        let queue = net.add_place("Queue", 3);
+        net.places[queue.0 as usize].object = Some(source);
+        let reference = net.add_place("Queue", 0);
+        net.places[reference.0 as usize].object = Some(sink);
+        net.places[reference.0 as usize].reference = Some(queue);
+        net.places[reference.0 as usize].label = LabelPosition::South;
+        let serve = net.add_transition("Serve", 0);
+        net.transitions[serve.0 as usize].object = Some(sink);
+        net.add_input(reference, serve, 1, "standard");
+        net.add_output(serve, free, 1);
+
+        let text = to_pnml(&net);
+        assert!(text.contains("<referencePlace"), "{text}");
+        let back = from_pnml(&text).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        // Objects keep their ids; places may come back in another order (page by page), so
+        // compare them without their ids.
+        assert_eq!(back.net.objects, net.objects);
+        let summary = |n: &Net| {
+            let mut places: Vec<_> = n
+                .places
+                .iter()
+                .map(|p| {
+                    (
+                        p.name.clone(),
+                        p.object,
+                        p.reference.map(|r| n.places[r.0 as usize].name.clone()),
+                        p.initial_tokens,
+                        p.label,
+                    )
+                })
+                .collect();
+            places.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+            places
+        };
+        assert_eq!(summary(&back.net), summary(&net));
+        let arc = &back.net.arcs[0];
+        assert_eq!(back.net.place_name(arc.place), "Queue");
+        assert!(back.net.places[arc.place.0 as usize].reference.is_some());
+    }
+
+    #[test]
+    fn errors_are_reported() {
+        assert!(matches!(from_pnml("<pnml"), Err(PnmlError::Xml(_))));
+        assert!(matches!(from_pnml("<other/>"), Err(PnmlError::Invalid(_))));
+        let two_places = r#"<pnml><net id="n"><place id="a"/><place id="b"/>
+            <arc id="x" source="a" target="b"/></net></pnml>"#;
+        assert!(matches!(from_pnml(two_places), Err(PnmlError::Invalid(_))));
+    }
+
+    #[test]
+    fn an_unsupported_distribution_becomes_a_constant_with_a_warning() {
+        let text = r#"<pnml><net id="n"><transition id="t"><name><text>T</text></name>
+            <toolspecific tool="PetriObjModel" version="2.8.1">
+            <delayMeanValue>4.0</delayMeanValue><distribution>norm</distribution>
+            </toolspecific></transition></net></pnml>"#;
+        let imported = from_pnml(text).unwrap();
+        assert_eq!(
+            imported.net.transitions[0].delay,
+            Delay::Constant { value: 4.0 }
+        );
+        assert_eq!(imported.warnings.len(), 1);
+    }
+}

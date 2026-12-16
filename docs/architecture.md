@@ -8,7 +8,7 @@ crates/
   petri-core/         model: places, transitions, arcs, markings, firing rules,
                       arc kinds (ArcKind trait + ArcKindRegistry)
   petri-sim/          simulation: token game now; event-driven stochastic engine next
-  petri-io/           files: native JSON format now; PNML import/export next
+  petri-io/           files: native JSON format and PNML
   petri-illustrator/  desktop app (egui/eframe): canvas editor, simulation runs, charts
 ```
 
@@ -55,15 +55,27 @@ hooks that the simulation engine calls; those hooks belong to the arc kind, not 
 - statistics after an optional warm-up: time-weighted mean and max tokens per place; busy share,
   ended and interrupted firings per transition; a trace of events.
 
-Planned: Petri objects (nets linked through shared places, with object priorities), more delay
-laws.
+Petri objects: a net may be divided into objects (`Net::objects`; each place and transition
+names its object, or none). Objects share tokens only through reference places: a place with
+`reference` set stands for another place and uses its tokens (`Net::resolve`), so the firing rules
+see one place. In a conflict the object priority decides first, then dynamic and static priority,
+then chance. Statistics and the trace name transitions and places `Object.Name`.
+
+Planned: templates (an object as a pattern with instances), more delay laws.
 
 ## Files
 
 - **Native:** JSON with a format tag and version (`petri-illustrator`, version 1). Holds everything,
   including layout and extension arcs.
-- **PNML (planned):** import and export of place/transition nets; extension arcs and timing go into
-  `toolspecific` elements so other tools can still open the net.
+- **PNML:** place/transition nets (ISO/IEC 15909-2) with the `toolspecific` elements of
+  PetriObjModelPaint (`tool="PetriObjModel"`): `timeDelay`, `delayMeanValue`,
+  `standardDeviation`, `distribution` (`exp`, `unif`), `priority`; arcs with `informational`,
+  `hold` and `dynamicPriority`. What PetriObjModelPaint has no element for (inhibitor arcs and
+  other kinds, channels, label positions, orientation) is written to
+  `toolspecific tool="petri-illustrator"`, which other tools skip. Pages are Petri objects (with
+  the `petriObject` name, priority and folding of PetriObjModelPaint; its page of free elements is
+  no object), and `referencePlace` elements reference places. Other distributions are read as
+  constants, with a warning.
 
 ## Testing the engine
 

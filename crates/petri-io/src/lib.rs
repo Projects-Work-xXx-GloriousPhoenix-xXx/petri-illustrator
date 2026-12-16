@@ -1,7 +1,12 @@
 //! Reading and writing nets.
 //!
 //! The native format is JSON with a format tag and version, so files stay readable when the
-//! model grows. PNML import and export are planned.
+//! model grows. PNML ([`from_pnml`], [`to_pnml`]) is for exchange with other tools, among them
+//! PetriObjModelPaint.
+
+mod pnml;
+
+pub use pnml::{Imported, PnmlError, from_pnml, to_pnml};
 
 use petri_core::Net;
 use serde::{Deserialize, Serialize};

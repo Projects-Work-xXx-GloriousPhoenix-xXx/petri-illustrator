@@ -105,7 +105,10 @@ fn rect_for(shape: NodeShape, dir: Vec2, size: Vec2) -> Rect {
 
 /// Places the labels of all nodes. `size_of` gives each label's size in diagram units.
 pub(crate) fn place(net: &Net, paths: &[ArcPath], size_of: impl Fn(Node) -> Vec2) -> Vec<Label> {
-    let shapes: Vec<(Node, NodeShape)> = diagram::nodes(net).map(|n| (n, n.shape(net))).collect();
+    let shapes: Vec<(Node, NodeShape)> = diagram::nodes(net)
+        .filter(|n| n.visible(net))
+        .map(|n| (n, n.shape(net)))
+        .collect();
     let segments: Vec<(Pos2, Pos2)> = paths
         .iter()
         .flat_map(|p| p.points.windows(2).map(|w| (w[0], w[1])))

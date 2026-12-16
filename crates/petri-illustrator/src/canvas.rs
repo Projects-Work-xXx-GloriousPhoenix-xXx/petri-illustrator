@@ -7,7 +7,7 @@ use eframe::egui::{
 use petri_core::{Arc, Delay, Direction, TransitionId};
 
 use crate::app::{App, Mode, Tool};
-use crate::diagram::{self, ArcPath, Connect, Node, Selection};
+use crate::diagram::{self, ArcPath, Connect, Frame, Node, Selection};
 use crate::geometry::{self, PLACE_RADIUS};
 use crate::labels;
 
@@ -145,9 +145,12 @@ impl App {
         let paths = diagram::arc_paths(&self.net);
         let hovered = pointer.and_then(|p| diagram::node_at(&self.net, p, tolerance));
 
+        let frames = diagram::frames(&self.net);
         let painter = painter.with_clip_rect(rect);
         draw_grid(&painter, rect, tf, &palette);
+        self.draw_frames(&painter, tf, &frames, &palette, false);
         self.draw_arcs(&painter, tf, &paths, &palette);
+        self.draw_frames(&painter, tf, &frames, &palette, true);
         self.draw_arc_preview(&painter, tf, pointer, &palette);
         self.draw_nodes(&painter, tf, hovered, &palette);
         self.draw_labels(&painter, tf, &paths, &palette);
@@ -250,6 +253,9 @@ impl App {
         if command(Key::D) {
             self.duplicate();
         }
+        if command(Key::G) {
+            self.make_object();
+        }
         let events = ui.input(|i| i.events.clone());
         for event in events {
             match event {
@@ -321,11 +327,13 @@ impl App {
 
     fn pointer(&mut self, ui: &egui::Ui, response: &egui::Response, tf: Transform, tolerance: f32) {
         let paths = diagram::arc_paths(&self.net);
+        let frames = diagram::frames(&self.net);
         let hit = |app: &Self, screen: Pos2| -> Option<Selection> {
             let p = tf.to_diagram(screen);
             diagram::node_at(&app.net, p, tolerance)
                 .map(Selection::Node)
                 .or_else(|| diagram::arc_at(&paths, p, tolerance).map(Selection::Arc))
+                .or_else(|| diagram::object_at(&frames, p).map(Selection::Object))
         };
 
         let shift = ui.input(|i| i.modifiers.shift);
@@ -339,9 +347,14 @@ impl App {
             let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or_default();
             let at = hit(self, origin);
             let start = tf.to_diagram(origin);
-            self.drag = Some(match (self.mode, self.tool, at) {
-                (Mode::Edit, Tool::Select, Some(Selection::Node(node))) => {
-                    let item = Selection::Node(node);
+            // Dragging an object's name moves the object; its first node leads the snapping.
+            let grabbed = match at {
+                Some(Selection::Node(node)) => Some(node),
+                Some(Selection::Object(o)) => diagram::members(&self.net, o).first().copied(),
+                _ => None,
+            };
+            self.drag = Some(match (self.mode, self.tool, at, grabbed) {
+                (Mode::Edit, Tool::Select, Some(item), Some(node)) => {
                     if !self.is_selected(item) {
                         if shift {
                             self.selection.push(item);
@@ -350,24 +363,20 @@ impl App {
                         }
                     }
                     let net = &self.net;
-                    self.moving = self
-                        .selection
-                        .iter()
-                        .filter_map(|s| match *s {
-                            Selection::Node(n) => Some((n, n.position(net))),
-                            Selection::Arc(_) => None,
-                        })
+                    self.moving = diagram::selected_nodes(net, &self.selection)
+                        .into_iter()
+                        .map(|n| (n, n.position(net)))
                         .collect();
                     Drag::Move {
                         grabbed: node,
                         origin: start,
                     }
                 }
-                (Mode::Edit, Tool::Select, _) => Drag::Select {
+                (Mode::Edit, Tool::Select, ..) => Drag::Select {
                     origin: start,
                     adding: shift,
                 },
-                (Mode::Edit, Tool::Arc, Some(Selection::Node(from))) => Drag::Arc { from },
+                (Mode::Edit, Tool::Arc, Some(Selection::Node(from)), _) => Drag::Arc { from },
                 _ => Drag::Pan,
             });
         }
@@ -409,6 +418,16 @@ impl App {
             }
             self.drag = None;
             self.moving.clear();
+        }
+
+        // A double click on an object's name folds or unfolds it.
+        if response.double_clicked()
+            && let Some(p) = response.interact_pointer_pos()
+            && let Some(Selection::Object(o)) = hit(self, p)
+        {
+            let object = &mut self.net.objects[o.0 as usize];
+            object.collapsed = !object.collapsed;
+            return;
         }
 
         // Clicks.
@@ -510,6 +529,109 @@ impl App {
 
     // ---- drawing -------------------------------------------------------------------------
 
+    /// Frames of open objects (`collapsed` false, under the arcs), or the boxes of collapsed
+    /// ones (`collapsed` true, over the arcs that reach them).
+    fn draw_frames(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        frames: &[Frame],
+        palette: &Palette,
+        collapsed: bool,
+    ) {
+        let font = FontId::proportional(tf.scale(13.0).clamp(7.0, 28.0));
+        let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
+        for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
+            let object = &self.net.objects[frame.object.0 as usize];
+            let selected = self.is_selected(Selection::Object(frame.object));
+            let color = if selected {
+                palette.accent
+            } else {
+                palette.weak
+            };
+            let stroke = Stroke::new(if selected { 2.0 } else { 1.2 }, color);
+            let rect =
+                Rect::from_min_max(tf.to_screen(frame.rect.min), tf.to_screen(frame.rect.max));
+            let title =
+                Rect::from_min_max(tf.to_screen(frame.title.min), tf.to_screen(frame.title.max));
+            let radius = tf.scale(6.0);
+            let priority = if object.priority != 0 || self.show_zero_parameters {
+                format!("p = {}", object.priority)
+            } else {
+                String::new()
+            };
+            if frame.collapsed {
+                painter.rect(
+                    rect,
+                    radius,
+                    palette.node_fill,
+                    Stroke::new(
+                        stroke.width + 0.5,
+                        if selected {
+                            palette.accent
+                        } else {
+                            palette.ink
+                        },
+                    ),
+                    StrokeKind::Inside,
+                );
+                painter.text(
+                    rect.center()
+                        - Vec2::new(
+                            0.0,
+                            if priority.is_empty() {
+                                0.0
+                            } else {
+                                tf.scale(7.0)
+                            },
+                        ),
+                    Align2::CENTER_CENTER,
+                    &object.name,
+                    font.clone(),
+                    palette.ink,
+                );
+                if !priority.is_empty() {
+                    painter.text(
+                        rect.center() + Vec2::new(0.0, tf.scale(10.0)),
+                        Align2::CENTER_CENTER,
+                        priority,
+                        small.clone(),
+                        palette.weak,
+                    );
+                }
+            } else {
+                painter.rect(
+                    rect,
+                    radius,
+                    palette.accent.gamma_multiply(0.04),
+                    stroke,
+                    StrokeKind::Inside,
+                );
+                let pad = tf.scale(6.0);
+                let left = painter.text(
+                    Pos2::new(title.min.x + pad, title.center().y),
+                    Align2::LEFT_CENTER,
+                    &object.name,
+                    font.clone(),
+                    if selected {
+                        palette.accent
+                    } else {
+                        palette.ink
+                    },
+                );
+                if !priority.is_empty() {
+                    painter.text(
+                        Pos2::new(left.max.x + pad, title.center().y),
+                        Align2::LEFT_CENTER,
+                        priority,
+                        small.clone(),
+                        palette.weak,
+                    );
+                }
+            }
+        }
+    }
+
     fn draw_arcs(
         &self,
         painter: &egui::Painter,
@@ -518,6 +640,9 @@ impl App {
         palette: &Palette,
     ) {
         for (i, (arc, path)) in self.net.arcs.iter().zip(paths).enumerate() {
+            if path.points.len() < 2 {
+                continue;
+            }
             let selected = self.is_selected(Selection::Arc(i));
             let color = if selected {
                 palette.accent
@@ -569,6 +694,9 @@ impl App {
             Vec::new()
         };
         for node in diagram::nodes(&self.net) {
+            if !node.visible(&self.net) {
+                continue;
+            }
             let selected = self.is_selected(Selection::Node(node)) || self.arc_from == Some(node);
             let width = match (selected, hovered == Some(node)) {
                 (true, _) => 2.5,
@@ -588,7 +716,14 @@ impl App {
             match node {
                 Node::Place(id) => {
                     let radius = tf.scale(PLACE_RADIUS);
-                    painter.circle(center, radius, palette.node_fill, outline);
+                    if self.net.places[id.0 as usize].reference.is_some() {
+                        // A reference place: a dashed circle, with the tokens of its place.
+                        painter.circle_filled(center, radius, palette.node_fill);
+                        painter.extend(dashed_circle(center, radius, outline, tf.scale(5.0)));
+                    } else {
+                        painter.circle(center, radius, palette.node_fill, outline);
+                    }
+                    let id = self.net.resolve(id);
                     let tokens = match self.mode {
                         Mode::Edit => self.net.places[id.0 as usize].initial_tokens,
                         Mode::Play => self.marking.get(id).unwrap_or(0),
@@ -1007,4 +1142,23 @@ pub(crate) fn draw_arc_line(
         }
     }
     true
+}
+
+/// A dashed circle, for reference places.
+fn dashed_circle(center: Pos2, radius: f32, stroke: Stroke, dash: f32) -> Vec<Shape> {
+    let circumference = std::f32::consts::TAU * radius;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let steps = ((circumference / dash).round() as usize).max(8) * 2;
+    let points: Vec<Pos2> = (0..=steps)
+        .map(|i| {
+            #[allow(clippy::cast_precision_loss)]
+            let angle = i as f32 / steps as f32 * std::f32::consts::TAU;
+            center + Vec2::angled(angle) * radius
+        })
+        .collect();
+    points
+        .windows(2)
+        .step_by(2)
+        .map(|w| Shape::line_segment([w[0], w[1]], stroke))
+        .collect()
 }

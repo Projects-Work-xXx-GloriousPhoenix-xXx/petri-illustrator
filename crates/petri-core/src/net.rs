@@ -10,6 +10,24 @@ pub struct PlaceId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TransitionId(pub u32);
 
+/// Index of a Petri object in its [`Net`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ObjectId(pub u32);
+
+/// A Petri object: a named part of the net. Its places and transitions name it in their
+/// `object` field. Objects share tokens only through reference places (see [`Place::reference`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PetriObject {
+    pub name: String,
+    /// In a conflict between transitions of different objects, the higher object priority wins
+    /// first; then the transitions' own priorities decide.
+    #[serde(default)]
+    pub priority: i64,
+    /// Drawn as one box instead of its contents. Not used by the firing rules.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+}
+
 /// Where a node's name is drawn relative to the node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -49,6 +67,13 @@ pub struct Place {
     /// Where its name is drawn.
     #[serde(default)]
     pub label: LabelPosition,
+    /// The Petri object it belongs to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<ObjectId>,
+    /// For a reference place: the place it stands for. It shares that place's tokens, and its
+    /// own name and initial tokens are not used. Lets an object use a place of another object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<PlaceId>,
 }
 
 /// How long a transition takes to fire, in model time. Used by the timed simulation; the token
@@ -126,6 +151,9 @@ pub struct Transition {
     /// as the tokens allow). A transition that takes no tokens has one firing at a time anyway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channels: Option<u32>,
+    /// The Petri object it belongs to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<ObjectId>,
 }
 
 /// Which way an arc points.
@@ -191,6 +219,9 @@ pub struct Net {
     pub places: Vec<Place>,
     pub transitions: Vec<Transition>,
     pub arcs: Vec<Arc>,
+    /// Petri objects, if the net is divided into them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<PetriObject>,
 }
 
 impl Net {
@@ -210,6 +241,8 @@ impl Net {
             initial_tokens,
             position: [0.0; 2],
             label: LabelPosition::Auto,
+            object: None,
+            reference: None,
         });
         PlaceId(index(self.places.len() - 1))
     }
@@ -224,25 +257,146 @@ impl Net {
             orientation: Orientation::Vertical,
             delay: Delay::default(),
             channels: None,
+            object: None,
         });
         TransitionId(index(self.transitions.len() - 1))
     }
 
-    /// Removes a place with its arcs. Places after it move down by one id.
+    /// Removes a place with its arcs, and the reference places that stand for it. Places after
+    /// a removed one move down by one id.
     ///
     /// # Errors
     /// [`Error::UnknownPlace`] if there is none.
     pub fn remove_place(&mut self, id: PlaceId) -> Result<Place, Error> {
-        if id.0 as usize >= self.places.len() {
-            return Err(Error::UnknownPlace(id));
+        let place = self
+            .places
+            .get(id.0 as usize)
+            .cloned()
+            .ok_or(Error::UnknownPlace(id))?;
+        self.remove_places(&[id]);
+        Ok(place)
+    }
+
+    /// Removes the places `ids` (unknown ones are skipped) with their arcs, and the reference
+    /// places that stand for any of them.
+    pub fn remove_places(&mut self, ids: &[PlaceId]) {
+        let doomed = |p: &Place, i: usize| {
+            let id = PlaceId(index(i));
+            ids.contains(&id) || p.reference.is_some_and(|r| ids.contains(&r))
+        };
+        let mut all: Vec<PlaceId> = self
+            .places
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| doomed(p, *i))
+            .map(|(i, _)| PlaceId(index(i)))
+            .collect();
+        all.sort_unstable_by(|a, b| b.cmp(a));
+        for id in all {
+            self.remove_one_place(id);
         }
+    }
+
+    fn remove_one_place(&mut self, id: PlaceId) -> Place {
         self.arcs.retain(|a| a.place != id);
         for arc in &mut self.arcs {
             if arc.place > id {
                 arc.place.0 -= 1;
             }
         }
-        Ok(self.places.remove(id.0 as usize))
+        for place in &mut self.places {
+            match &mut place.reference {
+                Some(r) if *r == id => place.reference = None,
+                Some(r) if *r > id => r.0 -= 1,
+                _ => {}
+            }
+        }
+        self.places.remove(id.0 as usize)
+    }
+
+    /// Adds a Petri object and returns its id.
+    pub fn add_object(&mut self, name: impl Into<String>, priority: i64) -> ObjectId {
+        self.objects.push(PetriObject {
+            name: name.into(),
+            priority,
+            collapsed: false,
+        });
+        ObjectId(index(self.objects.len() - 1))
+    }
+
+    /// Removes a Petri object; its places and transitions stay, outside any object. Objects
+    /// after it move down by one id.
+    ///
+    /// # Errors
+    /// [`Error::UnknownObject`] if there is none.
+    pub fn remove_object(&mut self, id: ObjectId) -> Result<PetriObject, Error> {
+        if id.0 as usize >= self.objects.len() {
+            return Err(Error::UnknownObject(id));
+        }
+        let shift = |object: &mut Option<ObjectId>| match object {
+            Some(o) if *o == id => *object = None,
+            Some(o) if *o > id => o.0 -= 1,
+            _ => {}
+        };
+        self.places.iter_mut().for_each(|p| shift(&mut p.object));
+        self.transitions
+            .iter_mut()
+            .for_each(|t| shift(&mut t.object));
+        Ok(self.objects.remove(id.0 as usize))
+    }
+
+    /// The place whose tokens `place` uses: the place itself, or the one a reference place
+    /// stands for.
+    #[must_use]
+    pub fn resolve(&self, place: PlaceId) -> PlaceId {
+        self.places
+            .get(place.0 as usize)
+            .and_then(|p| p.reference)
+            .unwrap_or(place)
+    }
+
+    /// The priority of the object `t` belongs to; 0 outside objects.
+    #[must_use]
+    pub fn object_priority(&self, t: TransitionId) -> i64 {
+        self.transitions
+            .get(t.0 as usize)
+            .and_then(|t| t.object)
+            .and_then(|o| self.objects.get(o.0 as usize))
+            .map_or(0, |o| o.priority)
+    }
+
+    /// The name of a place as shown: a reference place has the name of the place it stands for.
+    #[must_use]
+    pub fn place_name(&self, place: PlaceId) -> &str {
+        self.places
+            .get(self.resolve(place).0 as usize)
+            .map_or("", |p| p.name.as_str())
+    }
+
+    /// `Object.Name` for a transition in an object, else its name.
+    #[must_use]
+    pub fn qualified_transition_name(&self, t: TransitionId) -> String {
+        let Some(tr) = self.transitions.get(t.0 as usize) else {
+            return String::new();
+        };
+        match tr.object.and_then(|o| self.objects.get(o.0 as usize)) {
+            Some(object) => format!("{}.{}", object.name, tr.name),
+            None => tr.name.clone(),
+        }
+    }
+
+    /// `Object.Name` for a place in an object, else its name. A reference place is named after
+    /// the place it stands for.
+    #[must_use]
+    pub fn qualified_place_name(&self, place: PlaceId) -> String {
+        let place = self.resolve(place);
+        let Some(p) = self.places.get(place.0 as usize) else {
+            return String::new();
+        };
+        match p.object.and_then(|o| self.objects.get(o.0 as usize)) {
+            Some(object) => format!("{}.{}", object.name, p.name),
+            None => p.name.clone(),
+        }
     }
 
     /// Removes a transition with its arcs. Transitions after it move down by one id.
@@ -285,7 +439,18 @@ impl Net {
     /// The marking the net starts in.
     #[must_use]
     pub fn initial_marking(&self) -> Marking {
-        Marking(self.places.iter().map(|p| p.initial_tokens).collect())
+        Marking(
+            self.places
+                .iter()
+                .map(|p| {
+                    if p.reference.is_some() {
+                        0
+                    } else {
+                        p.initial_tokens
+                    }
+                })
+                .collect(),
+        )
     }
 
     /// Checks that every arc points at existing nodes and names a registered kind, and that
@@ -300,6 +465,30 @@ impl Net {
             }
             if transition.channels == Some(0) {
                 return Err(Error::NoChannels(TransitionId(index(i))));
+            }
+        }
+        for (i, place) in self.places.iter().enumerate() {
+            let id = PlaceId(index(i));
+            if let Some(o) = place.object
+                && o.0 as usize >= self.objects.len()
+            {
+                return Err(Error::UnknownObject(o));
+            }
+            if let Some(target) = place.reference {
+                let real = self
+                    .places
+                    .get(target.0 as usize)
+                    .is_some_and(|t| t.reference.is_none());
+                if target == id || !real {
+                    return Err(Error::BadReference(id));
+                }
+            }
+        }
+        for t in &self.transitions {
+            if let Some(o) = t.object
+                && o.0 as usize >= self.objects.len()
+            {
+                return Err(Error::UnknownObject(o));
             }
         }
         for arc in &self.arcs {
@@ -359,9 +548,8 @@ impl Net {
         self.transition(t)?;
         for arc in self.inputs(t) {
             let kind = kind_of(registry, arc)?;
-            let tokens = marking
-                .get(arc.place)
-                .ok_or(Error::UnknownPlace(arc.place))?;
+            let place = self.resolve(arc.place);
+            let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
             if !kind.enables(arc.weight, tokens) {
                 return Ok(false);
             }
@@ -383,9 +571,8 @@ impl Net {
         let mut bonus: i64 = 0;
         for arc in self.inputs(t) {
             let kind = kind_of(registry, arc)?;
-            let tokens = marking
-                .get(arc.place)
-                .ok_or(Error::UnknownPlace(arc.place))?;
+            let place = self.resolve(arc.place);
+            let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
             bonus = bonus.saturating_add(kind.priority_bonus(arc.weight, tokens));
         }
         Ok(bonus)
@@ -422,11 +609,12 @@ impl Net {
         let mut taken = Vec::new();
         for arc in self.inputs(t) {
             let kind = kind_of(registry, arc)?;
-            let slot = marking.slot(arc.place)?;
+            let place = self.resolve(arc.place);
+            let slot = marking.slot(place)?;
             let n = kind.consumes(arc.weight, *slot).min(*slot);
             if n > 0 {
                 *slot -= n;
-                taken.push((arc.place, n));
+                taken.push((place, n));
             }
         }
         Ok(taken)
@@ -439,7 +627,10 @@ impl Net {
     pub fn finish_firing(&self, t: TransitionId, marking: &mut Marking) -> Result<(), Error> {
         self.transition(t)?;
         for arc in self.outputs(t) {
-            marking.give(arc.place, u64::try_from(arc.weight).unwrap_or(0))?;
+            marking.give(
+                self.resolve(arc.place),
+                u64::try_from(arc.weight).unwrap_or(0),
+            )?;
         }
         Ok(())
     }
@@ -461,9 +652,8 @@ impl Net {
             if !kind.holds() {
                 continue;
             }
-            let tokens = marking
-                .get(arc.place)
-                .ok_or(Error::UnknownPlace(arc.place))?;
+            let place = self.resolve(arc.place);
+            let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
             if !kind.enables(arc.weight, tokens) {
                 return Ok(true);
             }
@@ -593,6 +783,74 @@ mod tests {
         assert_eq!(
             net.validate(&registry),
             Err(Error::NonStandardOutputArc("inhibitor".into()))
+        );
+    }
+
+    /// Two objects sharing `Queue` through a reference place.
+    fn two_objects() -> (Net, PlaceId, PlaceId, PlaceId) {
+        let mut net = Net::new("objects");
+        let source = net.add_object("Source", 0);
+        let sink = net.add_object("Sink", 1);
+        let queue = net.add_place("Queue", 2);
+        let done = net.add_place("Done", 0);
+        let reference = net.add_place("ignored", 7);
+        net.places[queue.0 as usize].object = Some(source);
+        net.places[reference.0 as usize].object = Some(sink);
+        net.places[reference.0 as usize].reference = Some(queue);
+        let serve = net.add_transition("Serve", 0);
+        net.transitions[serve.0 as usize].object = Some(sink);
+        net.add_input(reference, serve, 1, "standard");
+        net.add_output(serve, done, 1);
+        (net, queue, done, reference)
+    }
+
+    #[test]
+    fn a_reference_place_uses_the_tokens_of_its_place() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (net, queue, done, reference) = two_objects();
+        net.validate(&registry).unwrap();
+        let mut m = net.initial_marking();
+        assert_eq!(m.get(reference), Some(0));
+        let serve = TransitionId(0);
+        net.fire(serve, &mut m, &registry).unwrap();
+        net.fire(serve, &mut m, &registry).unwrap();
+        assert_eq!((m.get(queue), m.get(done)), (Some(0), Some(2)));
+        assert!(!net.is_enabled(serve, &m, &registry).unwrap());
+        assert_eq!(net.place_name(reference), "Queue");
+        assert_eq!(net.qualified_place_name(reference), "Source.Queue");
+        assert_eq!(net.qualified_transition_name(serve), "Sink.Serve");
+        assert_eq!(net.object_priority(serve), 1);
+    }
+
+    #[test]
+    fn removing_a_place_removes_its_references() {
+        let (mut net, queue, ..) = two_objects();
+        net.remove_place(queue).unwrap();
+        assert_eq!(net.places.len(), 1);
+        assert_eq!(net.places[0].name, "Done");
+        assert!(net.arcs.iter().all(|a| a.direction == Direction::Output));
+    }
+
+    #[test]
+    fn removing_an_object_keeps_its_nodes() {
+        let (mut net, queue, _, reference) = two_objects();
+        net.remove_object(ObjectId(0)).unwrap();
+        assert_eq!(net.places[queue.0 as usize].object, None);
+        assert_eq!(net.places[reference.0 as usize].object, Some(ObjectId(0)));
+        assert_eq!(net.objects[0].name, "Sink");
+    }
+
+    #[test]
+    fn bad_references_and_objects_are_refused() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (mut net, _, done, reference) = two_objects();
+        net.places[done.0 as usize].reference = Some(reference);
+        assert_eq!(net.validate(&registry), Err(Error::BadReference(done)));
+        net.places[done.0 as usize].reference = None;
+        net.transitions[0].object = Some(ObjectId(9));
+        assert_eq!(
+            net.validate(&registry),
+            Err(Error::UnknownObject(ObjectId(9)))
         );
     }
 }

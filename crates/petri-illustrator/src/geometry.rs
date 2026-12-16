@@ -172,6 +172,16 @@ fn segments_cross(a: Pos2, b: Pos2, c: Pos2, d: Pos2) -> bool {
 }
 
 impl NodeShape {
+    /// The smallest box around the shape.
+    pub(crate) fn bounds(self) -> Rect {
+        match self {
+            Self::Circle { center, radius } => {
+                Rect::from_center_size(center, Vec2::splat(2.0 * radius))
+            }
+            Self::Box { center, half } => Rect::from_center_size(center, half * 2.0),
+        }
+    }
+
     /// Whether the shape overlaps `rect`.
     pub(crate) fn hits_rect(self, rect: Rect) -> bool {
         match self {

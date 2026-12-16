@@ -5,8 +5,9 @@
 //!   has passed; a transition may have several firings in progress, up to its channels (no limit
 //!   by default; the coursework engine has one), but only one if it takes no tokens;
 //! - at every moment, after the firings that end then have put their tokens, the engine starts
-//!   firings while any transition is enabled and idle: the most preferred one first (dynamic
-//!   priority, then static priority), chosen at random among equals; firings of zero delay
+//!   firings while any transition is enabled and idle: the most preferred one first (the
+//!   priority of its Petri object, then dynamic priority, then static priority), chosen at
+//!   random among equals; firings of zero delay
 //!   started then end in the next round at the same moment;
 //! - after a firing starts, a firing in progress whose hold arc no longer allows it is
 //!   interrupted and its tokens go back.
@@ -404,9 +405,9 @@ impl Simulation {
         let transitions = self
             .firings
             .iter()
-            .zip(&self.net.transitions)
-            .filter(|(f, _)| f.iter().any(|f| f.end <= self.time))
-            .map(|(_, t)| t.name.clone())
+            .enumerate()
+            .filter(|(_, f)| f.iter().any(|f| f.end <= self.time))
+            .map(|(i, _)| self.net.qualified_transition_name(TransitionId(id(i))))
             .collect();
         SimError::ZeroDelayLoop {
             time: self.time,
@@ -417,13 +418,14 @@ impl Simulation {
     /// The idle enabled transitions that are most preferred now.
     fn candidates(&self, registry: &ArcKindRegistry) -> Result<Vec<TransitionId>, SimError> {
         let mut best: Vec<TransitionId> = Vec::new();
-        let mut best_key = (i64::MIN, i64::MIN);
+        let mut best_key = (i64::MIN, i64::MIN, i64::MIN);
         for i in 0..self.net.transitions.len() {
             let t = TransitionId(id(i));
             if !self.has_free_channel(i) || !self.net.is_enabled(t, &self.marking, registry)? {
                 continue;
             }
             let key = (
+                self.net.object_priority(t),
                 self.net.dynamic_priority(t, &self.marking, registry)?,
                 self.net.transitions[i].priority,
             );
@@ -829,5 +831,37 @@ mod tests {
             Simulation::new(&net, &registry, 1),
             Err(SimError::Net(Error::InvalidDelay(_)))
         ));
+    }
+
+    #[test]
+    fn the_object_with_higher_priority_wins_a_shared_token() {
+        let registry = ArcKindRegistry::with_builtins();
+        let mut net = Net::new("objects");
+        let low = net.add_object("Low", 0);
+        let high = net.add_object("High", 5);
+        let shared = net.add_place("Shared", 1);
+        let reference = net.add_place("", 0);
+        net.places[shared.0 as usize].object = Some(low);
+        net.places[reference.0 as usize].object = Some(high);
+        net.places[reference.0 as usize].reference = Some(shared);
+        let a = net.add_place("A", 0);
+        let b = net.add_place("B", 0);
+        // The transition of Low has the higher priority of its own; the object priority wins.
+        let take_low = net.add_transition("Take", 10);
+        net.transitions[take_low.0 as usize].object = Some(low);
+        let take_high = net.add_transition("Take", 0);
+        net.transitions[take_high.0 as usize].object = Some(high);
+        net.add_input(shared, take_low, 1, "standard");
+        net.add_output(take_low, a, 1);
+        net.add_input(reference, take_high, 1, "standard");
+        net.add_output(take_high, b, 1);
+        for seed in 1..20 {
+            let mut sim = Simulation::new(&net, &registry, seed).unwrap();
+            sim.run_until(1.0, &registry).unwrap();
+            assert_eq!(
+                (sim.marking().get(a), sim.marking().get(b)),
+                (Some(0), Some(1))
+            );
+        }
     }
 }

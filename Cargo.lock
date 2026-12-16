@@ -2427,6 +2427,7 @@ name = "petri-io"
 version = "0.1.0"
 dependencies = [
  "petri-core",
+ "roxmltree",
  "serde",
  "serde_json",
 ]

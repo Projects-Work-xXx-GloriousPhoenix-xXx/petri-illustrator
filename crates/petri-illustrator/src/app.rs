@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, RichText};
 use petri_core::{
-    ArcKindRegistry, Direction, LabelPosition, Marking, Net, Orientation, TransitionId,
+    ArcKindRegistry, Direction, LabelPosition, Marking, Net, ObjectId, Orientation, PlaceId,
+    TransitionId,
 };
 
 use crate::canvas::{Drag, View};
@@ -160,6 +161,13 @@ impl Default for App {
     }
 }
 
+/// Whether `path` is a PNML file (by its extension); anything else is read as native JSON.
+fn is_pnml(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("pnml") || e.eq_ignore_ascii_case("xml"))
+}
+
 /// Storage key of the chosen theme.
 pub(crate) const THEME_KEY: &str = "theme";
 /// Storage key of the recent files.
@@ -232,7 +240,9 @@ impl App {
 
     fn open(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Petri net", &["json"])
+            .add_filter("Petri net", &["json", "pnml"])
+            .add_filter("Petri Illustrator (JSON)", &["json"])
+            .add_filter("PNML (PetriObjModelPaint and others)", &["pnml", "xml"])
             .pick_file()
         else {
             return;
@@ -243,15 +253,28 @@ impl App {
     fn open_path(&mut self, path: PathBuf) {
         let result = std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|text| petri_io::from_json(&text).map_err(|e| e.to_string()));
+            .and_then(|text| {
+                if is_pnml(&path) {
+                    petri_io::from_pnml(&text)
+                        .map(|i| (i.net, i.warnings))
+                        .map_err(|e| e.to_string())
+                } else {
+                    petri_io::from_json(&text)
+                        .map(|net| (net, Vec::new()))
+                        .map_err(|e| e.to_string())
+                }
+            });
         match result {
-            Ok(net) => {
+            Ok((net, warnings)) => {
                 let invalid = net.validate(&self.registry).err();
                 self.remember(&path);
                 self.load(net, Some(path.clone()));
-                match invalid {
-                    Some(e) => self.error(format!("Opened {}, but: {e}", path.display())),
-                    None => self.info(format!("Opened {}.", path.display())),
+                match (invalid, warnings.as_slice()) {
+                    (Some(e), _) => self.error(format!("Opened {}, but: {e}", path.display())),
+                    (None, []) => self.info(format!("Opened {}.", path.display())),
+                    (None, warnings) => {
+                        self.info(format!("Opened {}. {}", path.display(), warnings.join(" ")));
+                    }
                 }
             }
             Err(e) => {
@@ -278,9 +301,16 @@ impl App {
         } else {
             self.net.name.trim().to_owned()
         };
+        // The current file's format is offered first.
+        let pnml = self.path.as_deref().is_some_and(is_pnml);
+        let json = ("Petri Illustrator (JSON)", ["json"].as_slice());
+        let xml = ("PNML (PetriObjModelPaint and others)", ["pnml"].as_slice());
+        let (first, second) = if pnml { (xml, json) } else { (json, xml) };
+        let extension = first.1[0];
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Petri net", &["json"])
-            .set_file_name(format!("{name}.json"))
+            .add_filter(first.0, first.1)
+            .add_filter(second.0, second.1)
+            .set_file_name(format!("{name}.{extension}"))
             .save_file()
         else {
             return false;
@@ -289,9 +319,12 @@ impl App {
     }
 
     fn write(&mut self, path: PathBuf) -> bool {
-        let result = petri_io::to_json(&self.net)
-            .map_err(|e| e.to_string())
-            .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
+        let text = if is_pnml(&path) {
+            Ok(petri_io::to_pnml(&self.net))
+        } else {
+            petri_io::to_json(&self.net).map_err(|e| e.to_string())
+        };
+        let result = text.and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
         match result {
             Ok(()) => {
                 self.saved = self.net.clone();
@@ -348,6 +381,25 @@ impl App {
         }
         let items = std::mem::take(&mut self.selection);
         diagram::delete_all(&mut self.net, &items);
+    }
+
+    /// Puts the selected nodes into a new Petri object and selects it.
+    pub(crate) fn make_object(&mut self) {
+        if self.mode != Mode::Edit {
+            return;
+        }
+        let nodes = diagram::selected_nodes(&self.net, &self.selection);
+        if nodes.is_empty() {
+            self.info("Select the nodes of the object first.");
+            return;
+        }
+        let object = diagram::make_object(&mut self.net, &nodes);
+        self.select(Some(Selection::Object(object)));
+        let name = self.net.objects[object.0 as usize].name.clone();
+        self.info(format!(
+            "{name} made of {} nodes. Drag its name to move it; double-click the name to fold it.",
+            nodes.len()
+        ));
     }
 
     /// Selects just `item`, or nothing.
@@ -545,6 +597,16 @@ impl App {
                 if delete.clicked() {
                     self.delete_selection();
                 }
+                let group = ui
+                    .add_enabled(
+                        editing && !self.selection.is_empty(),
+                        egui::Button::new("Make Petri object").shortcut_text("Ctrl+G"),
+                    )
+                    .on_hover_text("Put the selected nodes into a new Petri object");
+                if group.clicked() {
+                    self.make_object();
+                    ui.close();
+                }
             });
             ui.menu_button("View", |ui| {
                 if ui
@@ -714,12 +776,21 @@ impl App {
         };
         let mut reverse = false;
         let delete = match selection {
+            Selection::Node(Node::Place(id))
+                if self.net.places[id.0 as usize].reference.is_some() =>
+            {
+                self.reference_properties(ui, id)
+            }
             Selection::Node(Node::Place(id)) => {
                 ui.heading("Place");
+                let objects = object_names(&self.net);
                 let place = &mut self.net.places[id.0 as usize];
                 egui::Grid::new("place").num_columns(2).show(ui, |ui| {
                     ui.label("Name");
                     ui.text_edit_singleline(&mut place.name);
+                    ui.end_row();
+                    ui.label("Object");
+                    object_picker(ui, "place-object", &objects, &mut place.object);
                     ui.end_row();
                     ui.label("Initial tokens");
                     ui.add(
@@ -738,14 +809,22 @@ impl App {
                     label_picker(ui, &mut place.label);
                     ui.end_row();
                 });
-                ui.button("Delete place").clicked()
+                self.reference_maker(ui, id);
+                ui.button("Delete place")
+                    .on_hover_text("Its reference places go with it")
+                    .clicked()
             }
+            Selection::Object(o) => self.object_properties(ui, o),
             Selection::Node(Node::Transition(id)) => {
                 ui.heading("Transition");
+                let objects = object_names(&self.net);
                 let transition = &mut self.net.transitions[id.0 as usize];
                 egui::Grid::new("transition").num_columns(2).show(ui, |ui| {
                     ui.label("Name");
                     ui.text_edit_singleline(&mut transition.name);
+                    ui.end_row();
+                    ui.label("Object");
+                    object_picker(ui, "transition-object", &objects, &mut transition.object);
                     ui.end_row();
                     ui.label("Priority")
                         .on_hover_text("Static priority: higher fires first in a conflict");
@@ -918,6 +997,164 @@ impl App {
                 self.delete_selection();
             }
         });
+        if places + transitions > 0
+            && ui
+                .button("Make Petri object")
+                .on_hover_text("Put the selected nodes into a new object (Ctrl+G)")
+                .clicked()
+        {
+            self.make_object();
+        }
+    }
+
+    /// The panel of a reference place. Returns whether to delete it.
+    fn reference_properties(&mut self, ui: &mut egui::Ui, id: PlaceId) -> bool {
+        ui.heading("Reference place");
+        let original = self.net.resolve(id);
+        let objects = object_names(&self.net);
+        let original_name = self.net.qualified_place_name(original);
+        let place = &mut self.net.places[id.0 as usize];
+        egui::Grid::new("reference").num_columns(2).show(ui, |ui| {
+            ui.label("Stands for")
+                .on_hover_text("It shares the tokens of this place");
+            ui.label(original_name);
+            ui.end_row();
+            ui.label("Object");
+            object_picker(ui, "reference-object", &objects, &mut place.object);
+            ui.end_row();
+            ui.label("Label")
+                .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
+            label_picker(ui, &mut place.label);
+            ui.end_row();
+        });
+        ui.label(
+            RichText::new(
+                "Its name and tokens are those of the place it stands for: change them there.",
+            )
+            .weak(),
+        );
+        let mut delete = false;
+        ui.horizontal(|ui| {
+            if ui.button("Select the place").clicked() {
+                self.select(Some(Selection::Node(Node::Place(original))));
+            }
+            delete = ui.button("Delete reference").clicked();
+        });
+        delete
+    }
+
+    /// A button that adds a reference to `place` in another object.
+    fn reference_maker(&mut self, ui: &mut egui::Ui, place: PlaceId) {
+        let own = self.net.places[place.0 as usize].object;
+        let others: Vec<(ObjectId, String)> = self
+            .net
+            .objects
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
+                (
+                    ObjectId(u32::try_from(i).unwrap_or(u32::MAX)),
+                    o.name.clone(),
+                )
+            })
+            .filter(|(o, _)| Some(*o) != own)
+            .collect();
+        if others.is_empty() {
+            return;
+        }
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            ui.label("Use in").on_hover_text(
+                "Adds a reference place to that object: it shares this place's tokens",
+            );
+            egui::ComboBox::from_id_salt("reference-target")
+                .selected_text("another object…")
+                .show_ui(ui, |ui| {
+                    for (o, name) in &others {
+                        if ui.selectable_label(false, name).clicked() {
+                            chosen = Some(*o);
+                        }
+                    }
+                });
+        });
+        if let Some(object) = chosen {
+            let reference = diagram::add_reference(&mut self.net, place, Some(object));
+            self.select(Some(Selection::Node(Node::Place(reference))));
+            self.info("Reference place added: drag it where it belongs and draw its arcs.");
+        }
+    }
+
+    /// The panel of a Petri object. Returns whether to delete it with its nodes.
+    fn object_properties(&mut self, ui: &mut egui::Ui, o: ObjectId) -> bool {
+        ui.heading("Petri object");
+        let members = diagram::members(&self.net, o);
+        let object = &mut self.net.objects[o.0 as usize];
+        egui::Grid::new("object").num_columns(2).show(ui, |ui| {
+            ui.label("Name");
+            ui.text_edit_singleline(&mut object.name);
+            ui.end_row();
+            ui.label("Priority").on_hover_text(
+                "When transitions of different objects compete for a token, the object with the \
+                 higher priority goes first; then the transitions' own priorities decide",
+            );
+            ui.add(egui::DragValue::new(&mut object.priority).speed(0.1));
+            ui.end_row();
+            ui.label("Folded")
+                .on_hover_text("Draw it as one box (double-click its name to switch)");
+            ui.checkbox(&mut object.collapsed, "");
+            ui.end_row();
+        });
+        let places = members
+            .iter()
+            .filter(|n| matches!(n, Node::Place(_)))
+            .count();
+        ui.label(
+            RichText::new(format!(
+                "{places} places, {} transitions",
+                members.len() - places
+            ))
+            .weak(),
+        );
+        let mut delete = false;
+        ui.horizontal(|ui| {
+            if ui
+                .button("Duplicate")
+                .on_hover_text("A copy beside it; references to other objects' places stay")
+                .clicked()
+                && let Some(copy) =
+                    diagram::duplicate_object(&mut self.net, o, egui::Vec2::new(0.0, 0.0))
+            {
+                self.place_copy_beside(o, copy);
+                self.select(Some(Selection::Object(copy)));
+            }
+            if ui
+                .button("Ungroup")
+                .on_hover_text("Remove the object but keep its nodes")
+                .clicked()
+            {
+                let _ = self.net.remove_object(o);
+                self.select(None);
+            }
+            delete = ui
+                .button("Delete")
+                .on_hover_text("Delete the object with its nodes")
+                .clicked();
+        });
+        delete
+    }
+
+    /// Moves the nodes of object `copy` below object `original`.
+    fn place_copy_beside(&mut self, original: ObjectId, copy: ObjectId) {
+        let frames = diagram::frames(&self.net);
+        let Some(frame) = frames.iter().find(|f| f.object == original) else {
+            return;
+        };
+        let shift = egui::Vec2::new(0.0, frame.rect.height() + diagram::FRAME_TITLE + 20.0);
+        let shift = egui::Vec2::new(0.0, (shift.y / 10.0).round() * 10.0);
+        for node in diagram::members(&self.net, copy) {
+            let p = node.position(&self.net);
+            node.set_position(&mut self.net, p + shift);
+        }
     }
 
     /// Shows how a simulation call went; `Ok(false)` means nothing was firing any more.
@@ -932,8 +1169,17 @@ impl App {
     fn play_properties(&mut self, ui: &mut egui::Ui) {
         ui.heading("Marking");
         egui::Grid::new("marking").striped(true).show(ui, |ui| {
-            for (place, tokens) in self.net.places.iter().zip(self.marking.as_slice()) {
-                ui.label(&place.name);
+            for (i, (place, tokens)) in self
+                .net
+                .places
+                .iter()
+                .zip(self.marking.as_slice())
+                .enumerate()
+            {
+                if place.reference.is_some() {
+                    continue;
+                }
+                ui.label(self.net.qualified_place_name(diagram::place_id(i)));
                 ui.label(tokens.to_string());
                 ui.end_row();
             }
@@ -954,7 +1200,7 @@ impl App {
             let text = format!(
                 "{}. {}  (dynamic {dynamic}, static {})",
                 rank + 1,
-                transition.name,
+                self.net.qualified_transition_name(t),
                 transition.priority
             );
             if ui
@@ -1060,6 +1306,27 @@ fn arc_kind_option(ui: &mut egui::Ui, selected: bool, kind: &str) -> bool {
 }
 
 /// A 3×3 grid of arrows with `auto` in the middle, as in diagram editors.
+/// Names of the net's objects, by id.
+fn object_names(net: &Net) -> Vec<String> {
+    net.objects.iter().map(|o| o.name.clone()).collect()
+}
+
+/// Choice of the object a node belongs to.
+fn object_picker(ui: &mut egui::Ui, salt: &str, objects: &[String], value: &mut Option<ObjectId>) {
+    let current = value
+        .and_then(|o| objects.get(o.0 as usize))
+        .map_or("none", String::as_str);
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(current)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(value, None, "none");
+            for (i, name) in objects.iter().enumerate() {
+                let id = ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
+                ui.selectable_value(value, Some(id), name);
+            }
+        });
+}
+
 fn label_picker(ui: &mut egui::Ui, value: &mut LabelPosition) {
     const CELL: egui::Vec2 = egui::Vec2::new(30.0, 22.0);
     ui.vertical(|ui| {
