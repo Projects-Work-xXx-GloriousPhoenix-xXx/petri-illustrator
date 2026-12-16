@@ -61,7 +61,13 @@ names its object, or none). Objects share tokens only through reference places: 
 see one place. In a conflict the object priority decides first, then dynamic and static priority,
 then chance. Statistics and the trace name transitions and places `Object.Name`.
 
-Planned: templates (an object as a pattern with instances), more delay laws.
+Templates: objects with the same `template` are its instances, and nodes with the same `role` in
+them correspond. The editor keeps them alike (`templates::sync`): after an edit, every other
+instance gets the edited one's nodes, parameters, arcs and relative layout. Each instance keeps its
+name, priority, folding, position, and the outside places its references stand for. The firing
+rules ignore templates.
+
+Planned: more delay laws.
 
 ## Files
 
@@ -74,7 +80,8 @@ Planned: templates (an object as a pattern with instances), more delay laws.
   other kinds, channels, label positions, orientation) is written to
   `toolspecific tool="petri-illustrator"`, which other tools skip. Pages are Petri objects (with
   the `petriObject` name, priority and folding of PetriObjModelPaint; its page of free elements is
-  no object), and `referencePlace` elements reference places. Other distributions are read as
+  no object), and `referencePlace` elements reference places. Pages that share a `modelId` are
+  instances of one template; templates and roles are written to the `petri-illustrator` element. Other distributions are read as
   constants, with a warning.
 
 ## Testing the engine

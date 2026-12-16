@@ -148,6 +148,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         .filter(|n| n.has_tag_name("page"))
         .collect();
     let mut objects: HashMap<roxmltree::NodeId, ObjectId> = HashMap::new();
+    let mut models: Vec<(ObjectId, String)> = Vec::new();
     for page in &pages {
         let info = tool(*page, PETRI_OBJ).find(|c| c.has_tag_name("petriObject"));
         if info.and_then(|i| i.attribute("modelId")) == Some("free")
@@ -166,9 +167,21 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(0);
         let object = net.add_object(name, priority);
-        net.objects[object.0 as usize].collapsed =
-            info.and_then(|i| i.attribute("contentVisible")) == Some("false");
+        let o = &mut net.objects[object.0 as usize];
+        o.collapsed = info.and_then(|i| i.attribute("contentVisible")) == Some("false");
+        o.template = tool_value(*page, OURS, "template");
+        if let Some(model) = info.and_then(|i| i.attribute("modelId")) {
+            models.push((object, model.to_owned()));
+        }
         objects.insert(page.id(), object);
+    }
+    // Pages of PetriObjModelPaint made from one model are instances of a template.
+    for (object, model) in &models {
+        let shared = models.iter().filter(|(_, m)| m == model).count() > 1;
+        let o = &mut net.objects[object.0 as usize];
+        if shared && o.template.is_none() {
+            o.template = Some(model.clone());
+        }
     }
     // The object of a node: that of the nearest page that is one.
     let object_of = |node: Node<'_, '_>| {
@@ -195,6 +208,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             p.label = label;
         }
         p.object = object_of(*node);
+        p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         place_ids.insert(id, place);
     }
 
@@ -227,6 +241,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.reference = Some(original);
         p.position = position(*node);
         p.object = object_of(*node);
+        p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         if let Some(label) = tool_value(*node, OURS, "label").and_then(|v| kebab(&v)) {
             p.label = label;
         }
@@ -255,6 +270,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         }
         t.channels = tool_value(*node, OURS, "channels").and_then(|v| v.parse().ok());
         t.object = object_of(*node);
+        t.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         transition_ids.insert(id, transition);
     }
 
@@ -262,6 +278,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         read_arc(*node, &place_ids, &transition_ids, &mut net, &mut warnings)?;
     }
 
+    give_missing_roles(&mut net);
     Ok(Imported { net, warnings })
 }
 
@@ -417,6 +434,8 @@ pub fn to_pnml(net: &Net) -> String {
                     (
                         object.name.as_str(),
                         object.priority,
+                        // The template goes into our own element: a modelId may name a
+                        // model PetriObjModelPaint looks for.
                         None,
                         !object.collapsed,
                     )
@@ -426,7 +445,7 @@ pub fn to_pnml(net: &Net) -> String {
             line(3, &format!("<name><text>{}</text></name>", escape(name)));
             line(3, &pobj);
             let model = model
-                .map(|m| format!(r#" modelId="{m}""#))
+                .map(|m| format!(r#" modelId="{}""#, escape(m)))
                 .unwrap_or_default();
             line(
                 4,
@@ -436,6 +455,11 @@ pub fn to_pnml(net: &Net) -> String {
                 ),
             );
             line(3, "</toolspecific>");
+            if let Some(template) = page.and_then(|o| net.objects[o.0 as usize].template.as_ref()) {
+                line(3, &ours);
+                line(4, &format!("<template>{}</template>", escape(template)));
+                line(3, "</toolspecific>");
+            }
         }
         write_page(net, page, &mut line, &pobj, &ours);
         line(2, "</page>");
@@ -481,11 +505,7 @@ fn write_page(
             line(4, pobj);
             line(5, "<referenceRole>fusion</referenceRole>");
             line(4, "</toolspecific>");
-            if place.label != LabelPosition::Auto {
-                line(4, ours);
-                line(5, &format!("<label>{}</label>", kebab_name(&place.label)));
-                line(4, "</toolspecific>");
-            }
+            place_extras(place, line, ours);
             line(4, &position(place.position));
             line(3, "</referencePlace>");
             continue;
@@ -504,11 +524,7 @@ fn write_page(
                 ),
             );
         }
-        if place.label != LabelPosition::Auto {
-            line(4, ours);
-            line(5, &format!("<label>{}</label>", kebab_name(&place.label)));
-            line(4, "</toolspecific>");
-        }
+        place_extras(place, line, ours);
         line(4, &position(place.position));
         line(3, "</place>");
     }
@@ -546,6 +562,7 @@ fn write_page(
             (t.orientation != Orientation::Vertical)
                 .then(|| format!("<orientation>{}</orientation>", kebab_name(&t.orientation))),
             t.channels.map(|c| format!("<channels>{c}</channels>")),
+            t.role.map(|r| format!("<role>{r}</role>")),
         ];
         if extras.iter().any(Option::is_some) {
             line(4, ours);
@@ -618,6 +635,41 @@ fn write_page(
             }
         }
         line(3, "</arc>");
+    }
+}
+
+/// The `toolspecific` of this program for a place: label position and role.
+fn place_extras(place: &petri_core::Place, line: &mut impl FnMut(usize, &str), ours: &str) {
+    let extras = [
+        (place.label != LabelPosition::Auto)
+            .then(|| format!("<label>{}</label>", kebab_name(&place.label))),
+        place.role.map(|r| format!("<role>{r}</role>")),
+    ];
+    if extras.iter().any(Option::is_some) {
+        line(4, ours);
+        for extra in extras.into_iter().flatten() {
+            line(5, &extra);
+        }
+        line(4, "</toolspecific>");
+    }
+}
+
+/// Nodes of template instances without a role (from PetriObjModelPaint) get one by their order
+/// in their object: the n-th place of one instance matches the n-th place of another.
+fn give_missing_roles(net: &mut Net) {
+    for (i, object) in net.objects.iter().enumerate() {
+        if object.template.is_none() {
+            continue;
+        }
+        let o = Some(ObjectId(index(i)));
+        let places = net.places.iter_mut().filter(|p| p.object == o);
+        for (n, place) in places.enumerate() {
+            place.role = place.role.or(Some(index(n)));
+        }
+        let transitions = net.transitions.iter_mut().filter(|t| t.object == o);
+        for (n, t) in transitions.enumerate() {
+            t.role = t.role.or(Some(index(n)));
+        }
     }
 }
 
@@ -815,5 +867,40 @@ mod tests {
             Delay::Constant { value: 4.0 }
         );
         assert_eq!(imported.warnings.len(), 1);
+    }
+
+    #[test]
+    fn templates_and_roles_survive_and_shared_models_become_templates() {
+        let mut net = Net::new("bank");
+        for name in ["Cashier 1", "Cashier 2"] {
+            let o = net.add_object(name, 0);
+            net.objects[o.0 as usize].template = Some("Cashier".into());
+            let p = net.add_place("Done", 0);
+            net.places[p.0 as usize].object = Some(o);
+            net.places[p.0 as usize].role = Some(4);
+            let t = net.add_transition("Serve", 0);
+            net.transitions[t.0 as usize].object = Some(o);
+            net.transitions[t.0 as usize].role = Some(7);
+            net.add_output(t, p, 1);
+        }
+        let back = from_pnml(&to_pnml(&net)).unwrap();
+        assert_eq!(back.net, net);
+
+        // PetriObjModelPaint: two pages from one model, without roles.
+        let text = r#"<pnml><net id="n">
+            <page id="a"><toolspecific tool="PetriObjModel" version="2.8.1">
+              <petriObject name="One" modelId="m1" priority="0"/></toolspecific>
+              <place id="a1"/><transition id="a2"/></page>
+            <page id="b"><toolspecific tool="PetriObjModel" version="2.8.1">
+              <petriObject name="Two" modelId="m1" priority="0"/></toolspecific>
+              <place id="b1"/><transition id="b2"/></page>
+            <page id="c"><toolspecific tool="PetriObjModel" version="2.8.1">
+              <petriObject name="Three" modelId="m2" priority="0"/></toolspecific></page>
+            </net></pnml>"#;
+        let net = from_pnml(text).unwrap().net;
+        let templates: Vec<_> = net.objects.iter().map(|o| o.template.as_deref()).collect();
+        assert_eq!(templates, [Some("m1"), Some("m1"), None]);
+        assert!(net.places.iter().all(|p| p.role == Some(0)));
+        assert!(net.transitions.iter().all(|t| t.role == Some(0)));
     }
 }

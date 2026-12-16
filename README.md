@@ -13,7 +13,7 @@
 </div>
 
 > **Status: early development.** You can draw nets, save them, play the token game and run a
-> timed stochastic simulation with statistics; divide a net into Petri objects that share places; nets open from and save to PNML, PetriObjModelPaint files included. Nothing is
+> timed stochastic simulation with statistics; divide a net into Petri objects that share places, and keep copies of an object alike as instances of a template; nets open from and save to PNML, PetriObjModelPaint files included. Nothing is
 > released yet.
 
 ## What it is for
@@ -62,7 +62,8 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Change an output arc into an input arc (to give it a kind) | *Reverse arc* in the panel |
 | Where a name is drawn | *Label* in the panel: one of eight directions, or auto |
 | Petri objects | Select nodes, then `Ctrl+G` (*Edit → Make Petri object*): a frame with the object's name. Drag the name to move the object, double-click it to fold the object into one box. In the panel: name, priority (higher wins when objects compete for a token), *Duplicate*, *Ungroup*, *Delete*. A node's object can also be chosen in its panel |
-| Shared places | Select a place, then *Use in* another object: a reference place (dashed circle) in that object shares the place's tokens. Draw its arcs like any place's. Deleting a place deletes its references |
+| Templates | *Add instance* in an object's panel: a linked copy below it. An edit of one instance (nodes, parameters, arcs, layout) is made in all of them; each keeps its name, priority, place on the canvas and the outside places its references stand for (choose them in the reference's panel, *Stands for*). *Unlink* makes an instance independent; *Duplicate* makes an unlinked copy |
+| Shared places | Select a place, then *Use in* another object; a node drawn inside an object's frame joins the object: a reference place (dashed circle) in that object shares the place's tokens. Draw its arcs like any place's. Deleting a place deletes its references |
 | Light / dark theme | *View → Theme* (remembered) |
 | Delete | `Del` or the button in the panel; deletes everything selected |
 | Pan / zoom | Scroll, or drag with the right or middle button (with the Place, Transition and Arc tools also the left one); `Ctrl` + scroll to zoom; `F` fits the net to the window |
