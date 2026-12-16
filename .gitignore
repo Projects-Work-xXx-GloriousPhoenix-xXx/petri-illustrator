@@ -1,0 +1,27 @@
+# Build output
+/target/
+**/*.rs.bk
+*.pdb
+
+# Profiling and coverage
+*.profraw
+*.profdata
+lcov.info
+/coverage/
+flamegraph.svg
+perf.data*
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local environment
+.env
+.env.*

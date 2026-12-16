@@ -1,0 +1,13 @@
+//! Petri net model and firing rules, with no GUI or I/O dependencies.
+//!
+//! What an arc *means* is not hard-coded: every input arc names an [`ArcKind`], looked up in an
+//! [`ArcKindRegistry`]. The built-in kinds (standard, inhibitor, dynamic priority) use the same
+//! mechanism that new modifications of the formalism use.
+
+mod arc_kind;
+mod error;
+mod net;
+
+pub use arc_kind::{ArcKind, ArcKindRegistry, DynamicPriority, Inhibitor, Standard};
+pub use error::Error;
+pub use net::{Arc, Direction, Marking, Net, Place, PlaceId, Transition, TransitionId};

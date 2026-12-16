@@ -1,0 +1,326 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{ArcKindRegistry, Error};
+
+/// Index of a place in its [`Net`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PlaceId(pub u32);
+
+/// Index of a transition in its [`Net`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct TransitionId(pub u32);
+
+/// A place and its initial number of tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub name: String,
+    pub initial_tokens: u64,
+}
+
+/// A transition with its static priority (higher fires first).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transition {
+    pub name: String,
+    #[serde(default)]
+    pub priority: i64,
+}
+
+/// Which way an arc points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Direction {
+    /// Place → transition.
+    Input,
+    /// Transition → place.
+    Output,
+}
+
+/// An arc between a place and a transition. Its meaning is given by `kind`, an id in an
+/// [`ArcKindRegistry`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Arc {
+    pub place: PlaceId,
+    pub transition: TransitionId,
+    pub direction: Direction,
+    pub weight: u64,
+    pub kind: String,
+}
+
+/// Number of tokens in each place, indexed by [`PlaceId`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Marking(Vec<u64>);
+
+impl Marking {
+    /// Tokens in `place`, or `None` if the place does not exist.
+    #[must_use]
+    pub fn get(&self, place: PlaceId) -> Option<u64> {
+        self.0.get(place.0 as usize).copied()
+    }
+
+    /// Tokens in every place, in id order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[u64] {
+        &self.0
+    }
+
+    fn slot(&mut self, place: PlaceId) -> Result<&mut u64, Error> {
+        self.0
+            .get_mut(place.0 as usize)
+            .ok_or(Error::UnknownPlace(place))
+    }
+}
+
+/// A place/transition net. Ids are indices, so places and transitions are only ever appended.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Net {
+    pub name: String,
+    pub places: Vec<Place>,
+    pub transitions: Vec<Transition>,
+    pub arcs: Vec<Arc>,
+}
+
+impl Net {
+    /// An empty net.
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Adds a place and returns its id.
+    pub fn add_place(&mut self, name: impl Into<String>, initial_tokens: u64) -> PlaceId {
+        self.places.push(Place {
+            name: name.into(),
+            initial_tokens,
+        });
+        PlaceId(index(self.places.len() - 1))
+    }
+
+    /// Adds a transition and returns its id.
+    pub fn add_transition(&mut self, name: impl Into<String>, priority: i64) -> TransitionId {
+        self.transitions.push(Transition {
+            name: name.into(),
+            priority,
+        });
+        TransitionId(index(self.transitions.len() - 1))
+    }
+
+    /// Adds an input arc (place → transition) of the given kind.
+    pub fn add_input(&mut self, place: PlaceId, transition: TransitionId, weight: u64, kind: &str) {
+        self.arcs.push(Arc {
+            place,
+            transition,
+            direction: Direction::Input,
+            weight,
+            kind: kind.to_owned(),
+        });
+    }
+
+    /// Adds an output arc (transition → place).
+    pub fn add_output(&mut self, transition: TransitionId, place: PlaceId, weight: u64) {
+        self.arcs.push(Arc {
+            place,
+            transition,
+            direction: Direction::Output,
+            weight,
+            kind: "standard".to_owned(),
+        });
+    }
+
+    /// The marking the net starts in.
+    #[must_use]
+    pub fn initial_marking(&self) -> Marking {
+        Marking(self.places.iter().map(|p| p.initial_tokens).collect())
+    }
+
+    /// Checks that every arc points at existing nodes and names a registered kind, and that
+    /// output arcs are standard.
+    ///
+    /// # Errors
+    /// The first problem found.
+    pub fn validate(&self, registry: &ArcKindRegistry) -> Result<(), Error> {
+        for arc in &self.arcs {
+            if arc.place.0 as usize >= self.places.len() {
+                return Err(Error::UnknownPlace(arc.place));
+            }
+            self.transition(arc.transition)?;
+            if registry.get(&arc.kind).is_none() {
+                return Err(Error::UnknownArcKind(arc.kind.clone()));
+            }
+            if arc.direction == Direction::Output && arc.kind != "standard" {
+                return Err(Error::NonStandardOutputArc(arc.kind.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// The transition with this id.
+    ///
+    /// # Errors
+    /// [`Error::UnknownTransition`] if there is none.
+    pub fn transition(&self, id: TransitionId) -> Result<&Transition, Error> {
+        self.transitions
+            .get(id.0 as usize)
+            .ok_or(Error::UnknownTransition(id))
+    }
+
+    fn inputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
+        self.arcs
+            .iter()
+            .filter(move |a| a.transition == t && a.direction == Direction::Input)
+    }
+
+    fn outputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
+        self.arcs
+            .iter()
+            .filter(move |a| a.transition == t && a.direction == Direction::Output)
+    }
+
+    /// Whether `t` may fire in `marking`.
+    ///
+    /// # Errors
+    /// An unknown transition, place or arc kind.
+    pub fn is_enabled(
+        &self,
+        t: TransitionId,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<bool, Error> {
+        self.transition(t)?;
+        for arc in self.inputs(t) {
+            let kind = kind_of(registry, arc)?;
+            let tokens = marking
+                .get(arc.place)
+                .ok_or(Error::UnknownPlace(arc.place))?;
+            if !kind.enables(arc.weight, tokens) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Sum of the priority bonuses of the input arcs of `t` in `marking`. Conflicts are resolved
+    /// by this first, then by the static [`Transition::priority`], then at random.
+    ///
+    /// # Errors
+    /// An unknown transition, place or arc kind.
+    pub fn dynamic_priority(
+        &self,
+        t: TransitionId,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<i64, Error> {
+        let mut bonus: i64 = 0;
+        for arc in self.inputs(t) {
+            let kind = kind_of(registry, arc)?;
+            let tokens = marking
+                .get(arc.place)
+                .ok_or(Error::UnknownPlace(arc.place))?;
+            bonus = bonus.saturating_add(kind.priority_bonus(arc.weight, tokens));
+        }
+        Ok(bonus)
+    }
+
+    /// Fires `t`: takes tokens through its input arcs and puts tokens through its output arcs.
+    ///
+    /// # Errors
+    /// [`Error::NotEnabled`] if `t` may not fire, or an unknown transition, place or arc kind.
+    pub fn fire(
+        &self,
+        t: TransitionId,
+        marking: &mut Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<(), Error> {
+        if !self.is_enabled(t, marking, registry)? {
+            return Err(Error::NotEnabled(t));
+        }
+        for arc in self.inputs(t) {
+            let kind = kind_of(registry, arc)?;
+            let slot = marking.slot(arc.place)?;
+            *slot -= kind.consumes(arc.weight, *slot).min(*slot);
+        }
+        for arc in self.outputs(t) {
+            let slot = marking.slot(arc.place)?;
+            *slot = slot.saturating_add(arc.weight);
+        }
+        Ok(())
+    }
+}
+
+fn kind_of<'r>(registry: &'r ArcKindRegistry, arc: &Arc) -> Result<&'r dyn crate::ArcKind, Error> {
+    registry
+        .get(&arc.kind)
+        .ok_or_else(|| Error::UnknownArcKind(arc.kind.clone()))
+}
+
+fn index(i: usize) -> u32 {
+    u32::try_from(i).expect("more than u32::MAX nodes in a net")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// P0 --2--> T0 --1--> P1, with an inhibitor arc from P1 to T0.
+    fn sample() -> (Net, PlaceId, PlaceId, TransitionId) {
+        let mut net = Net::new("sample");
+        let p0 = net.add_place("P0", 4);
+        let p1 = net.add_place("P1", 0);
+        let t0 = net.add_transition("T0", 0);
+        net.add_input(p0, t0, 2, "standard");
+        net.add_input(p1, t0, 2, "inhibitor");
+        net.add_output(t0, p1, 1);
+        (net, p0, p1, t0)
+    }
+
+    #[test]
+    fn fires_until_inhibited() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (net, p0, p1, t0) = sample();
+        net.validate(&registry).unwrap();
+        let mut m = net.initial_marking();
+
+        net.fire(t0, &mut m, &registry).unwrap();
+        assert_eq!((m.get(p0), m.get(p1)), (Some(2), Some(1)));
+
+        net.fire(t0, &mut m, &registry).unwrap();
+        assert_eq!((m.get(p0), m.get(p1)), (Some(0), Some(2)));
+
+        assert_eq!(net.fire(t0, &mut m, &registry), Err(Error::NotEnabled(t0)));
+    }
+
+    #[test]
+    fn dynamic_priority_counts_weighted_tokens() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (mut net, p0, _, t0) = sample();
+        net.add_input(p0, t0, 3, "dynamic-priority");
+        let m = net.initial_marking();
+        assert_eq!(net.dynamic_priority(t0, &m, &registry), Ok(12));
+    }
+
+    #[test]
+    fn rejects_unknown_kind_and_non_standard_output() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (mut net, p0, _, t0) = sample();
+        net.add_input(p0, t0, 1, "teleport");
+        assert_eq!(
+            net.validate(&registry),
+            Err(Error::UnknownArcKind("teleport".into()))
+        );
+
+        let (mut net, p0, _, t0) = sample();
+        net.arcs.push(Arc {
+            place: p0,
+            transition: t0,
+            direction: Direction::Output,
+            weight: 1,
+            kind: "inhibitor".into(),
+        });
+        assert_eq!(
+            net.validate(&registry),
+            Err(Error::NonStandardOutputArc("inhibitor".into()))
+        );
+    }
+}

@@ -1,0 +1,37 @@
+name: Formalism extension
+description: Propose a new kind of arc, transition or place (a modification of the Petri net formalism).
+labels: [extension]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      placeholder: e.g. reset arc, holding arc, test arc
+    validations:
+      required: true
+  - type: textarea
+    id: semantics
+    attributes:
+      label: Semantics
+      description: |
+        Precisely: when does it enable or block a transition, which tokens does firing take and
+        put, does it change priority or interrupt a transition in progress?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example net and expected behaviour
+      description: A small net where the element matters, and what the simulation should show.
+    validations:
+      required: true
+  - type: textarea
+    id: notation
+    attributes:
+      label: How it is drawn
+      description: Arrow head, line style, label. A sketch helps.
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Papers or tools where this element is defined, if any.

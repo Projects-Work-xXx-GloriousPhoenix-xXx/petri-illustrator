@@ -1,0 +1,65 @@
+# Contributing
+
+Thanks for helping. Bug reports with a small net that shows the problem are the most useful
+contribution of all.
+
+By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Reporting
+
+- **Bugs and wrong simulation results:** open a [bug report](../../issues/new?template=bug_report.yml)
+  and attach the net file.
+- **A new element of the formalism** (arc, transition or place kind): open a
+  [formalism extension](../../issues/new?template=formalism_extension.yml) proposal first, with its
+  exact semantics and an example net, so the rules are agreed before any code.
+- **Security problems:** see [SECURITY.md](SECURITY.md), never a public issue.
+
+## Development setup
+
+1. Install Rust with [rustup](https://rustup.rs). The toolchain and components are picked up from
+   `rust-toolchain.toml`. On Windows you also need the
+   [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with
+   *Desktop development with C++*.
+2. On Linux install the libraries the GUI links against:
+
+   ```sh
+   sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+   ```
+
+3. Build and run:
+
+   ```sh
+   cargo run -p petri-illustrator
+   ```
+
+## Before opening a pull request
+
+Run what CI runs:
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+- Keep `petri-core`, `petri-sim` and `petri-io` free of GUI code; see
+  [docs/architecture.md](docs/architecture.md).
+- Every change to firing rules or the simulation comes with tests: exact ones for deterministic
+  nets, statistical ones (mean over many seeded runs, with a tolerance) for stochastic nets.
+- A change to the file format must still open files written by the previous version, or bump the
+  format version and convert old files on load.
+- One topic per pull request; describe what changed and how you checked it.
+
+## Branches and commits
+
+- Branch from `main`: `feature/…`, `fix/…`, `docs/…`, `chore/…`.
+- Write commit messages in the imperative, with a short first line: `Add reset arc kind`.
+- Pull requests are merged after CI passes and a review.
+
+## Adding an arc kind
+
+1. Implement `petri_core::ArcKind` for a new type: `id`, `enables`, and where needed `consumes` and
+   `priority_bonus`.
+2. Register it in `ArcKindRegistry::with_builtins` (or in your own registry).
+3. Add unit tests for the kind and a test net that uses it.
+4. Describe its semantics and notation in the docs.
