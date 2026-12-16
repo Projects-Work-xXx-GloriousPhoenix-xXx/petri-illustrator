@@ -1,0 +1,226 @@
+//! Where node names are drawn: in a fixed direction chosen by the user, or automatically on the
+//! side least covered by arcs, other nodes and other labels.
+
+use eframe::egui::{Pos2, Rect, Vec2};
+use petri_core::{LabelPosition, Net};
+
+use crate::diagram::{self, ArcPath, Node};
+use crate::geometry::{self, NodeShape};
+
+/// Space between a node and its label, in diagram units.
+const GAP: f32 = 3.0;
+
+/// Directions tried by [`LabelPosition::Auto`], most preferred first.
+const AUTO_ORDER: [LabelPosition; 8] = [
+    LabelPosition::South,
+    LabelPosition::North,
+    LabelPosition::East,
+    LabelPosition::West,
+    LabelPosition::SouthEast,
+    LabelPosition::NorthEast,
+    LabelPosition::SouthWest,
+    LabelPosition::NorthWest,
+];
+
+/// The 3×3 picker layout: rows top to bottom, `Auto` in the middle.
+pub(crate) const PICKER: [[LabelPosition; 3]; 3] = [
+    [
+        LabelPosition::NorthWest,
+        LabelPosition::North,
+        LabelPosition::NorthEast,
+    ],
+    [
+        LabelPosition::West,
+        LabelPosition::Auto,
+        LabelPosition::East,
+    ],
+    [
+        LabelPosition::SouthWest,
+        LabelPosition::South,
+        LabelPosition::SouthEast,
+    ],
+];
+
+pub(crate) fn describe(position: LabelPosition) -> &'static str {
+    match position {
+        LabelPosition::Auto => "Automatic: the side not covered by arcs or other nodes",
+        LabelPosition::North => "Above",
+        LabelPosition::NorthEast => "Above right",
+        LabelPosition::East => "Right",
+        LabelPosition::SouthEast => "Below right",
+        LabelPosition::South => "Below",
+        LabelPosition::SouthWest => "Below left",
+        LabelPosition::West => "Left",
+        LabelPosition::NorthWest => "Above left",
+    }
+}
+
+/// Unit steps (−1, 0 or 1 on each axis, y down) of a direction; `None` for `Auto`.
+pub(crate) fn direction(position: LabelPosition) -> Option<Vec2> {
+    let (x, y) = match position {
+        LabelPosition::Auto => return None,
+        LabelPosition::North => (0.0, -1.0),
+        LabelPosition::NorthEast => (1.0, -1.0),
+        LabelPosition::East => (1.0, 0.0),
+        LabelPosition::SouthEast => (1.0, 1.0),
+        LabelPosition::South => (0.0, 1.0),
+        LabelPosition::SouthWest => (-1.0, 1.0),
+        LabelPosition::West => (-1.0, 0.0),
+        LabelPosition::NorthWest => (-1.0, -1.0),
+    };
+    Some(Vec2::new(x, y))
+}
+
+/// A placed label, in diagram units.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Label {
+    pub(crate) node: Node,
+    pub(crate) rect: Rect,
+    /// Direction from the node, for aligning the text lines.
+    pub(crate) direction: Vec2,
+}
+
+/// The rectangle of a label of `size` next to `shape`, towards `dir`.
+fn rect_for(shape: NodeShape, dir: Vec2, size: Vec2) -> Rect {
+    let base = match shape {
+        NodeShape::Circle { center, radius } => center + dir.normalized() * (radius + GAP),
+        NodeShape::Box { center, half } => {
+            center + Vec2::new(dir.x * (half.x + GAP), dir.y * (half.y + GAP))
+        }
+    };
+    let along = |base: f32, step: f32, size: f32| {
+        if step < 0.0 {
+            base - size
+        } else if step > 0.0 {
+            base
+        } else {
+            base - size / 2.0
+        }
+    };
+    Rect::from_min_size(
+        Pos2::new(along(base.x, dir.x, size.x), along(base.y, dir.y, size.y)),
+        size,
+    )
+}
+
+/// Places the labels of all nodes. `size_of` gives each label's size in diagram units.
+pub(crate) fn place(net: &Net, paths: &[ArcPath], size_of: impl Fn(Node) -> Vec2) -> Vec<Label> {
+    let shapes: Vec<(Node, NodeShape)> = diagram::nodes(net).map(|n| (n, n.shape(net))).collect();
+    let segments: Vec<(Pos2, Pos2)> = paths
+        .iter()
+        .flat_map(|p| p.points.windows(2).map(|w| (w[0], w[1])))
+        .collect();
+
+    let mut placed = Vec::with_capacity(shapes.len());
+    // Fixed labels first, so that automatic ones avoid them.
+    for &(node, shape) in &shapes {
+        if let Some(dir) = direction(node.label(net)) {
+            placed.push(Label {
+                node,
+                rect: rect_for(shape, dir, size_of(node)),
+                direction: dir,
+            });
+        }
+    }
+    for &(node, shape) in &shapes {
+        if node.label(net) != LabelPosition::Auto {
+            continue;
+        }
+        let size = size_of(node);
+        let mut best: Option<(u32, Label)> = None;
+        for position in AUTO_ORDER {
+            let Some(dir) = direction(position) else {
+                continue;
+            };
+            let rect = rect_for(shape, dir, size);
+            let cost = cost(rect, node, &shapes, &segments, &placed);
+            if best.is_none_or(|(c, _)| cost < c) {
+                best = Some((
+                    cost,
+                    Label {
+                        node,
+                        rect,
+                        direction: dir,
+                    },
+                ));
+            }
+            if cost == 0 {
+                break;
+            }
+        }
+        if let Some((_, label)) = best {
+            placed.push(label);
+        }
+    }
+    placed
+}
+
+/// How badly a label at `rect` is covered: arcs through it, other nodes and labels on it.
+fn cost(
+    rect: Rect,
+    own: Node,
+    shapes: &[(Node, NodeShape)],
+    segments: &[(Pos2, Pos2)],
+    placed: &[Label],
+) -> u32 {
+    let arcs = segments
+        .iter()
+        .filter(|(a, b)| geometry::segment_hits_rect(*a, *b, rect))
+        .count();
+    let nodes = shapes
+        .iter()
+        .filter(|(node, shape)| *node != own && shape.hits_rect(rect))
+        .count();
+    let labels = placed.iter().filter(|l| l.rect.intersects(rect)).count();
+    u32::try_from(arcs * 3 + nodes * 5 + labels * 4).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagram::{add_place, add_transition, arc_paths, connect};
+
+    const SIZE: Vec2 = Vec2::new(16.0, 14.0);
+
+    fn label_of(labels: &[Label], node: Node) -> Label {
+        *labels.iter().find(|l| l.node == node).unwrap()
+    }
+
+    #[test]
+    fn free_node_gets_its_label_below() {
+        let mut net = Net::new("n");
+        let p = add_place(&mut net, Pos2::ZERO);
+        let labels = place(&net, &arc_paths(&net), |_| SIZE);
+        assert_eq!(label_of(&labels, p).direction, Vec2::new(0.0, 1.0));
+    }
+
+    #[test]
+    fn label_moves_off_arcs_below() {
+        // T1 has arcs to the left, right and below: its label goes above.
+        let mut net = Net::new("n");
+        let t = add_transition(&mut net, Pos2::ZERO);
+        let left = add_place(&mut net, Pos2::new(-120.0, 0.0));
+        let right = add_place(&mut net, Pos2::new(120.0, 0.0));
+        let below = add_place(&mut net, Pos2::new(0.0, 120.0));
+        connect(&mut net, left, t, "standard");
+        connect(&mut net, t, right, "standard");
+        connect(&mut net, below, t, "standard");
+        connect(&mut net, t, below, "standard");
+
+        let labels = place(&net, &arc_paths(&net), |_| SIZE);
+        let label = label_of(&labels, t);
+        assert_eq!(label.direction, Vec2::new(0.0, -1.0));
+        assert!(label.rect.max.y < 0.0);
+    }
+
+    #[test]
+    fn fixed_direction_is_kept() {
+        let mut net = Net::new("n");
+        let p = add_place(&mut net, Pos2::ZERO);
+        p.set_label(&mut net, LabelPosition::NorthWest);
+        let labels = place(&net, &arc_paths(&net), |_| SIZE);
+        let label = label_of(&labels, p);
+        assert_eq!(label.direction, Vec2::new(-1.0, -1.0));
+        assert!(label.rect.max.x < 0.0 && label.rect.max.y < 0.0);
+    }
+}

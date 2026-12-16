@@ -25,3 +25,6 @@ desktop.ini
 # Local environment
 .env
 .env.*
+
+# Works
+works/*.json

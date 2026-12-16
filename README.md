@@ -12,8 +12,8 @@
 
 </div>
 
-> **Status: early development.** The model and firing rules are in place; the canvas editor and
-> the stochastic simulation engine are next. Nothing is released yet.
+> **Status: early development.** You can draw nets, save them and play the token game; the
+> stochastic simulation engine is next. Nothing is released yet.
 
 ## What it is for
 
@@ -41,6 +41,20 @@ cargo run --release -p petri-illustrator
 ```
 
 On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING.md#development-setup).
+
+## Using the editor
+
+| Action | How |
+|---|---|
+| Add a place / transition | Tool **Place** (`P`) or **Transition** (`T`), click on empty space |
+| Draw an arc | Tool **Arc** (`A`): drag from a place to a transition or back, or click one and then the other. The arc kind is chosen in the toolbar; output arcs are always standard |
+| Select, move | Tool **Select** (`V`): click; drag a node to move it (snaps to the grid, hold `Alt` to move freely) |
+| Change names, tokens, priority, weight, arc kind | Panel on the right, for the selected item |
+| Delete | `Del` or the button in the panel |
+| Pan / zoom | Drag empty space (or with the right or middle button), scroll; `Ctrl` + scroll to zoom; `F` fits the net to the window |
+| Undo / redo | `Ctrl+Z` / `Ctrl+Y` |
+| Files | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` (native JSON) |
+| Token game | **Token game**: enabled transitions are green, the most preferred one brighter; click one to fire it, or **Step** |
 
 ## Project layout
 

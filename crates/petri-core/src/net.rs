@@ -10,19 +10,48 @@ pub struct PlaceId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TransitionId(pub u32);
 
+/// Where a node's name is drawn relative to the node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabelPosition {
+    /// Chosen by the editor so that arcs and other nodes do not cover it.
+    #[default]
+    Auto,
+    North,
+    NorthEast,
+    East,
+    SouthEast,
+    South,
+    SouthWest,
+    West,
+    NorthWest,
+}
+
 /// A place and its initial number of tokens.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
     pub name: String,
     pub initial_tokens: u64,
+    /// Where the place is drawn (centre, in diagram units). Not used by the firing rules.
+    #[serde(default)]
+    pub position: [f32; 2],
+    /// Where its name is drawn.
+    #[serde(default)]
+    pub label: LabelPosition,
 }
 
 /// A transition with its static priority (higher fires first).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transition {
     pub name: String,
     #[serde(default)]
     pub priority: i64,
+    /// Where the transition is drawn (centre, in diagram units). Not used by the firing rules.
+    #[serde(default)]
+    pub position: [f32; 2],
+    /// Where its name is drawn.
+    #[serde(default)]
+    pub label: LabelPosition,
 }
 
 /// Which way an arc points.
@@ -70,8 +99,8 @@ impl Marking {
     }
 }
 
-/// A place/transition net. Ids are indices, so places and transitions are only ever appended.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A place/transition net. Ids are indices: removing a node shifts the ids of the nodes after it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Net {
     pub name: String,
     pub places: Vec<Place>,
@@ -94,6 +123,8 @@ impl Net {
         self.places.push(Place {
             name: name.into(),
             initial_tokens,
+            position: [0.0; 2],
+            label: LabelPosition::Auto,
         });
         PlaceId(index(self.places.len() - 1))
     }
@@ -103,8 +134,42 @@ impl Net {
         self.transitions.push(Transition {
             name: name.into(),
             priority,
+            position: [0.0; 2],
+            label: LabelPosition::Auto,
         });
         TransitionId(index(self.transitions.len() - 1))
+    }
+
+    /// Removes a place with its arcs. Places after it move down by one id.
+    ///
+    /// # Errors
+    /// [`Error::UnknownPlace`] if there is none.
+    pub fn remove_place(&mut self, id: PlaceId) -> Result<Place, Error> {
+        if id.0 as usize >= self.places.len() {
+            return Err(Error::UnknownPlace(id));
+        }
+        self.arcs.retain(|a| a.place != id);
+        for arc in &mut self.arcs {
+            if arc.place > id {
+                arc.place.0 -= 1;
+            }
+        }
+        Ok(self.places.remove(id.0 as usize))
+    }
+
+    /// Removes a transition with its arcs. Transitions after it move down by one id.
+    ///
+    /// # Errors
+    /// [`Error::UnknownTransition`] if there is none.
+    pub fn remove_transition(&mut self, id: TransitionId) -> Result<Transition, Error> {
+        self.transition(id)?;
+        self.arcs.retain(|a| a.transition != id);
+        for arc in &mut self.arcs {
+            if arc.transition > id {
+                arc.transition.0 -= 1;
+            }
+        }
+        Ok(self.transitions.remove(id.0 as usize))
     }
 
     /// Adds an input arc (place → transition) of the given kind.
@@ -298,6 +363,31 @@ mod tests {
         net.add_input(p0, t0, 3, "dynamic-priority");
         let m = net.initial_marking();
         assert_eq!(net.dynamic_priority(t0, &m, &registry), Ok(12));
+    }
+
+    #[test]
+    fn removing_nodes_drops_their_arcs_and_shifts_ids() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (mut net, p0, p1, t0) = sample();
+        let t1 = net.add_transition("T1", 0);
+        net.add_input(p1, t1, 1, "standard");
+        net.add_output(t1, p0, 1);
+
+        net.remove_place(p0).unwrap();
+        // Only the arcs of P1 are left, and P1 is now place 0.
+        assert!(net.arcs.iter().all(|a| a.place == PlaceId(0)));
+        assert_eq!(net.arcs.len(), 3);
+
+        net.remove_transition(t0).unwrap();
+        assert_eq!(net.transitions.len(), 1);
+        assert_eq!(net.arcs.len(), 1);
+        assert_eq!(net.arcs[0].transition, TransitionId(0));
+        net.validate(&registry).unwrap();
+
+        assert_eq!(
+            net.remove_place(PlaceId(5)),
+            Err(Error::UnknownPlace(PlaceId(5)))
+        );
     }
 
     #[test]
