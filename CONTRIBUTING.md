@@ -32,6 +32,10 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
    cargo run -p petri-illustrator
    ```
 
+   Or, with [just](https://just.systems) and [watchexec](https://watchexec.github.io)
+   (`cargo install --locked just watchexec-cli`), `just dev` restarts the editor on every
+   change; `just` lists the other commands (`check` runs what CI runs).
+
 ## Before opening a pull request
 
 Run what CI runs:

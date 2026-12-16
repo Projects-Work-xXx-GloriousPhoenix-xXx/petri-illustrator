@@ -16,6 +16,7 @@ petri-core.workspace = true
 petri-sim.workspace = true
 petri-io.workspace = true
 eframe = "0.38"
+rfd = "0.18"
 
 [lints]
 workspace = true

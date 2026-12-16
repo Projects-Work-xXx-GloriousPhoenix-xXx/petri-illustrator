@@ -10,4 +10,6 @@ mod net;
 
 pub use arc_kind::{ArcKind, ArcKindRegistry, DynamicPriority, Inhibitor, Standard};
 pub use error::Error;
-pub use net::{Arc, Direction, Marking, Net, Place, PlaceId, Transition, TransitionId};
+pub use net::{
+    Arc, Direction, LabelPosition, Marking, Net, Place, PlaceId, Transition, TransitionId,
+};
