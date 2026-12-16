@@ -8,7 +8,7 @@ use petri_core::{Arc, Direction, TransitionId};
 
 use crate::app::{App, Mode, Tool};
 use crate::diagram::{self, ArcPath, Connect, Node, Selection};
-use crate::geometry::{self, PLACE_RADIUS, TRANSITION_SIZE};
+use crate::geometry::{self, PLACE_RADIUS};
 use crate::labels;
 
 /// Grid line spacing and snapping step, in diagram units.
@@ -39,13 +39,19 @@ impl Default for View {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Drag {
     Pan,
-    /// Moving a node; `grab` is the node's position minus the pointer's, in diagram units.
+    /// Moving the selected nodes (their start positions are in `App::moving`). `grabbed` is the
+    /// node under the pointer and `origin` where the drag started, in diagram units.
     Move {
-        node: Node,
-        grab: Vec2,
+        grabbed: Node,
+        origin: Pos2,
     },
     Arc {
         from: Node,
+    },
+    /// Selecting with a box from `origin`; `adding` keeps what was selected before.
+    Select {
+        origin: Pos2,
+        adding: bool,
     },
 }
 
@@ -121,7 +127,7 @@ impl App {
         let pointer = response.hover_pos().map(|p| tf.to_diagram(p));
         let tolerance = PICK_DISTANCE / self.view.zoom;
 
-        self.keyboard(ui, rect);
+        self.keyboard(ui, rect, pointer);
         self.pointer(ui, &response, tf, tolerance);
 
         // Recompute after the edits above, so the frame shows the new state.
@@ -134,6 +140,16 @@ impl App {
         self.draw_arc_preview(&painter, tf, pointer, &palette);
         self.draw_nodes(&painter, tf, hovered, &palette);
         self.draw_labels(&painter, tf, &paths, &palette);
+        if let (Some(Drag::Select { origin, .. }), Some(pointer)) = (self.drag, pointer) {
+            let area = Rect::from_two_pos(tf.to_screen(origin), tf.to_screen(pointer));
+            painter.rect(
+                area,
+                0.0,
+                palette.accent.gamma_multiply(0.12),
+                Stroke::new(1.0, palette.accent),
+                StrokeKind::Inside,
+            );
+        }
         if self.net.places.is_empty() && self.net.transitions.is_empty() {
             painter.text(
                 rect.center(),
@@ -148,6 +164,7 @@ impl App {
                 Some(Drag::Pan) => egui::CursorIcon::Grabbing,
                 Some(Drag::Move { .. }) => egui::CursorIcon::Grabbing,
                 Some(Drag::Arc { .. }) => egui::CursorIcon::Crosshair,
+                Some(Drag::Select { .. }) => egui::CursorIcon::Crosshair,
                 None if self.mode == Mode::Play => egui::CursorIcon::PointingHand,
                 None => egui::CursorIcon::Grab,
             });
@@ -187,7 +204,7 @@ impl App {
         self.view.pan = rect.size() / 2.0 - bounds.center().to_vec2() * zoom;
     }
 
-    fn keyboard(&mut self, ui: &egui::Ui, rect: Rect) {
+    fn keyboard(&mut self, ui: &egui::Ui, rect: Rect, pointer: Option<Pos2>) {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -195,7 +212,7 @@ impl App {
         if pressed(Key::Escape) {
             self.arc_from = None;
             self.drag = None;
-            self.selection = None;
+            self.selection.clear();
         }
         if pressed(Key::F) {
             self.fit_to(rect);
@@ -212,6 +229,83 @@ impl App {
         if pressed(Key::Delete) || pressed(Key::Backspace) {
             self.delete_selection();
         }
+        if pressed(Key::R) {
+            self.turn_selection();
+        }
+        let command = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
+        if command(Key::A) {
+            self.selection = diagram::select_all(&self.net);
+        }
+        if command(Key::D) {
+            self.duplicate();
+        }
+        let events = ui.input(|i| i.events.clone());
+        for event in events {
+            match event {
+                egui::Event::Copy => {
+                    self.copy(ui.ctx());
+                }
+                egui::Event::Cut => {
+                    if self.copy(ui.ctx()) {
+                        self.delete_selection();
+                    }
+                }
+                egui::Event::Paste(text) => self.paste(&text, pointer),
+                _ => {}
+            }
+        }
+    }
+
+    /// Copies the selected nodes and the arcs between them to the clipboard, as native JSON.
+    fn copy(&mut self, ctx: &egui::Context) -> bool {
+        let fragment = diagram::extract(&self.net, &self.selection);
+        if fragment.places.is_empty() && fragment.transitions.is_empty() {
+            self.info("Select nodes to copy: arcs are copied together with both their ends.");
+            return false;
+        }
+        match petri_io::to_json(&fragment) {
+            Ok(text) => {
+                ctx.copy_text(text);
+                let nodes = fragment.places.len() + fragment.transitions.len();
+                self.info(format!(
+                    "Copied {nodes} nodes and {} arcs.",
+                    fragment.arcs.len()
+                ));
+                true
+            }
+            Err(e) => {
+                self.error(format!("Could not copy: {e}"));
+                false
+            }
+        }
+    }
+
+    /// Pastes a fragment from the clipboard, centred under the pointer if it is on the canvas.
+    fn paste(&mut self, text: &str, pointer: Option<Pos2>) {
+        let Ok(fragment) = petri_io::from_json(text) else {
+            self.info("The clipboard holds no part of a net.");
+            return;
+        };
+        if let Err(e) = fragment.validate(&self.registry) {
+            self.error(format!("Cannot paste: {e}"));
+            return;
+        }
+        let offset = match (pointer, diagram::center(&fragment)) {
+            (Some(pointer), Some(center)) => {
+                geometry::snap(pointer, SNAP) - geometry::snap(center, SNAP)
+            }
+            _ => Vec2::splat(2.0 * GRID),
+        };
+        self.selection = diagram::merge(&mut self.net, &fragment, offset);
+    }
+
+    /// Copies the selected nodes next to themselves.
+    fn duplicate(&mut self) {
+        let fragment = diagram::extract(&self.net, &self.selection);
+        if fragment.places.is_empty() && fragment.transitions.is_empty() {
+            return;
+        }
+        self.selection = diagram::merge(&mut self.net, &fragment, Vec2::splat(2.0 * GRID));
     }
 
     fn pointer(&mut self, ui: &egui::Ui, response: &egui::Response, tf: Transform, tolerance: f32) {
@@ -223,6 +317,8 @@ impl App {
                 .or_else(|| diagram::arc_at(&paths, p, tolerance).map(Selection::Arc))
         };
 
+        let shift = ui.input(|i| i.modifiers.shift);
+
         // Start of a drag.
         if response.drag_started_by(PointerButton::Middle)
             || response.drag_started_by(PointerButton::Secondary)
@@ -231,51 +327,77 @@ impl App {
         } else if response.drag_started_by(PointerButton::Primary) {
             let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or_default();
             let at = hit(self, origin);
+            let start = tf.to_diagram(origin);
             self.drag = Some(match (self.mode, self.tool, at) {
                 (Mode::Edit, Tool::Select, Some(Selection::Node(node))) => {
-                    self.selection = Some(Selection::Node(node));
+                    let item = Selection::Node(node);
+                    if !self.is_selected(item) {
+                        if shift {
+                            self.selection.push(item);
+                        } else {
+                            self.select(Some(item));
+                        }
+                    }
+                    let net = &self.net;
+                    self.moving = self
+                        .selection
+                        .iter()
+                        .filter_map(|s| match *s {
+                            Selection::Node(n) => Some((n, n.position(net))),
+                            Selection::Arc(_) => None,
+                        })
+                        .collect();
                     Drag::Move {
-                        node,
-                        grab: node.position(&self.net) - tf.to_diagram(origin),
+                        grabbed: node,
+                        origin: start,
                     }
                 }
+                (Mode::Edit, Tool::Select, _) => Drag::Select {
+                    origin: start,
+                    adding: shift,
+                },
                 (Mode::Edit, Tool::Arc, Some(Selection::Node(from))) => Drag::Arc { from },
                 _ => Drag::Pan,
             });
         }
 
         // During a drag.
-        if let Some(drag) = self.drag {
-            match drag {
-                Drag::Pan => self.view.pan += response.drag_delta(),
-                Drag::Move { node, grab } => {
-                    if let Some(p) = response.interact_pointer_pos() {
-                        let free = ui.input(|i| i.modifiers.alt);
-                        let target = tf.to_diagram(p) + grab;
-                        let target = if free {
-                            target
-                        } else {
-                            geometry::snap(target, SNAP)
-                        };
-                        if node.exists(&self.net) {
-                            node.set_position(&mut self.net, target);
-                        }
-                    }
+        match self.drag {
+            Some(Drag::Pan) => self.view.pan += response.drag_delta(),
+            Some(Drag::Move { grabbed, origin }) => {
+                if let Some(p) = response.interact_pointer_pos() {
+                    self.move_selection(
+                        grabbed,
+                        tf.to_diagram(p) - origin,
+                        ui.input(|i| i.modifiers.alt),
+                    );
                 }
-                Drag::Arc { .. } => {}
             }
+            _ => {}
         }
 
         // End of a drag.
         if response.drag_stopped() {
-            if let (Some(Drag::Arc { from }), Some(p)) =
-                (self.drag, response.interact_pointer_pos())
-                && let Some(Selection::Node(to)) = hit(self, p)
-                && to != from
-            {
-                self.connect(from, to);
+            match (self.drag, response.interact_pointer_pos()) {
+                (Some(Drag::Arc { from }), Some(p)) => {
+                    if let Some(Selection::Node(to)) = hit(self, p)
+                        && to != from
+                    {
+                        self.connect(from, to);
+                    }
+                }
+                (Some(Drag::Select { origin, adding }), Some(p)) => {
+                    let area = Rect::from_two_pos(origin, tf.to_diagram(p));
+                    let items = diagram::select_in_rect(&self.net, area);
+                    if !adding {
+                        self.selection.clear();
+                    }
+                    self.add_to_selection(items);
+                }
+                _ => {}
             }
             self.drag = None;
+            self.moving.clear();
         }
 
         // Clicks.
@@ -291,49 +413,69 @@ impl App {
                         self.try_fire(t);
                     }
                 }
-                Mode::Edit => self.edit_click(at, spot),
+                Mode::Edit => self.edit_click(at, spot, shift),
             }
         }
     }
 
-    fn edit_click(&mut self, at: Option<Selection>, spot: Pos2) {
+    /// Moves the dragged nodes by `delta` from where they started. The grabbed node snaps to the
+    /// grid (unless `free`), and the others keep their places relative to it.
+    fn move_selection(&mut self, grabbed: Node, delta: Vec2, free: bool) {
+        let Some(&(_, start)) = self.moving.iter().find(|(n, _)| *n == grabbed) else {
+            return;
+        };
+        let delta = if free {
+            delta
+        } else {
+            geometry::snap(start + delta, SNAP) - start
+        };
+        for &(node, from) in &self.moving {
+            if node.exists(&self.net) {
+                node.set_position(&mut self.net, from + delta);
+            }
+        }
+    }
+
+    fn edit_click(&mut self, at: Option<Selection>, spot: Pos2, shift: bool) {
         match (self.tool, at) {
             (Tool::Place, None) => {
                 let node = diagram::add_place(&mut self.net, spot);
-                self.selection = Some(Selection::Node(node));
+                self.select(Some(Selection::Node(node)));
             }
             (Tool::Transition, None) => {
                 let node = diagram::add_transition(&mut self.net, spot);
-                self.selection = Some(Selection::Node(node));
+                self.select(Some(Selection::Node(node)));
             }
             (Tool::Arc, Some(Selection::Node(node))) => match self.arc_from.take() {
                 Some(from) if from != node => self.connect(from, node),
                 Some(_) => {}
                 None => {
                     self.arc_from = Some(node);
-                    self.selection = Some(Selection::Node(node));
+                    self.select(Some(Selection::Node(node)));
                 }
             },
             (Tool::Arc, _) => {
                 self.arc_from = None;
-                self.selection = at;
+                self.select(at);
             }
-            _ => self.selection = at,
+            (_, Some(item)) if shift => self.toggle(item),
+            (_, None) if shift => {}
+            _ => self.select(at),
         }
     }
 
     fn connect(&mut self, from: Node, to: Node) {
         match diagram::connect(&mut self.net, from, to, self.arc_kind) {
             Connect::Added(i) => {
-                self.selection = Some(Selection::Arc(i));
+                self.select(Some(Selection::Arc(i)));
                 self.status = None;
             }
             Connect::AddedStandardOutput(i) => {
-                self.selection = Some(Selection::Arc(i));
+                self.select(Some(Selection::Arc(i)));
                 self.info("Output arcs are always standard, so a standard arc was drawn.");
             }
             Connect::Exists(i) => {
-                self.selection = Some(Selection::Arc(i));
+                self.select(Some(Selection::Arc(i)));
                 self.info("This arc already exists; change its weight instead.");
             }
             Connect::SameKindOfNode => {
@@ -361,7 +503,7 @@ impl App {
         palette: &Palette,
     ) {
         for (i, (arc, path)) in self.net.arcs.iter().zip(paths).enumerate() {
-            let selected = self.selection == Some(Selection::Arc(i));
+            let selected = self.is_selected(Selection::Arc(i));
             let color = if selected {
                 palette.accent
             } else {
@@ -412,8 +554,7 @@ impl App {
             Vec::new()
         };
         for node in diagram::nodes(&self.net) {
-            let selected =
-                self.selection == Some(Selection::Node(node)) || self.arc_from == Some(node);
+            let selected = self.is_selected(Selection::Node(node)) || self.arc_from == Some(node);
             let width = match (selected, hovered == Some(node)) {
                 (true, _) => 2.5,
                 (false, true) => 2.2,
@@ -440,7 +581,11 @@ impl App {
                     draw_tokens(painter, tf, center, tokens, palette.ink);
                 }
                 Node::Transition(id) => {
-                    let rect = Rect::from_center_size(center, TRANSITION_SIZE * tf.view.zoom);
+                    let size = match node.shape(&self.net) {
+                        geometry::NodeShape::Box { half, .. } => half * 2.0,
+                        geometry::NodeShape::Circle { radius, .. } => Vec2::splat(radius * 2.0),
+                    };
+                    let rect = Rect::from_center_size(center, size * tf.view.zoom);
                     let rank = enabled.iter().position(|&t| t == id);
                     let fill = match rank {
                         Some(0) => palette.preferred,
@@ -538,49 +683,72 @@ fn draw_grid(painter: &egui::Painter, rect: Rect, tf: Transform, palette: &Palet
     }
 }
 
-/// Up to five tokens are drawn as dots, more as a number.
-fn draw_tokens(painter: &egui::Painter, tf: Transform, center: Pos2, tokens: u64, color: Color32) {
-    const DOTS: [&[(f32, f32)]; 5] = [
-        &[(0.0, 0.0)],
-        &[(-5.0, 0.0), (5.0, 0.0)],
-        &[(0.0, -5.0), (-5.0, 4.0), (5.0, 4.0)],
-        &[(-5.0, -5.0), (5.0, -5.0), (-5.0, 5.0), (5.0, 5.0)],
-        &[
+/// Where the dots of `tokens` tokens go, relative to the place's centre, in diagram units;
+/// empty above nine (then the number is drawn instead).
+fn token_dots(tokens: u64) -> Vec<Vec2> {
+    let fixed: &[(f32, f32)] = match tokens {
+        1 => &[(0.0, 0.0)],
+        2 => &[(-5.0, 0.0), (5.0, 0.0)],
+        3 => &[(0.0, -5.0), (-5.0, 4.0), (5.0, 4.0)],
+        4 => &[(-5.0, -5.0), (5.0, -5.0), (-5.0, 5.0), (5.0, 5.0)],
+        5 => &[
             (-6.0, -6.0),
             (6.0, -6.0),
             (0.0, 0.0),
             (-6.0, 6.0),
             (6.0, 6.0),
         ],
-    ];
-    match tokens {
-        0 => {}
-        1..=5 =>
-        {
-            #[allow(clippy::cast_possible_truncation)]
-            for &(dx, dy) in DOTS[tokens as usize - 1] {
-                painter.circle_filled(
-                    center + Vec2::new(dx, dy) * tf.view.zoom,
-                    tf.scale(3.2),
-                    color,
-                );
-            }
-        }
-        _ => {
-            painter.text(
-                center,
-                Align2::CENTER_CENTER,
-                tokens.to_string(),
-                FontId::proportional(tf.scale(13.0).clamp(7.0, 30.0)),
-                color,
-            );
-        }
+        _ => &[],
+    };
+    if !fixed.is_empty() {
+        return fixed.iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+    }
+    // 6–9: a ring (six or eight dots, starting at the top), with one in the middle for 7 and 9.
+    let (ring, middle, radius) = match tokens {
+        6 => (6, false, 8.5),
+        7 => (6, true, 9.0),
+        8 => (8, false, 9.5),
+        9 => (8, true, 10.0),
+        _ => return Vec::new(),
+    };
+    let mut dots: Vec<Vec2> = (0..ring)
+        .map(|i| {
+            #[allow(clippy::cast_precision_loss)]
+            let angle =
+                std::f32::consts::TAU * i as f32 / ring as f32 - std::f32::consts::FRAC_PI_2;
+            Vec2::angled(angle) * radius
+        })
+        .collect();
+    if middle {
+        dots.push(Vec2::ZERO);
+    }
+    dots
+}
+
+/// Up to nine tokens are drawn as dots, more as a number.
+fn draw_tokens(painter: &egui::Painter, tf: Transform, center: Pos2, tokens: u64, color: Color32) {
+    if tokens == 0 {
+        return;
+    }
+    let dots = token_dots(tokens);
+    if dots.is_empty() {
+        painter.text(
+            center,
+            Align2::CENTER_CENTER,
+            tokens.to_string(),
+            FontId::proportional(tf.scale(13.0).clamp(7.0, 30.0)),
+            color,
+        );
+        return;
+    }
+    let radius = if tokens > 5 { 2.6 } else { 3.2 };
+    for dot in dots {
+        painter.circle_filled(center + dot * tf.view.zoom, tf.scale(radius), color);
     }
 }
 
-/// Draws one arc with the end that shows its kind:
-/// standard — filled arrowhead; inhibitor — small circle; dynamic priority — dashed line and an
-/// open arrowhead; any other kind — arrowhead and the kind's name.
+/// Draws one arc, its kind shown by the line and the end (see [`draw_arc_line`]); a kind the
+/// editor has no style for is drawn as standard with its name next to it.
 fn draw_arc(
     painter: &egui::Painter,
     tf: Transform,
@@ -594,61 +762,30 @@ fn draw_arc(
         Direction::Output => "standard",
     };
     let points: Vec<Pos2> = path.points.iter().map(|&p| tf.to_screen(p)).collect();
-    let Some(&tip) = points.last() else {
-        return;
-    };
     let dir = path.end_direction;
     let normal = dir.rot90();
-    let head = tf.scale(10.0);
-    let wing = tf.scale(4.5);
-
-    match kind {
-        "inhibitor" => {
-            let radius = tf.scale(4.5);
-            let center = tip - dir * radius;
-            let mut line = points.clone();
-            if let Some(last) = line.last_mut() {
-                *last = center - dir * radius;
-            }
-            painter.line(line, stroke);
-            painter.circle(center, radius, palette.background, stroke);
-        }
-        "dynamic-priority" => {
-            painter.extend(Shape::dashed_line(
-                &points,
-                stroke,
-                tf.scale(6.0),
-                tf.scale(4.0),
-            ));
-            let base = tip - dir * head;
-            painter.line_segment([base + normal * wing, tip], stroke);
-            painter.line_segment([base - normal * wing, tip], stroke);
-        }
-        other => {
-            let base = tip - dir * head;
-            let mut line = points.clone();
-            if let Some(last) = line.last_mut() {
-                *last = base;
-            }
-            painter.line(line, stroke);
-            painter.add(Shape::convex_polygon(
-                vec![tip, base + normal * wing, base - normal * wing],
-                stroke.color,
-                Stroke::NONE,
-            ));
-            if other != "standard" {
-                painter.text(
-                    tf.to_screen(path.label) - normal * tf.scale(10.0),
-                    Align2::CENTER_CENTER,
-                    other,
-                    FontId::proportional(tf.scale(11.0).clamp(7.0, 20.0)),
-                    palette.weak,
-                );
-            }
-        }
+    let styled = draw_arc_line(
+        painter,
+        points,
+        dir,
+        kind,
+        arc.weight,
+        tf.view.zoom,
+        stroke,
+        palette.background,
+    );
+    if !styled {
+        painter.text(
+            tf.to_screen(path.label) - normal * tf.scale(10.0),
+            Align2::CENTER_CENTER,
+            kind,
+            FontId::proportional(tf.scale(11.0).clamp(7.0, 20.0)),
+            palette.weak,
+        );
     }
 
-    if arc.weight != 1 {
+    // A dynamic-priority arc shows its weight in the circle on the line.
+    if arc.weight != 1 && kind != "dynamic-priority" {
         painter.text(
             tf.to_screen(path.label) + normal * tf.scale(10.0),
             Align2::CENTER_CENTER,
@@ -657,4 +794,113 @@ fn draw_arc(
             stroke.color,
         );
     }
+}
+
+/// Draws an arc's line and end in the style of its kind; `points` in screen pixels, `dir` the
+/// unit direction at the end, `scale` the zoom. Returns `false` for a kind without its own style
+/// (drawn as standard).
+///
+/// standard — solid, filled arrowhead; inhibitor — solid, small open circle;
+/// information — dashed, filled arrowhead; hold — dashed, two open chevrons;
+/// dynamic-priority — dash-dot, open arrowhead, the signed weight in a circle in the middle
+/// (`+` and `−` for ±1).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_arc_line(
+    painter: &egui::Painter,
+    mut points: Vec<Pos2>,
+    dir: Vec2,
+    kind: &str,
+    weight: i64,
+    scale: f32,
+    stroke: Stroke,
+    background: Color32,
+) -> bool {
+    let (Some(&start), Some(&tip)) = (points.first(), points.last()) else {
+        return true;
+    };
+    let normal = dir.rot90();
+    let head = 10.0 * scale;
+    let wing = 4.5 * scale;
+    let base = tip - dir * head;
+    let filled_head = |painter: &egui::Painter| {
+        painter.add(Shape::convex_polygon(
+            vec![tip, base + normal * wing, base - normal * wing],
+            stroke.color,
+            Stroke::NONE,
+        ));
+    };
+    // An open arrowhead with its point at `at`.
+    let chevron = |painter: &egui::Painter, at: Pos2| {
+        let back = at - dir * head;
+        painter.add(Shape::line(
+            vec![back + normal * wing * 1.2, at, back - normal * wing * 1.2],
+            stroke,
+        ));
+    };
+    let dashed = |painter: &egui::Painter, points: &[Pos2]| {
+        painter.extend(Shape::dashed_line(points, stroke, 4.5 * scale, 3.5 * scale));
+    };
+    let set_end = |points: &mut Vec<Pos2>, end: Pos2| {
+        if let Some(last) = points.last_mut() {
+            *last = end;
+        }
+    };
+
+    match kind {
+        "inhibitor" => {
+            let radius = 4.5 * scale;
+            let center = tip - dir * radius;
+            set_end(&mut points, center - dir * radius);
+            painter.line(points, stroke);
+            painter.circle(center, radius, background, stroke);
+        }
+        "information" => {
+            set_end(&mut points, base);
+            dashed(painter, &points);
+            filled_head(painter);
+        }
+        "hold" => {
+            dashed(painter, &points);
+            chevron(painter, tip);
+            chevron(painter, tip - dir * 6.0 * scale);
+        }
+        "dynamic-priority" => {
+            painter.extend(Shape::dashed_line_with_offset(
+                &points,
+                stroke,
+                &[8.0 * scale, 1.5 * scale],
+                &[3.0 * scale, 3.0 * scale],
+                0.0,
+            ));
+            chevron(painter, tip);
+            let sign = if weight < 0 { '\u{2212}' } else { '+' };
+            let text = match weight.unsigned_abs() {
+                1 => sign.to_string(),
+                n => format!("{sign}{n}"),
+            };
+            let short = text.chars().count() == 1;
+            let middle = start + (tip - start) / 2.0;
+            let radius = if short { 6.5 } else { 9.0 } * scale;
+            painter.circle(
+                middle,
+                radius,
+                background,
+                Stroke::new(stroke.width * 0.8, stroke.color),
+            );
+            painter.text(
+                middle,
+                Align2::CENTER_CENTER,
+                text,
+                FontId::proportional(if short { 11.0 } else { 9.0 } * scale),
+                stroke.color,
+            );
+        }
+        other => {
+            set_end(&mut points, base);
+            painter.line(points, stroke);
+            filled_head(painter);
+            return other == "standard";
+        }
+    }
+    true
 }

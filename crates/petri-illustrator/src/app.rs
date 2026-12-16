@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, RichText};
-use petri_core::{ArcKindRegistry, Direction, LabelPosition, Marking, Net, TransitionId};
+use petri_core::{
+    ArcKindRegistry, Direction, LabelPosition, Marking, Net, Orientation, TransitionId,
+};
 
 use crate::canvas::{Drag, View};
 use crate::diagram::{self, Node, Selection};
@@ -52,7 +54,7 @@ impl Tool {
     fn hint(self) -> &'static str {
         match self {
             Self::Select => {
-                "Drag a node to move it, drag empty space to pan. Del removes the selection."
+                "Click to select, Shift+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them."
             }
             Self::Place => "Click on empty space to add a place.",
             Self::Transition => "Click on empty space to add a transition.",
@@ -93,7 +95,10 @@ pub(crate) struct App {
 
     pub(crate) tool: Tool,
     pub(crate) arc_kind: &'static str,
-    pub(crate) selection: Option<Selection>,
+    /// Selected nodes and arcs.
+    pub(crate) selection: Vec<Selection>,
+    /// Nodes being dragged, with where each started.
+    pub(crate) moving: Vec<(Node, egui::Pos2)>,
     pub(crate) mode: Mode,
     /// Marking during the token game.
     pub(crate) marking: Marking,
@@ -106,6 +111,7 @@ pub(crate) struct App {
     pub(crate) fit_requested: bool,
 
     pub(crate) status: Option<Status>,
+    theme: egui::ThemePreference,
     pending: Option<Pending>,
     allow_close: bool,
     title: String,
@@ -123,7 +129,8 @@ impl Default for App {
             net,
             tool: Tool::Select,
             arc_kind: "standard",
-            selection: None,
+            selection: Vec::new(),
+            moving: Vec::new(),
             mode: Mode::Edit,
             fired: 0,
             view: View::default(),
@@ -131,6 +138,7 @@ impl Default for App {
             arc_from: None,
             fit_requested: false,
             status: None,
+            theme: egui::ThemePreference::Light,
             pending: None,
             allow_close: false,
             title: String::new(),
@@ -138,7 +146,17 @@ impl Default for App {
     }
 }
 
+/// Storage key of the chosen theme.
+pub(crate) const THEME_KEY: &str = "theme";
+
 impl App {
+    pub(crate) fn new(theme: egui::ThemePreference) -> Self {
+        Self {
+            theme,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn info(&mut self, text: impl Into<String>) {
         self.status = Some(Status {
             text: text.into(),
@@ -172,7 +190,7 @@ impl App {
         self.marking = net.initial_marking();
         self.net = net;
         self.path = path;
-        self.selection = None;
+        self.selection.clear();
         self.drag = None;
         self.arc_from = None;
         self.mode = Mode::Edit;
@@ -289,8 +307,58 @@ impl App {
         if self.mode != Mode::Edit {
             return;
         }
-        if let Some(selection) = self.selection.take() {
-            diagram::delete(&mut self.net, selection);
+        let items = std::mem::take(&mut self.selection);
+        diagram::delete_all(&mut self.net, &items);
+    }
+
+    /// Selects just `item`, or nothing.
+    pub(crate) fn select(&mut self, item: Option<Selection>) {
+        self.selection = item.into_iter().collect();
+    }
+
+    /// Adds `item` to the selection, or removes it if it is already selected.
+    pub(crate) fn toggle(&mut self, item: Selection) {
+        if let Some(i) = self.selection.iter().position(|&s| s == item) {
+            self.selection.remove(i);
+        } else {
+            self.selection.push(item);
+        }
+    }
+
+    /// Adds items that are not selected yet.
+    pub(crate) fn add_to_selection(&mut self, items: impl IntoIterator<Item = Selection>) {
+        for item in items {
+            if !self.selection.contains(&item) {
+                self.selection.push(item);
+            }
+        }
+    }
+
+    pub(crate) fn is_selected(&self, item: Selection) -> bool {
+        self.selection.contains(&item)
+    }
+
+    /// The selected item, if exactly one is selected.
+    fn single(&self) -> Option<Selection> {
+        match self.selection.as_slice() {
+            [only] => Some(*only),
+            _ => None,
+        }
+    }
+
+    /// Turns the selected transitions between standing and lying.
+    pub(crate) fn turn_selection(&mut self) {
+        if self.mode != Mode::Edit {
+            return;
+        }
+        for item in &self.selection {
+            if let Selection::Node(Node::Transition(id)) = *item {
+                let orientation = &mut self.net.transitions[id.0 as usize].orientation;
+                *orientation = match orientation {
+                    Orientation::Vertical => Orientation::Horizontal,
+                    Orientation::Horizontal => Orientation::Vertical,
+                };
+            }
         }
     }
 
@@ -406,7 +474,7 @@ impl App {
                 }
                 ui.separator();
                 let delete = ui.add_enabled(
-                    editing && self.selection.is_some(),
+                    editing && !self.selection.is_empty(),
                     egui::Button::new("Delete").shortcut_text("Del"),
                 );
                 if delete.clicked() {
@@ -422,6 +490,18 @@ impl App {
                 }
                 if ui.button("Zoom 100%").clicked() {
                     self.view.zoom = 1.0;
+                }
+                ui.separator();
+                ui.label("Theme");
+                for (theme, name) in [
+                    (egui::ThemePreference::Light, "Light"),
+                    (egui::ThemePreference::Dark, "Dark"),
+                    (egui::ThemePreference::System, "As in the system"),
+                ] {
+                    if ui.radio(self.theme == theme, name).clicked() {
+                        self.theme = theme;
+                        ui.ctx().set_theme(theme);
+                    }
                 }
             });
         });
@@ -456,7 +536,9 @@ impl App {
                         .selected_text(self.arc_kind)
                         .show_ui(ui, |ui| {
                             for kind in kinds {
-                                ui.selectable_value(&mut self.arc_kind, kind, kind);
+                                if arc_kind_option(ui, self.arc_kind == kind, kind) {
+                                    self.arc_kind = kind;
+                                }
                             }
                         });
                 }
@@ -504,11 +586,16 @@ impl App {
         ));
         ui.separator();
 
-        let Some(selection) = self.selection else {
-            ui.label(RichText::new("Nothing selected.").weak());
-            ui.label(RichText::new(self.tool.hint()).weak());
+        let Some(selection) = self.single() else {
+            if self.selection.is_empty() {
+                ui.label(RichText::new("Nothing selected.").weak());
+                ui.label(RichText::new(self.tool.hint()).weak());
+            } else {
+                self.group_properties(ui);
+            }
             return;
         };
+        let mut reverse = false;
         let delete = match selection {
             Selection::Node(Node::Place(id)) => {
                 ui.heading("Place");
@@ -542,10 +629,26 @@ impl App {
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
                     label_picker(ui, &mut transition.label);
                     ui.end_row();
+                    ui.label("Orientation")
+                        .on_hover_text("Standing or lying bar (R turns the selected transition)");
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(
+                            &mut transition.orientation,
+                            Orientation::Vertical,
+                            "Vertical",
+                        );
+                        ui.selectable_value(
+                            &mut transition.orientation,
+                            Orientation::Horizontal,
+                            "Horizontal",
+                        );
+                    });
+                    ui.end_row();
                 });
                 ui.button("Delete transition").clicked()
             }
             Selection::Arc(index) => {
+                let mut delete_arc = false;
                 ui.heading("Arc");
                 let place = Node::Place(self.net.arcs[index].place)
                     .name(&self.net)
@@ -554,6 +657,11 @@ impl App {
                     .name(&self.net)
                     .to_owned();
                 let kinds: Vec<&'static str> = self.registry.ids().collect();
+                let signed = self.net.arcs[index].direction == Direction::Input
+                    && self
+                        .registry
+                        .get(&self.net.arcs[index].kind)
+                        .is_some_and(|k| k.signed_weight());
                 let arc = &mut self.net.arcs[index];
                 egui::Grid::new("arc").num_columns(2).show(ui, |ui| {
                     ui.label("From → to");
@@ -563,11 +671,27 @@ impl App {
                     });
                     ui.end_row();
                     ui.label("Weight");
+                    let before = arc.weight;
+                    let range = if signed {
+                        i64::MIN..=i64::MAX
+                    } else {
+                        1..=i64::MAX
+                    };
                     ui.add(
                         egui::DragValue::new(&mut arc.weight)
                             .speed(0.1)
-                            .range(1..=u64::MAX),
-                    );
+                            .range(range),
+                    )
+                    .on_hover_text(if signed {
+                        "Adds weight × tokens to the transition's priority; \
+                             negative lowers it. Zero is skipped."
+                    } else {
+                        "Tokens needed (and, for a standard arc, taken)."
+                    });
+                    // Zero means nothing for a dynamic-priority arc: step over it.
+                    if arc.weight == 0 {
+                        arc.weight = if before > 0 { -1 } else { 1 };
+                    }
                     ui.end_row();
                     ui.label("Kind");
                     match arc.direction {
@@ -576,23 +700,85 @@ impl App {
                                 .selected_text(arc.kind.as_str())
                                 .show_ui(ui, |ui| {
                                     for kind in kinds {
-                                        ui.selectable_value(&mut arc.kind, kind.to_owned(), kind);
+                                        if arc_kind_option(ui, arc.kind == kind, kind) {
+                                            kind.clone_into(&mut arc.kind);
+                                        }
                                     }
                                 });
                         }
                         Direction::Output => {
-                            ui.label("standard")
-                                .on_hover_text("Output arcs are always standard");
+                            ui.add_enabled_ui(false, |ui| {
+                                egui::ComboBox::from_id_salt("selected-arc-kind")
+                                    .selected_text("standard")
+                                    .show_ui(ui, |_| {});
+                            })
+                            .response
+                            .on_disabled_hover_text(
+                                "An output arc (transition → place) only puts tokens, so it is \
+                                 always standard. Inhibitor and dynamic-priority arcs read a \
+                                 place before firing: reverse the arc to choose its kind.",
+                            );
                         }
                     }
                     ui.end_row();
                 });
-                ui.button("Delete arc").clicked()
+                // A kind that counts tokens needs a positive weight.
+                let arc = &mut self.net.arcs[index];
+                let signed_now = arc.direction == Direction::Input
+                    && self
+                        .registry
+                        .get(&arc.kind)
+                        .is_some_and(|k| k.signed_weight());
+                if !signed_now && arc.weight < 1 {
+                    arc.weight = arc.weight.saturating_abs().max(1);
+                }
+                ui.horizontal(|ui| {
+                    if ui
+                        .button("Reverse arc")
+                        .on_hover_text("Turn place → transition into transition → place and back")
+                        .clicked()
+                    {
+                        reverse = true;
+                    }
+                    if ui.button("Delete arc").clicked() {
+                        delete_arc = true;
+                    }
+                });
+                delete_arc
             }
         };
+        if reverse && let Selection::Arc(index) = selection {
+            if diagram::reverse(&mut self.net, index) {
+                self.status = None;
+            } else {
+                self.info("The reversed arc already exists.");
+            }
+        }
         if delete {
             self.delete_selection();
         }
+    }
+
+    fn group_properties(&mut self, ui: &mut egui::Ui) {
+        let count = |f: fn(&Selection) -> bool| self.selection.iter().filter(|s| f(s)).count();
+        let places = count(|s| matches!(s, Selection::Node(Node::Place(_))));
+        let transitions = count(|s| matches!(s, Selection::Node(Node::Transition(_))));
+        let arcs = count(|s| matches!(s, Selection::Arc(_)));
+        ui.heading("Selection");
+        ui.label(format!(
+            "{places} places, {transitions} transitions, {arcs} arcs"
+        ));
+        ui.label(
+            RichText::new("Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.").weak(),
+        );
+        ui.horizontal(|ui| {
+            if transitions > 0 && ui.button("Turn transitions").clicked() {
+                self.turn_selection();
+            }
+            if ui.button("Delete selected").clicked() {
+                self.delete_selection();
+            }
+        });
     }
 
     fn play_properties(&mut self, ui: &mut egui::Ui) {
@@ -703,6 +889,28 @@ impl App {
     }
 }
 
+/// One entry of an arc-kind list: a small drawing of the arc, then its name. Returns whether it
+/// was clicked.
+fn arc_kind_option(ui: &mut egui::Ui, selected: bool, kind: &str) -> bool {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(64.0, 20.0), egui::Sense::hover());
+        let from = rect.left_center() + egui::vec2(2.0, 0.0);
+        let to = rect.right_center() - egui::vec2(2.0, 0.0);
+        crate::canvas::draw_arc_line(
+            ui.painter(),
+            vec![from, to],
+            egui::Vec2::X,
+            kind,
+            1,
+            0.9,
+            egui::Stroke::new(1.4, ui.visuals().text_color()),
+            ui.visuals().window_fill,
+        );
+        ui.selectable_label(selected, kind).clicked()
+    })
+    .inner
+}
+
 /// A 3×3 grid of arrows with `auto` in the middle, as in diagram editors.
 fn label_picker(ui: &mut egui::Ui, value: &mut LabelPosition) {
     const CELL: egui::Vec2 = egui::Vec2::new(30.0, 22.0);
@@ -777,6 +985,10 @@ fn shortcut_button_enabled(
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, THEME_KEY, &self.theme);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
@@ -785,9 +997,8 @@ impl eframe::App for App {
             self.pending = Some(Pending::Quit);
         }
         self.shortcuts(&ctx);
-        if self.selection.is_some_and(|s| !s.exists(&self.net)) {
-            self.selection = None;
-        }
+        let net = &self.net;
+        self.selection.retain(|s| s.exists(net));
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));

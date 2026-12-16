@@ -1,6 +1,7 @@
 //! Plane geometry for drawing and hit-testing the net. Pure functions, in diagram units.
 
 use eframe::egui::{Pos2, Rect, Vec2};
+use petri_core::Orientation;
 
 /// Size of a place and a transition on the diagram.
 pub(crate) const PLACE_RADIUS: f32 = 18.0;
@@ -21,10 +22,20 @@ impl NodeShape {
         }
     }
 
+    /// A standing transition bar.
+    #[cfg(test)]
     pub(crate) fn transition(center: Pos2) -> Self {
+        Self::transition_with(center, Orientation::Vertical)
+    }
+
+    pub(crate) fn transition_with(center: Pos2, orientation: Orientation) -> Self {
+        let size = match orientation {
+            Orientation::Vertical => TRANSITION_SIZE,
+            Orientation::Horizontal => Vec2::new(TRANSITION_SIZE.y, TRANSITION_SIZE.x),
+        };
         Self::Box {
             center,
-            half: TRANSITION_SIZE / 2.0,
+            half: size / 2.0,
         }
     }
 
@@ -207,6 +218,14 @@ mod tests {
         assert!(close(down, Pos2::new(0.0, TRANSITION_SIZE.y / 2.0)));
         // Same point as the centre: stays at the centre instead of producing NaN.
         assert!(close(shape.boundary_toward(Pos2::ZERO), Pos2::ZERO));
+    }
+
+    #[test]
+    fn horizontal_transition_is_wide() {
+        let shape = NodeShape::transition_with(Pos2::ZERO, Orientation::Horizontal);
+        let down = shape.boundary_toward(Pos2::new(0.0, 50.0));
+        assert!(close(down, Pos2::new(0.0, TRANSITION_SIZE.x / 2.0)));
+        assert!(shape.contains(Pos2::new(TRANSITION_SIZE.y / 2.0 - 1.0, 0.0), 0.0));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{Pos2, Vec2};
+use eframe::egui::{Pos2, Rect, Vec2};
 use petri_core::{Arc, Direction, LabelPosition, Net, PlaceId, TransitionId};
 
 #[cfg(test)]
@@ -80,7 +80,10 @@ impl Node {
     pub(crate) fn shape(self, net: &Net) -> NodeShape {
         match self {
             Self::Place(_) => NodeShape::place(self.position(net)),
-            Self::Transition(_) => NodeShape::transition(self.position(net)),
+            Self::Transition(id) => NodeShape::transition_with(
+                self.position(net),
+                net.transitions[id.0 as usize].orientation,
+            ),
         }
     }
 
@@ -274,22 +277,187 @@ pub(crate) fn connect(net: &mut Net, from: Node, to: Node, requested: &str) -> C
     }
 }
 
-/// Removes the selected node (with its arcs) or arc.
-pub(crate) fn delete(net: &mut Net, selection: Selection) {
-    // Errors only mean the item is already gone, which is the wanted result.
-    match selection {
-        Selection::Node(Node::Place(id)) => {
-            let _ = net.remove_place(id);
+/// Turns an arc around: place → transition becomes transition → place and back. The reversed arc
+/// is standard, since only input arcs have other kinds. Returns `false` (and changes nothing) if
+/// the same arc already exists the other way.
+pub(crate) fn reverse(net: &mut Net, index: usize) -> bool {
+    let Some(arc) = net.arcs.get(index) else {
+        return false;
+    };
+    let direction = match arc.direction {
+        Direction::Input => Direction::Output,
+        Direction::Output => Direction::Input,
+    };
+    let (place, transition) = (arc.place, arc.transition);
+    let duplicate = net.arcs.iter().any(|a| {
+        a.place == place
+            && a.transition == transition
+            && a.direction == direction
+            && a.kind == "standard"
+    });
+    if duplicate {
+        return false;
+    }
+    let arc = &mut net.arcs[index];
+    arc.direction = direction;
+    arc.kind = "standard".to_owned();
+    arc.weight = arc.weight.saturating_abs().max(1);
+    true
+}
+
+/// Removes all `items`: arcs, and nodes with their arcs.
+pub(crate) fn delete_all(net: &mut Net, items: &[Selection]) {
+    let mut arcs = Vec::new();
+    let mut places = Vec::new();
+    let mut transitions = Vec::new();
+    for item in items {
+        match *item {
+            Selection::Arc(i) => arcs.push(i),
+            Selection::Node(Node::Place(id)) => places.push(id),
+            Selection::Node(Node::Transition(id)) => transitions.push(id),
         }
-        Selection::Node(Node::Transition(id)) => {
-            let _ = net.remove_transition(id);
+    }
+    // Highest index first, so that removing one does not shift the ones still to remove.
+    arcs.sort_unstable();
+    arcs.dedup();
+    for i in arcs.into_iter().rev() {
+        if i < net.arcs.len() {
+            net.arcs.remove(i);
         }
-        Selection::Arc(index) => {
-            if index < net.arcs.len() {
-                net.arcs.remove(index);
+    }
+    places.sort_unstable();
+    places.dedup();
+    for id in places.into_iter().rev() {
+        // An error only means it is already gone.
+        let _ = net.remove_place(id);
+    }
+    transitions.sort_unstable();
+    transitions.dedup();
+    for id in transitions.into_iter().rev() {
+        let _ = net.remove_transition(id);
+    }
+}
+
+/// Nodes touching `rect`, and the arcs whose both ends are among them.
+pub(crate) fn select_in_rect(net: &Net, rect: Rect) -> Vec<Selection> {
+    let inside: Vec<Node> = nodes(net)
+        .filter(|n| n.shape(net).hits_rect(rect))
+        .collect();
+    let mut items: Vec<Selection> = inside.iter().copied().map(Selection::Node).collect();
+    for (i, arc) in net.arcs.iter().enumerate() {
+        if inside.contains(&Node::Place(arc.place))
+            && inside.contains(&Node::Transition(arc.transition))
+        {
+            items.push(Selection::Arc(i));
+        }
+    }
+    items
+}
+
+/// Every node and arc.
+pub(crate) fn select_all(net: &Net) -> Vec<Selection> {
+    nodes(net)
+        .map(Selection::Node)
+        .chain((0..net.arcs.len()).map(Selection::Arc))
+        .collect()
+}
+
+/// The selected nodes and the arcs between them, as a net of their own (for copying).
+pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
+    let mut fragment = Net::new(net.name.clone());
+    let mut places = HashMap::new();
+    let mut transitions = HashMap::new();
+    for node in nodes(net) {
+        if !items.contains(&Selection::Node(node)) {
+            continue;
+        }
+        match node {
+            Node::Place(id) => {
+                fragment.places.push(net.places[id.0 as usize].clone());
+                places.insert(id, place_id(fragment.places.len() - 1));
+            }
+            Node::Transition(id) => {
+                fragment
+                    .transitions
+                    .push(net.transitions[id.0 as usize].clone());
+                transitions.insert(id, transition_id(fragment.transitions.len() - 1));
             }
         }
     }
+    for arc in &net.arcs {
+        if let (Some(&place), Some(&transition)) =
+            (places.get(&arc.place), transitions.get(&arc.transition))
+        {
+            fragment.arcs.push(Arc {
+                place,
+                transition,
+                ..arc.clone()
+            });
+        }
+    }
+    fragment
+}
+
+/// Centre of the box around all nodes, if there are any.
+pub(crate) fn center(net: &Net) -> Option<Pos2> {
+    let mut bounds = Rect::NOTHING;
+    for node in nodes(net) {
+        bounds.extend_with(node.position(net));
+    }
+    bounds.is_finite().then(|| bounds.center())
+}
+
+/// `name`, or if it is taken, the first free name with the same prefix (`P3` → `P4`, …).
+fn free_name<'a>(name: &str, taken: impl Iterator<Item = &'a str> + Clone) -> String {
+    if !taken.clone().any(|t| t == name) {
+        return name.to_owned();
+    }
+    let prefix = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    unique_name(if prefix.is_empty() { "N" } else { prefix }, taken)
+}
+
+/// Adds `fragment` to `net`, moved by `offset`. Taken names get the next free number. Returns
+/// the added nodes and arcs, to select them.
+pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selection> {
+    let shifted = |p: [f32; 2]| [p[0] + offset.x, p[1] + offset.y];
+    let (place_base, transition_base) = (net.places.len(), net.transitions.len());
+    let mut added = Vec::new();
+    for place in &fragment.places {
+        let name = free_name(&place.name, net.places.iter().map(|p| p.name.as_str()));
+        net.places.push(petri_core::Place {
+            name,
+            position: shifted(place.position),
+            ..place.clone()
+        });
+        added.push(Selection::Node(Node::Place(place_id(net.places.len() - 1))));
+    }
+    for transition in &fragment.transitions {
+        let name = free_name(
+            &transition.name,
+            net.transitions.iter().map(|t| t.name.as_str()),
+        );
+        net.transitions.push(petri_core::Transition {
+            name,
+            position: shifted(transition.position),
+            ..transition.clone()
+        });
+        added.push(Selection::Node(Node::Transition(transition_id(
+            net.transitions.len() - 1,
+        ))));
+    }
+    for arc in &fragment.arcs {
+        let (p, t) = (arc.place.0 as usize, arc.transition.0 as usize);
+        if p >= fragment.places.len() || t >= fragment.transitions.len() {
+            continue;
+        }
+        net.arcs.push(Arc {
+            place: place_id(place_base + p),
+            transition: transition_id(transition_base + t),
+            ..arc.clone()
+        });
+        added.push(Selection::Arc(net.arcs.len() - 1));
+    }
+    added
 }
 
 #[cfg(test)]
@@ -307,7 +475,7 @@ mod tests {
     fn new_nodes_get_free_names() {
         let (mut net, p, _) = two_nodes();
         add_place(&mut net, Pos2::ZERO);
-        delete(&mut net, Selection::Node(p));
+        delete_all(&mut net, &[Selection::Node(p)]);
         let third = add_place(&mut net, Pos2::ZERO);
         // P1 was deleted, P2 still exists, so the new place takes P1 again.
         assert_eq!(third.name(&net), "P1");
@@ -387,10 +555,92 @@ mod tests {
     }
 
     #[test]
+    fn reversing_an_arc() {
+        let (mut net, p, t) = two_nodes();
+        connect(&mut net, p, t, "inhibitor");
+        assert!(reverse(&mut net, 0));
+        assert_eq!(net.arcs[0].direction, Direction::Output);
+        assert_eq!(net.arcs[0].kind, "standard");
+        assert!(reverse(&mut net, 0));
+        assert_eq!(net.arcs[0].direction, Direction::Input);
+
+        // Refuses to create a duplicate of an existing arc.
+        connect(&mut net, t, p, "standard");
+        assert!(!reverse(&mut net, 0));
+        assert_eq!(net.arcs[0].direction, Direction::Input);
+    }
+
+    #[test]
+    fn deleting_several_items_at_once() {
+        let mut net = Net::new("n");
+        let p1 = add_place(&mut net, Pos2::ZERO);
+        let p2 = add_place(&mut net, Pos2::new(0.0, 100.0));
+        let p3 = add_place(&mut net, Pos2::new(0.0, 200.0));
+        let t = add_transition(&mut net, Pos2::new(100.0, 0.0));
+        connect(&mut net, p1, t, "standard");
+        connect(&mut net, t, p3, "standard");
+        connect(&mut net, p2, t, "inhibitor");
+        // P1, P3 and the inhibitor arc: only P2 and T are left, with no arcs.
+        delete_all(
+            &mut net,
+            &[Selection::Node(p3), Selection::Arc(2), Selection::Node(p1)],
+        );
+        assert_eq!(net.places.len(), 1);
+        assert_eq!(net.places[0].name, "P2");
+        assert!(net.arcs.is_empty());
+    }
+
+    #[test]
+    fn box_selection_takes_nodes_and_arcs_between_them() {
+        let (mut net, p, t) = two_nodes();
+        connect(&mut net, p, t, "standard");
+        let far = add_place(&mut net, Pos2::new(500.0, 500.0));
+        let items = select_in_rect(
+            &net,
+            Rect::from_min_max(Pos2::new(-30.0, -30.0), Pos2::new(130.0, 30.0)),
+        );
+        assert!(items.contains(&Selection::Node(p)));
+        assert!(items.contains(&Selection::Node(t)));
+        assert!(items.contains(&Selection::Arc(0)));
+        assert!(!items.contains(&Selection::Node(far)));
+    }
+
+    #[test]
+    fn copy_and_paste_renames_and_keeps_arcs() {
+        let (mut net, p, t) = two_nodes();
+        connect(&mut net, p, t, "inhibitor");
+        let fragment = extract(&net, &[Selection::Node(p), Selection::Node(t)]);
+        assert_eq!(fragment.arcs.len(), 1);
+
+        let added = merge(&mut net, &fragment, Vec2::new(0.0, 100.0));
+        assert_eq!(added.len(), 3);
+        assert_eq!(net.places[1].name, "P2");
+        assert_eq!(net.transitions[1].name, "T2");
+        assert_eq!(net.places[1].position, [0.0, 100.0]);
+        let copy = &net.arcs[1];
+        assert_eq!(
+            (copy.place, copy.transition),
+            (place_id(1), transition_id(1))
+        );
+        assert_eq!(copy.kind, "inhibitor");
+        net.validate(&petri_core::ArcKindRegistry::with_builtins())
+            .unwrap();
+    }
+
+    #[test]
+    fn copying_leaves_out_arcs_to_unselected_nodes() {
+        let (mut net, p, t) = two_nodes();
+        connect(&mut net, p, t, "standard");
+        let fragment = extract(&net, &[Selection::Node(p)]);
+        assert_eq!(fragment.places.len(), 1);
+        assert!(fragment.arcs.is_empty());
+    }
+
+    #[test]
     fn deleting_a_node_removes_its_arcs() {
         let (mut net, p, t) = two_nodes();
         connect(&mut net, p, t, "standard");
-        delete(&mut net, Selection::Node(t));
+        delete_all(&mut net, &[Selection::Node(t)]);
         assert!(net.arcs.is_empty());
         assert!(!Selection::Node(t).exists(&net));
     }
