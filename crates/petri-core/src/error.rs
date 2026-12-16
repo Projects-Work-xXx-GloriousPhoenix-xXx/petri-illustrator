@@ -16,6 +16,9 @@ pub enum Error {
     NonStandardOutputArc(String),
     /// The transition is not enabled in the given marking.
     NotEnabled(TransitionId),
+    /// An arc's weight is not allowed for its kind (zero, or negative where only positive
+    /// weights are allowed).
+    InvalidWeight { kind: String, weight: i64 },
 }
 
 impl fmt::Display for Error {
@@ -28,6 +31,9 @@ impl fmt::Display for Error {
                 write!(f, "output arcs must be standard, found `{kind}`")
             }
             Self::NotEnabled(id) => write!(f, "transition {} is not enabled", id.0),
+            Self::InvalidWeight { kind, weight } => {
+                write!(f, "a `{kind}` arc cannot have weight {weight}")
+            }
         }
     }
 }

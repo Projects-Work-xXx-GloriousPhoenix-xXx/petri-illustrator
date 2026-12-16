@@ -15,7 +15,7 @@ publish = false
 petri-core.workspace = true
 petri-sim.workspace = true
 petri-io.workspace = true
-eframe = "0.38"
+eframe = { version = "0.38", features = ["persistence"] }
 rfd = "0.18"
 
 [lints]

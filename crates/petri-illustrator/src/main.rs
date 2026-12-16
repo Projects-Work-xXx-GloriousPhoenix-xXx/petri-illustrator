@@ -19,15 +19,21 @@ fn main() -> eframe::Result {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([720.0, 480.0])
             .with_maximized(true),
+        // Always start maximized instead of restoring the last window size.
+        persist_window: false,
         ..Default::default()
     };
     eframe::run_native(
         "Petri Illustrator",
         options,
         Box::new(|cc| {
-            // Light by default; a theme switch comes later.
-            cc.egui_ctx.set_theme(egui::Theme::Light);
-            Ok(Box::<app::App>::default())
+            // The theme chosen last time, light on the first run.
+            let theme = cc
+                .storage
+                .and_then(|s| eframe::get_value(s, app::THEME_KEY))
+                .unwrap_or(egui::ThemePreference::Light);
+            cc.egui_ctx.set_theme(theme);
+            Ok(Box::new(app::App::new(theme)))
         }),
     )
 }

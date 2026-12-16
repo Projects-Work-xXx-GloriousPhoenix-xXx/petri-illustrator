@@ -27,6 +27,17 @@ pub enum LabelPosition {
     NorthWest,
 }
 
+/// How a transition bar is drawn. Not used by the firing rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Orientation {
+    /// A tall bar: arcs usually come from the left and right.
+    #[default]
+    Vertical,
+    /// A wide bar: arcs usually come from above and below.
+    Horizontal,
+}
+
 /// A place and its initial number of tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -52,6 +63,9 @@ pub struct Transition {
     /// Where its name is drawn.
     #[serde(default)]
     pub label: LabelPosition,
+    /// Whether the bar stands or lies.
+    #[serde(default)]
+    pub orientation: Orientation,
 }
 
 /// Which way an arc points.
@@ -71,7 +85,8 @@ pub struct Arc {
     pub place: PlaceId,
     pub transition: TransitionId,
     pub direction: Direction,
-    pub weight: u64,
+    /// Tokens needed or taken; for a dynamic-priority arc, the factor (may be negative).
+    pub weight: i64,
     pub kind: String,
 }
 
@@ -136,6 +151,7 @@ impl Net {
             priority,
             position: [0.0; 2],
             label: LabelPosition::Auto,
+            orientation: Orientation::Vertical,
         });
         TransitionId(index(self.transitions.len() - 1))
     }
@@ -173,7 +189,7 @@ impl Net {
     }
 
     /// Adds an input arc (place → transition) of the given kind.
-    pub fn add_input(&mut self, place: PlaceId, transition: TransitionId, weight: u64, kind: &str) {
+    pub fn add_input(&mut self, place: PlaceId, transition: TransitionId, weight: i64, kind: &str) {
         self.arcs.push(Arc {
             place,
             transition,
@@ -184,7 +200,7 @@ impl Net {
     }
 
     /// Adds an output arc (transition → place).
-    pub fn add_output(&mut self, transition: TransitionId, place: PlaceId, weight: u64) {
+    pub fn add_output(&mut self, transition: TransitionId, place: PlaceId, weight: i64) {
         self.arcs.push(Arc {
             place,
             transition,
@@ -211,11 +227,18 @@ impl Net {
                 return Err(Error::UnknownPlace(arc.place));
             }
             self.transition(arc.transition)?;
-            if registry.get(&arc.kind).is_none() {
+            let Some(kind) = registry.get(&arc.kind) else {
                 return Err(Error::UnknownArcKind(arc.kind.clone()));
-            }
+            };
             if arc.direction == Direction::Output && arc.kind != "standard" {
                 return Err(Error::NonStandardOutputArc(arc.kind.clone()));
+            }
+            let signed = arc.direction == Direction::Input && kind.signed_weight();
+            if arc.weight == 0 || (arc.weight < 0 && !signed) {
+                return Err(Error::InvalidWeight {
+                    kind: arc.kind.clone(),
+                    weight: arc.weight,
+                });
             }
         }
         Ok(())
@@ -308,7 +331,7 @@ impl Net {
         }
         for arc in self.outputs(t) {
             let slot = marking.slot(arc.place)?;
-            *slot = slot.saturating_add(arc.weight);
+            *slot = slot.saturating_add(u64::try_from(arc.weight).unwrap_or(0));
         }
         Ok(())
     }
@@ -363,6 +386,30 @@ mod tests {
         net.add_input(p0, t0, 3, "dynamic-priority");
         let m = net.initial_marking();
         assert_eq!(net.dynamic_priority(t0, &m, &registry), Ok(12));
+    }
+
+    #[test]
+    fn only_dynamic_priority_arcs_may_have_negative_weight() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (mut net, p0, _, t0) = sample();
+        net.add_input(p0, t0, -2, "dynamic-priority");
+        net.validate(&registry).unwrap();
+        assert_eq!(
+            net.dynamic_priority(t0, &net.initial_marking(), &registry),
+            Ok(-8)
+        );
+
+        net.add_input(p0, t0, -1, "inhibitor");
+        assert!(matches!(
+            net.validate(&registry),
+            Err(Error::InvalidWeight { .. })
+        ));
+        net.arcs.pop();
+        net.add_input(p0, t0, 0, "dynamic-priority");
+        assert!(matches!(
+            net.validate(&registry),
+            Err(Error::InvalidWeight { .. })
+        ));
     }
 
     #[test]

@@ -21,12 +21,18 @@
   stochastic simulation with statistics.
 - Petri-object models: nets linked into larger models, as in Petri-object modelling.
 - **Extensions of the formalism.** Arc kinds are pluggable. Built in so far:
-  - standard arcs;
-  - inhibitor arcs — the transition fires only while the place holds fewer tokens than the weight;
-  - dynamic-priority arcs — take no tokens and add `weight × tokens` to the transition's priority.
+  - standard arcs (solid line, filled arrowhead);
+  - inhibitor arcs (small circle) — the transition fires only while the place holds fewer tokens
+    than the weight;
+  - information arcs (dashed line, filled arrowhead) — need the tokens but take none;
+  - holding arcs (dashed line, double open arrowhead) — like information arcs, and in a timed run they will interrupt a
+    transition in progress when the place loses its tokens (the interruption comes with the
+    simulation engine);
+  - dynamic-priority arcs (dash-dot line, open arrowhead, the weight in a circle: ⊕, ⊖, +2, −3)
+    — take no tokens and add `weight × tokens` to the transition's priority; the weight may be
+    negative.
 
-  Planned: holding arcs (interrupt a transition in progress when the place loses its token) and
-  more. See [how arc kinds work](docs/architecture.md#extensions-of-the-formalism).
+  More kinds can be added the same way. See [how arc kinds work](docs/architecture.md#extensions-of-the-formalism).
 - Files in a native JSON format; PNML import and export are planned.
 
 ## Build from source
@@ -48,10 +54,16 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 |---|---|
 | Add a place / transition | Tool **Place** (`P`) or **Transition** (`T`), click on empty space |
 | Draw an arc | Tool **Arc** (`A`): drag from a place to a transition or back, or click one and then the other. The arc kind is chosen in the toolbar; output arcs are always standard |
-| Select, move | Tool **Select** (`V`): click; drag a node to move it (snaps to the grid, hold `Alt` to move freely) |
+| Select | Tool **Select** (`V`): click; `Shift`+click adds or removes; drag on empty space for a selection box (`Shift` to add); `Ctrl+A` selects everything |
+| Move | Drag a selected node: the whole selection moves (snaps to the grid, hold `Alt` to move freely) |
+| Copy, cut, paste, duplicate | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (pastes under the pointer, also between two windows), `Ctrl+D`; taken names get the next free number |
 | Change names, tokens, priority, weight, arc kind | Panel on the right, for the selected item |
-| Delete | `Del` or the button in the panel |
-| Pan / zoom | Drag empty space (or with the right or middle button), scroll; `Ctrl` + scroll to zoom; `F` fits the net to the window |
+| Turn a transition (standing / lying bar) | `R`, or *Orientation* in the panel |
+| Change an output arc into an input arc (to give it a kind) | *Reverse arc* in the panel |
+| Where a name is drawn | *Label* in the panel: one of eight directions, or auto |
+| Light / dark theme | *View → Theme* (remembered) |
+| Delete | `Del` or the button in the panel; deletes everything selected |
+| Pan / zoom | Scroll, or drag with the right or middle button (with the Place, Transition and Arc tools also the left one); `Ctrl` + scroll to zoom; `F` fits the net to the window |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Y` |
 | Files | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` (native JSON) |
 | Token game | **Token game**: enabled transitions are green, the most preferred one brighter; click one to fire it, or **Step** |

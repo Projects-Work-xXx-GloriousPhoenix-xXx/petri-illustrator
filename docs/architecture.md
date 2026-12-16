@@ -19,17 +19,18 @@ Dependencies only point down: `petri-illustrator` → `petri-sim`, `petri-io` �
 The meaning of an input arc is not hard-coded. Each arc stores the id of an *arc kind*; the kind is
 looked up in an `ArcKindRegistry` and answers:
 
-| Question | Method | Standard | Inhibitor | Dynamic priority |
-|---|---|---|---|---|
-| Does the arc allow firing? | `enables(w, M(p))` | `M(p) ≥ w` | `M(p) < w` | always |
-| How many tokens does firing take? | `consumes(w, M(p))` | `w` | 0 | 0 |
-| What does it add to the priority? | `priority_bonus(w, M(p))` | 0 | 0 | `w · M(p)` |
+| Question | Method | Standard | Inhibitor | Information, hold | Dynamic priority |
+|---|---|---|---|---|---|
+| Does the arc allow firing? | `enables(w, M(p))` | `M(p) ≥ w` | `M(p) < w` | `M(p) ≥ w` | always |
+| How many tokens does firing take? | `consumes(w, M(p))` | `w` | 0 | 0 | 0 |
+| What does it add to the priority? | `priority_bonus(w, M(p))` | 0 | 0 | 0 | `w · M(p)` |
 
 Conflicts between enabled transitions are resolved by dynamic priority (the sum of bonuses), then
 by static priority, then at random.
 
 The built-in kinds use the same mechanism as new ones. Behaviour that depends on time — such as the
-*holding arc*, which interrupts a transition in progress when its place loses its token — will add
+*holding arc*, which interrupts a transition in progress when its place loses its token (the kind is
+registered already; for now it acts as an information arc) — will add
 hooks that the simulation engine calls; those hooks belong to the arc kind, not to the engine.
 
 ## Simulation (planned)
