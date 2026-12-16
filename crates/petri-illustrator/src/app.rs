@@ -106,6 +106,10 @@ pub(crate) struct App {
     pub(crate) selection: Vec<Selection>,
     /// Nodes being dragged, with where each started.
     pub(crate) moving: Vec<(Node, egui::Pos2)>,
+    /// The net as last made consistent: instances of a template alike.
+    synced: Net,
+    /// The template instance edited last: other instances follow it.
+    focus: Option<ObjectId>,
     pub(crate) mode: Mode,
     /// Marking during the token game.
     pub(crate) marking: Marking,
@@ -143,6 +147,8 @@ impl Default for App {
             arc_kind: "standard",
             selection: Vec::new(),
             moving: Vec::new(),
+            synced: Net::default(),
+            focus: None,
             mode: Mode::Edit,
             fired: 0,
             sim: crate::simulate::SimPanel::default(),
@@ -219,6 +225,8 @@ impl App {
 
     fn load(&mut self, net: Net, path: Option<PathBuf>) {
         self.history = History::new(&net);
+        self.synced = net.clone();
+        self.focus = None;
         self.saved = net.clone();
         self.marking = net.initial_marking();
         self.net = net;
@@ -381,6 +389,53 @@ impl App {
         }
         let items = std::mem::take(&mut self.selection);
         diagram::delete_all(&mut self.net, &items);
+    }
+
+    /// Makes the other instances of the edited template instance like it, keeping the selection.
+    fn sync_instances(&mut self) {
+        if let Some(o) = crate::templates::instance_of(&self.net, &self.selection) {
+            self.focus = Some(o);
+        }
+        if self.net == self.synced {
+            return;
+        }
+        let source = self.focus.filter(|o| {
+            self.net
+                .objects
+                .get(o.0 as usize)
+                .is_some_and(|o| o.template.is_some())
+        });
+        if let Some(source) = source {
+            let arcs: Vec<_> = self
+                .selection
+                .iter()
+                .filter_map(|s| match *s {
+                    Selection::Arc(i) => crate::templates::arc_key(&self.net, i),
+                    _ => None,
+                })
+                .collect();
+            let removed = crate::templates::sync(&mut self.net, source);
+            let net = &self.net;
+            let mut selection: Vec<Selection> = self
+                .selection
+                .iter()
+                .filter_map(|s| match *s {
+                    Selection::Node(n) => removed.remap(n).map(Selection::Node),
+                    Selection::Object(o) => Some(Selection::Object(o)),
+                    Selection::Arc(_) => None,
+                })
+                .collect();
+            selection.extend(arcs.iter().filter_map(|key| {
+                (0..net.arcs.len())
+                    .find(|&i| crate::templates::arc_key(net, i).as_ref() == Some(key))
+                    .map(Selection::Arc)
+            }));
+            self.selection = selection;
+            if !removed.is_empty() {
+                self.moving.clear();
+            }
+        }
+        self.synced = self.net.clone();
     }
 
     /// Puts the selected nodes into a new Petri object and selects it.
@@ -1007,17 +1062,100 @@ impl App {
         }
     }
 
+    /// The template of object `o`: its instances, and adding or leaving them.
+    fn template_section(&mut self, ui: &mut egui::Ui, o: ObjectId) {
+        ui.separator();
+        let template = self.net.objects[o.0 as usize].template.clone();
+        let Some(template) = template else {
+            ui.label(RichText::new("Not an instance of a template.").weak());
+            if ui
+                .button("Add instance")
+                .on_hover_text(
+                    "Makes this object a template and adds a linked copy: an edit of one \
+                     instance is made in all of them",
+                )
+                .clicked()
+            {
+                self.add_instance(o);
+            }
+            return;
+        };
+        let instances = crate::templates::instances(&self.net, &template);
+        let mut name = template.clone();
+        ui.horizontal(|ui| {
+            ui.label("Template").on_hover_text(
+                "Instances of one template stay alike: nodes, parameters, arcs and layout. Each \
+                 keeps its name, priority, place, and the outside places its references stand for",
+            );
+            ui.text_edit_singleline(&mut name);
+        });
+        if name != template && !name.trim().is_empty() {
+            for &i in &instances {
+                self.net.objects[i.0 as usize].template = Some(name.clone());
+            }
+        }
+        let names: Vec<&str> = instances
+            .iter()
+            .map(|i| self.net.objects[i.0 as usize].name.as_str())
+            .collect();
+        ui.label(RichText::new(format!("Instances: {}", names.join(", "))).weak());
+        ui.horizontal(|ui| {
+            if ui.button("Add instance").clicked() {
+                self.add_instance(o);
+            }
+            if ui
+                .button("Unlink")
+                .on_hover_text("Make this object independent: later edits are not shared")
+                .clicked()
+            {
+                crate::templates::unlink(&mut self.net, o);
+                self.focus = None;
+            }
+        });
+    }
+
+    /// Adds an instance of the template of `o` below the last one, and selects it.
+    fn add_instance(&mut self, o: ObjectId) {
+        if let Some(copy) =
+            crate::templates::add_instance(&mut self.net, o, egui::Vec2::new(0.0, 0.0))
+        {
+            let template = self.net.objects[o.0 as usize]
+                .template
+                .clone()
+                .unwrap_or_default();
+            let mut above = vec![o];
+            above.extend(crate::templates::instances(&self.net, &template));
+            self.place_copy_beside(&above, copy);
+            self.select(Some(Selection::Object(copy)));
+            self.focus = Some(copy);
+            self.synced = self.net.clone();
+        }
+    }
+
     /// The panel of a reference place. Returns whether to delete it.
     fn reference_properties(&mut self, ui: &mut egui::Ui, id: PlaceId) -> bool {
         ui.heading("Reference place");
         let original = self.net.resolve(id);
         let objects = object_names(&self.net);
         let original_name = self.net.qualified_place_name(original);
+        let targets: Vec<(PlaceId, String)> = (0..self.net.places.len())
+            .map(diagram::place_id)
+            .filter(|&p| self.net.places[p.0 as usize].reference.is_none())
+            .map(|p| (p, self.net.qualified_place_name(p)))
+            .collect();
         let place = &mut self.net.places[id.0 as usize];
         egui::Grid::new("reference").num_columns(2).show(ui, |ui| {
-            ui.label("Stands for")
-                .on_hover_text("It shares the tokens of this place");
-            ui.label(original_name);
+            ui.label("Stands for").on_hover_text(
+                "It shares the tokens of this place. In an instance of a template, each instance \
+                 keeps its own choice of an outside place",
+            );
+            egui::ComboBox::from_id_salt("reference-original")
+                .selected_text(original_name)
+                .show_ui(ui, |ui| {
+                    for (p, name) in &targets {
+                        ui.selectable_value(&mut place.reference, Some(*p), name);
+                    }
+                });
             ui.end_row();
             ui.label("Object");
             object_picker(ui, "reference-object", &objects, &mut place.object);
@@ -1104,6 +1242,7 @@ impl App {
             ui.checkbox(&mut object.collapsed, "");
             ui.end_row();
         });
+        self.template_section(ui, o);
         let places = members
             .iter()
             .filter(|n| matches!(n, Node::Place(_)))
@@ -1124,7 +1263,7 @@ impl App {
                 && let Some(copy) =
                     diagram::duplicate_object(&mut self.net, o, egui::Vec2::new(0.0, 0.0))
             {
-                self.place_copy_beside(o, copy);
+                self.place_copy_beside(&[o], copy);
                 self.select(Some(Selection::Object(copy)));
             }
             if ui
@@ -1143,14 +1282,23 @@ impl App {
         delete
     }
 
-    /// Moves the nodes of object `copy` below object `original`.
-    fn place_copy_beside(&mut self, original: ObjectId, copy: ObjectId) {
+    /// Moves the nodes of object `copy`, lying on the first of `above`, below the lowest of
+    /// `above`.
+    fn place_copy_beside(&mut self, above: &[ObjectId], copy: ObjectId) {
         let frames = diagram::frames(&self.net);
-        let Some(frame) = frames.iter().find(|f| f.object == original) else {
+        let Some(first) = above
+            .first()
+            .and_then(|o| frames.iter().find(|f| f.object == *o))
+        else {
             return;
         };
-        let shift = egui::Vec2::new(0.0, frame.rect.height() + diagram::FRAME_TITLE + 20.0);
-        let shift = egui::Vec2::new(0.0, (shift.y / 10.0).round() * 10.0);
+        let bottom = frames
+            .iter()
+            .filter(|f| above.contains(&f.object) && f.object != copy)
+            .map(|f| f.rect.max.y)
+            .fold(first.rect.max.y, f32::max);
+        let shift = bottom - first.rect.min.y + diagram::FRAME_TITLE + 20.0;
+        let shift = egui::Vec2::new(0.0, (shift / 10.0).round() * 10.0);
         for node in diagram::members(&self.net, copy) {
             let p = node.position(&self.net);
             node.set_position(&mut self.net, p + shift);
@@ -1440,6 +1588,10 @@ impl eframe::App for App {
             .show(ui, |ui| self.canvas(ui));
 
         self.unsaved_dialog(&ctx);
+
+        if self.mode == Mode::Edit {
+            self.sync_instances();
+        }
 
         // One undo step per finished gesture: not while dragging or typing.
         let busy =

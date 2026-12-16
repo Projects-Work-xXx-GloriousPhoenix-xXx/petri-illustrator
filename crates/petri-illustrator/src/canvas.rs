@@ -469,12 +469,19 @@ impl App {
 
     fn edit_click(&mut self, at: Option<Selection>, spot: Pos2, shift: bool) {
         match (self.tool, at) {
-            (Tool::Place, None) => {
-                let node = diagram::add_place(&mut self.net, spot);
-                self.select(Some(Selection::Node(node)));
-            }
-            (Tool::Transition, None) => {
-                let node = diagram::add_transition(&mut self.net, spot);
+            (Tool::Place | Tool::Transition, None) => {
+                // Drawn inside an open object's frame, the node joins the object.
+                let inside = diagram::frames(&self.net)
+                    .into_iter()
+                    .rev()
+                    .find(|f| !f.collapsed && f.rect.contains(spot))
+                    .map(|f| f.object);
+                let node = if self.tool == Tool::Place {
+                    diagram::add_place(&mut self.net, spot)
+                } else {
+                    diagram::add_transition(&mut self.net, spot)
+                };
+                node.set_object(&mut self.net, inside);
                 self.select(Some(Selection::Node(node)));
             }
             (Tool::Arc, Some(Selection::Node(node))) => match self.arc_from.take() {
@@ -555,11 +562,15 @@ impl App {
             let title =
                 Rect::from_min_max(tf.to_screen(frame.title.min), tf.to_screen(frame.title.max));
             let radius = tf.scale(6.0);
-            let priority = if object.priority != 0 || self.show_zero_parameters {
+            let mut priority = if object.priority != 0 || self.show_zero_parameters {
                 format!("p = {}", object.priority)
             } else {
                 String::new()
             };
+            if let Some(template) = &object.template {
+                let sep = if priority.is_empty() { "" } else { ", " };
+                priority = format!("{template}{sep}{priority}");
+            }
             if frame.collapsed {
                 painter.rect(
                     rect,

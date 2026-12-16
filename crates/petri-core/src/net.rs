@@ -26,6 +26,10 @@ pub struct PetriObject {
     /// Drawn as one box instead of its contents. Not used by the firing rules.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
+    /// The template the object is an instance of. Objects with the same template are kept alike:
+    /// an edit of one is made in the others (see [`Place::role`]). Not used by the firing rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 /// Where a node's name is drawn relative to the node.
@@ -74,6 +78,10 @@ pub struct Place {
     /// own name and initial tokens are not used. Lets an object use a place of another object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<PlaceId>,
+    /// In an instance of a template: which node of the template this is. Nodes with the same
+    /// role in instances of one template correspond.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<u32>,
 }
 
 /// How long a transition takes to fire, in model time. Used by the timed simulation; the token
@@ -154,6 +162,9 @@ pub struct Transition {
     /// The Petri object it belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectId>,
+    /// In an instance of a template: which node of the template this is (see [`Place::role`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<u32>,
 }
 
 /// Which way an arc points.
@@ -243,6 +254,7 @@ impl Net {
             label: LabelPosition::Auto,
             object: None,
             reference: None,
+            role: None,
         });
         PlaceId(index(self.places.len() - 1))
     }
@@ -258,6 +270,7 @@ impl Net {
             delay: Delay::default(),
             channels: None,
             object: None,
+            role: None,
         });
         TransitionId(index(self.transitions.len() - 1))
     }
@@ -320,6 +333,7 @@ impl Net {
             name: name.into(),
             priority,
             collapsed: false,
+            template: None,
         });
         ObjectId(index(self.objects.len() - 1))
     }

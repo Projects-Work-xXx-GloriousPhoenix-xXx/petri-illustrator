@@ -12,6 +12,7 @@ mod labels;
 mod numbers;
 mod simulate;
 mod speed;
+mod templates;
 
 use eframe::egui;
 
