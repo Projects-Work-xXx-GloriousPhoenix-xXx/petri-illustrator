@@ -799,8 +799,33 @@ impl App {
             if all || transition.priority != 0 {
                 lines.push((format!("p = {}", transition.priority), true));
             }
+            if let Some(dynamic) = self.dynamic_priority(id) {
+                lines.push((format!("D = {}", signed(dynamic)), true));
+            }
         }
         lines
+    }
+
+    /// The dynamic priority of `t` in the marking shown, while running and if an arc gives it
+    /// one. It decides a conflict before the static priority.
+    fn dynamic_priority(&self, t: TransitionId) -> Option<i64> {
+        let marking = match self.mode {
+            Mode::Edit => return None,
+            Mode::Play => &self.marking,
+            Mode::Simulate => self.sim.marking()?,
+        };
+        let weighs = self.net.arcs.iter().any(|a| {
+            a.transition == t
+                && a.direction == Direction::Input
+                && self
+                    .registry
+                    .get(&a.kind)
+                    .is_some_and(|k| k.priority_bonus(a.weight, 1) != 0)
+        });
+        if !weighs {
+            return None;
+        }
+        self.net.dynamic_priority(t, marking, &self.registry).ok()
     }
 
     fn draw_labels(
@@ -1172,4 +1197,13 @@ fn dashed_circle(center: Pos2, radius: f32, stroke: Stroke, dash: f32) -> Vec<Sh
         .step_by(2)
         .map(|w| Shape::line_segment([w[0], w[1]], stroke))
         .collect()
+}
+
+/// `n` with a real minus sign.
+fn signed(n: i64) -> String {
+    if n < 0 {
+        format!("\u{2212}{}", n.unsigned_abs())
+    } else {
+        n.to_string()
+    }
 }

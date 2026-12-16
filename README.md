@@ -72,7 +72,7 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Tokens | Up to 9 are drawn as dots, more as a number, shortened from 1000 on: `1.5k`, `100M`; in the panel you can type `250k` or `1.5M` |
 | Token game | **Token game**: enabled transitions are green, the most preferred one brighter; click one to fire it, or **Step** |
 | Channels of a transition | *Channels* in the panel: unlimited (as many firings at once as the tokens allow) or a number; a firing transition shows a dot per firing in progress, more than three as a number |
-| Delay of a transition | *Delay* in the panel: constant, uniform (mean ± spread) or exponential; drawn under the transition as `d = 2`, `d = unif(3, 1)`, `d = exp(2)`, with the priority as `p = 1` (zeros hidden unless *View → Show zero delays and priorities*) |
+| Delay of a transition | *Delay* in the panel: constant, uniform (mean ± spread) or exponential; drawn under the transition as `d = 2`, `d = unif(3, 1)`, `d = exp(2)`, with the priority as `p = 1` (zeros hidden unless *View → Show zero delays and priorities*); in the token game and the simulation, a transition with dynamic-priority arcs also shows its current dynamic priority, `D = −1`, which decides a conflict before `p` |
 | Simulation | **Simulation**: set the end time, warm-up and seed, then **Run** (to the end time, with a progress bar; **Stop** pauses it, Run goes on; the *Speed* slider sets model time per second, 0.25× to 100×, or Max) or **Step** (one firing starts or ends; what happened is shown below). Firing transitions are green, with a dot for the firing in progress; the panel shows mean and max tokens per place, busy share, ended and interrupted firings per transition, and a trace |
 
 ## Project layout
