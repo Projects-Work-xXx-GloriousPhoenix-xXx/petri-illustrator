@@ -13,6 +13,6 @@ pub use arc_kind::{
 };
 pub use error::Error;
 pub use net::{
-    Arc, Direction, LabelPosition, Marking, Net, Orientation, Place, PlaceId, Transition,
+    Arc, Delay, Direction, LabelPosition, Marking, Net, Orientation, Place, PlaceId, Transition,
     TransitionId,
 };

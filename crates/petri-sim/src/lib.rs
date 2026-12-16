@@ -1,8 +1,11 @@
-//! Simulation of Petri nets.
-//!
-//! For now this is the untimed token game: which transitions may fire and in what order of
-//! preference. The event-driven stochastic engine (delays, multi-channel transitions,
-//! Petri objects, statistics, seeded random choice) comes next.
+//! Simulation of Petri nets: the order of preference for the token game, and the timed,
+//! event-driven [`Simulation`] with delays, hold arcs, statistics and seeded random choice.
+//! Petri-object models and multi-channel transitions come later.
+
+mod engine;
+mod rng;
+
+pub use engine::{Event, EventKind, PlaceStats, SimError, Simulation, Statistics, TransitionStats};
 
 use petri_core::{ArcKindRegistry, Error, Marking, Net, TransitionId};
 

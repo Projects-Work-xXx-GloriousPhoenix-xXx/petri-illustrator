@@ -12,8 +12,9 @@
 
 </div>
 
-> **Status: early development.** You can draw nets, save them and play the token game; the
-> stochastic simulation engine is next. Nothing is released yet.
+> **Status: early development.** You can draw nets, save them, play the token game and run a
+> timed stochastic simulation with statistics; Petri-object models and PNML are next. Nothing is
+> released yet.
 
 ## What it is for
 
@@ -25,9 +26,8 @@
   - inhibitor arcs (small circle) — the transition fires only while the place holds fewer tokens
     than the weight;
   - information arcs (dashed line, filled arrowhead) — need the tokens but take none;
-  - holding arcs (dashed line, double open arrowhead) — like information arcs, and in a timed run they will interrupt a
-    transition in progress when the place loses its tokens (the interruption comes with the
-    simulation engine);
+  - holding arcs (dashed line, double open arrowhead) — like information arcs, and in a timed
+    run a firing in progress is interrupted when the place loses its tokens;
   - dynamic-priority arcs (dash-dot line, open arrowhead, the weight in a circle: ⊕, ⊖, +2, −3)
     — take no tokens and add `weight × tokens` to the transition's priority; the weight may be
     negative.
@@ -53,7 +53,7 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Action | How |
 |---|---|
 | Add a place / transition | Tool **Place** (`P`) or **Transition** (`T`), click on empty space |
-| Draw an arc | Tool **Arc** (`A`): drag from a place to a transition or back, or click one and then the other. The arc kind is chosen in the toolbar; output arcs are always standard |
+| Draw an arc | Tool **Arc** (`A`): drag from a place to a transition or back, or click one and then the other. The arc kind is chosen in the toolbar; output arcs are always standard. Drawing the same arc again adds 1 to its weight |
 | Select | Tool **Select** (`V`): click; `Shift`+click adds or removes; drag on empty space for a selection box (`Shift` to add); `Ctrl+A` selects everything |
 | Move | Drag a selected node: the whole selection moves (snaps to the grid, hold `Alt` to move freely) |
 | Copy, cut, paste, duplicate | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (pastes under the pointer, also between two windows), `Ctrl+D`; taken names get the next free number |
@@ -65,8 +65,11 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Delete | `Del` or the button in the panel; deletes everything selected |
 | Pan / zoom | Scroll, or drag with the right or middle button (with the Place, Transition and Arc tools also the left one); `Ctrl` + scroll to zoom; `F` fits the net to the window |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Y` |
-| Files | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` (native JSON) |
+| Files | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` (native JSON); *File → Open Recent* lists the last 10 files |
+| Tokens | Up to 9 are drawn as dots, more as a number, shortened from 1000 on: `1.5k`, `100M`; in the panel you can type `250k` or `1.5M` |
 | Token game | **Token game**: enabled transitions are green, the most preferred one brighter; click one to fire it, or **Step** |
+| Delay of a transition | *Delay* in the panel: constant, uniform (mean ± spread) or exponential; drawn under the transition as `d = 2`, `d = unif(3, 1)`, `d = exp(2)`, with the priority as `p = 1` (zeros hidden unless *View → Show zero delays and priorities*) |
+| Simulation | **Simulation**: set the end time, warm-up and seed, then **Run** (to the end time, with a progress bar; **Stop** pauses it, Run goes on) or **Step** (one firing starts or ends; what happened is shown below). Firing transitions are green, with a dot for the firing in progress; the panel shows mean and max tokens per place, busy share, ended and interrupted firings per transition, and a trace |
 
 ## Project layout
 

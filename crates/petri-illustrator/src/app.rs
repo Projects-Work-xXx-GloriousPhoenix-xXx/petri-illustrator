@@ -1,6 +1,6 @@
 //! Application state, menus, side panels and file handling.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, RichText};
 use petri_core::{
@@ -65,19 +65,25 @@ impl Tool {
     }
 }
 
-/// Editing the net, or playing the token game on it.
+/// Editing the net, playing the token game on it, or running it in time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
     Edit,
     Play,
+    Simulate,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     New,
     Open,
+    /// Open this file (from the recent list).
+    OpenPath(PathBuf),
     Quit,
 }
+
+/// Files in File → Open Recent.
+const RECENT_LIMIT: usize = 10;
 
 #[derive(Debug)]
 pub(crate) struct Status {
@@ -103,16 +109,21 @@ pub(crate) struct App {
     /// Marking during the token game.
     pub(crate) marking: Marking,
     pub(crate) fired: u64,
+    pub(crate) sim: crate::simulate::SimPanel,
 
     pub(crate) view: View,
     pub(crate) drag: Option<Drag>,
     /// First end of an arc drawn by two clicks.
     pub(crate) arc_from: Option<Node>,
     pub(crate) fit_requested: bool,
+    /// Show zero delays and priorities under transitions too.
+    pub(crate) show_zero_parameters: bool,
 
     pub(crate) status: Option<Status>,
     theme: egui::ThemePreference,
     pending: Option<Pending>,
+    /// Files opened or saved lately, newest first.
+    recent: Vec<PathBuf>,
     allow_close: bool,
     title: String,
 }
@@ -133,13 +144,16 @@ impl Default for App {
             moving: Vec::new(),
             mode: Mode::Edit,
             fired: 0,
+            sim: crate::simulate::SimPanel::default(),
             view: View::default(),
             drag: None,
             arc_from: None,
             fit_requested: false,
+            show_zero_parameters: false,
             status: None,
             theme: egui::ThemePreference::Light,
             pending: None,
+            recent: Vec::new(),
             allow_close: false,
             title: String::new(),
         }
@@ -148,13 +162,23 @@ impl Default for App {
 
 /// Storage key of the chosen theme.
 pub(crate) const THEME_KEY: &str = "theme";
+/// Storage key of the recent files.
+pub(crate) const RECENT_KEY: &str = "recent-files";
 
 impl App {
-    pub(crate) fn new(theme: egui::ThemePreference) -> Self {
+    pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
         Self {
             theme,
+            recent,
             ..Self::default()
         }
+    }
+
+    /// Puts `path` at the top of the recent files.
+    fn remember(&mut self, path: &Path) {
+        self.recent.retain(|p| p != path);
+        self.recent.insert(0, path.to_path_buf());
+        self.recent.truncate(RECENT_LIMIT);
     }
 
     pub(crate) fn info(&mut self, text: impl Into<String>) {
@@ -179,6 +203,7 @@ impl App {
         match self.mode {
             Mode::Edit => self.tool.hint(),
             Mode::Play => "Click an enabled (green) transition to fire it.",
+            Mode::Simulate => "Run or Step; transitions firing now are green.",
         }
     }
 
@@ -194,6 +219,7 @@ impl App {
         self.drag = None;
         self.arc_from = None;
         self.mode = Mode::Edit;
+        self.sim.reset();
         self.fit_requested = true;
     }
 
@@ -211,19 +237,30 @@ impl App {
         else {
             return;
         };
+        self.open_path(path);
+    }
+
+    fn open_path(&mut self, path: PathBuf) {
         let result = std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
             .and_then(|text| petri_io::from_json(&text).map_err(|e| e.to_string()));
         match result {
             Ok(net) => {
                 let invalid = net.validate(&self.registry).err();
+                self.remember(&path);
                 self.load(net, Some(path.clone()));
                 match invalid {
                     Some(e) => self.error(format!("Opened {}, but: {e}", path.display())),
                     None => self.info(format!("Opened {}.", path.display())),
                 }
             }
-            Err(e) => self.error(format!("Could not open {}: {e}", path.display())),
+            Err(e) => {
+                if !path.exists() {
+                    // Moved or deleted: no use keeping it in the list.
+                    self.recent.retain(|p| p != &path);
+                }
+                self.error(format!("Could not open {}: {e}", path.display()));
+            }
         }
     }
 
@@ -259,6 +296,7 @@ impl App {
             Ok(()) => {
                 self.saved = self.net.clone();
                 self.info(format!("Saved {}.", path.display()));
+                self.remember(&path);
                 self.path = Some(path);
                 true
             }
@@ -282,6 +320,7 @@ impl App {
         match action {
             Pending::New => self.new_net(),
             Pending::Open => self.open(),
+            Pending::OpenPath(path) => self.open_path(path),
             Pending::Quit => {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -366,11 +405,12 @@ impl App {
         if mode == self.mode {
             return;
         }
-        if mode == Mode::Play {
+        if mode != Mode::Edit {
             if let Err(e) = self.net.validate(&self.registry) {
-                self.error(format!("Cannot start the token game: {e}"));
+                self.error(format!("Cannot start: {e}"));
                 return;
             }
+            self.sim.reset();
             self.marking = self.net.initial_marking();
             self.fired = 0;
             self.drag = None;
@@ -440,6 +480,31 @@ impl App {
                 if shortcut_button(ui, "Open…", &SHORTCUT_OPEN).clicked() {
                     self.request(&ctx, Pending::Open);
                 }
+                ui.add_enabled_ui(!self.recent.is_empty(), |ui| {
+                    ui.menu_button("Open Recent", |ui| {
+                        let mut chosen = None;
+                        for path in &self.recent {
+                            let name = path.file_name().map_or_else(
+                                || path.display().to_string(),
+                                |n| n.to_string_lossy().into_owned(),
+                            );
+                            if ui
+                                .button(name)
+                                .on_hover_text(path.display().to_string())
+                                .clicked()
+                            {
+                                chosen = Some(path.clone());
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("Clear the list").clicked() {
+                            self.recent.clear();
+                        }
+                        if let Some(path) = chosen {
+                            self.request(&ctx, Pending::OpenPath(path));
+                        }
+                    });
+                });
                 ui.separator();
                 if shortcut_button(ui, "Save", &SHORTCUT_SAVE).clicked() {
                     self.save();
@@ -492,6 +557,12 @@ impl App {
                     self.view.zoom = 1.0;
                 }
                 ui.separator();
+                ui.checkbox(
+                    &mut self.show_zero_parameters,
+                    "Show zero delays and priorities",
+                )
+                .on_hover_text("Under each transition, also d = 0 and p = 0 (hidden by default)");
+                ui.separator();
                 ui.label("Theme");
                 for (theme, name) in [
                     (egui::ThemePreference::Light, "Light"),
@@ -516,6 +587,12 @@ impl App {
                 .on_hover_text("Fire transitions by hand, starting from the initial marking");
             if play.clicked() {
                 self.set_mode(Mode::Play);
+            }
+            let simulate = ui
+                .selectable_label(self.mode == Mode::Simulate, "Simulation")
+                .on_hover_text("Run the net in model time, with delays and statistics");
+            if simulate.clicked() {
+                self.set_mode(Mode::Simulate);
             }
             ui.separator();
 
@@ -561,6 +638,45 @@ impl App {
                     }
                     ui.label(format!("Fired: {}", self.fired));
                 }
+                Mode::Simulate => {
+                    self.sim.settings(ui);
+                    ui.separator();
+                    let running = self.sim.is_running();
+                    if running {
+                        if ui
+                            .button("Stop")
+                            .on_hover_text("Pause the run; Run goes on from here")
+                            .clicked()
+                        {
+                            self.sim.stop();
+                        }
+                    } else if ui
+                        .button("Run")
+                        .on_hover_text("Go on to the end time")
+                        .clicked()
+                    {
+                        let result = self.sim.run(&self.net, &self.registry);
+                        self.report(result.map(|()| true));
+                    }
+                    if ui
+                        .add_enabled(!running, egui::Button::new("Step"))
+                        .on_hover_text("Do the next single thing: one firing starts or ends")
+                        .clicked()
+                    {
+                        match self.sim.step(&self.net, &self.registry) {
+                            Ok(Some(what)) => self.info(format!("t = {what}")),
+                            other => self.report(other.map(|_| false)),
+                        }
+                    }
+                    if ui
+                        .button("Reset")
+                        .on_hover_text("Back to time 0 (with the current seed and settings)")
+                        .clicked()
+                    {
+                        self.sim.reset();
+                        self.status = None;
+                    }
+                }
             }
         });
     }
@@ -569,6 +685,7 @@ impl App {
         egui::ScrollArea::vertical().show(ui, |ui| match self.mode {
             Mode::Edit => self.edit_properties(ui),
             Mode::Play => self.play_properties(ui),
+            Mode::Simulate => self.sim.results(ui, &self.net),
         });
     }
 
@@ -605,7 +722,16 @@ impl App {
                     ui.text_edit_singleline(&mut place.name);
                     ui.end_row();
                     ui.label("Initial tokens");
-                    ui.add(egui::DragValue::new(&mut place.initial_tokens).speed(0.1));
+                    ui.add(
+                        egui::DragValue::new(&mut place.initial_tokens)
+                            .speed(0.1)
+                            .range(0..=u64::MAX)
+                            .custom_parser(crate::numbers::parse_count),
+                    )
+                    .on_hover_text(
+                        "Any count; you can type 250k or 1.5M. On the canvas large counts \
+                         are shown short: 1.5k, 100M.",
+                    );
                     ui.end_row();
                     ui.label("Label")
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
@@ -624,6 +750,10 @@ impl App {
                     ui.label("Priority")
                         .on_hover_text("Static priority: higher fires first in a conflict");
                     ui.add(egui::DragValue::new(&mut transition.priority).speed(0.1));
+                    ui.end_row();
+                    ui.label("Delay")
+                        .on_hover_text("How long a firing takes in the timed simulation");
+                    crate::simulate::delay_editor(ui, &mut transition.delay);
                     ui.end_row();
                     ui.label("Label")
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
@@ -664,11 +794,15 @@ impl App {
                         .is_some_and(|k| k.signed_weight());
                 let arc = &mut self.net.arcs[index];
                 egui::Grid::new("arc").num_columns(2).show(ui, |ui| {
-                    ui.label("From → to");
-                    ui.label(match arc.direction {
-                        Direction::Input => format!("{place} → {transition}"),
-                        Direction::Output => format!("{transition} → {place}"),
-                    });
+                    let (from, to) = match arc.direction {
+                        Direction::Input => (&place, &transition),
+                        Direction::Output => (&transition, &place),
+                    };
+                    ui.label("From");
+                    ui.label(from.as_str());
+                    ui.end_row();
+                    ui.label("To");
+                    ui.label(to.as_str());
                     ui.end_row();
                     ui.label("Weight");
                     let before = arc.weight;
@@ -781,6 +915,15 @@ impl App {
         });
     }
 
+    /// Shows how a simulation call went; `Ok(false)` means nothing was firing any more.
+    fn report(&mut self, result: Result<bool, petri_sim::SimError>) {
+        match result {
+            Ok(true) => self.status = None,
+            Ok(false) => self.info("Nothing is firing and nothing is enabled: the net is dead."),
+            Err(e) => self.error(format!("Simulation stopped: {e}")),
+        }
+    }
+
     fn play_properties(&mut self, ui: &mut egui::Ui) {
         ui.heading("Marking");
         egui::Grid::new("marking").striped(true).show(ui, |ui| {
@@ -847,7 +990,7 @@ impl App {
     }
 
     fn unsaved_dialog(&mut self, ctx: &egui::Context) {
-        let Some(action) = self.pending else {
+        let Some(action) = self.pending.clone() else {
             return;
         };
         let mut choice = None;
@@ -987,6 +1130,7 @@ fn shortcut_button_enabled(
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, THEME_KEY, &self.theme);
+        eframe::set_value(storage, RECENT_KEY, &self.recent);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -997,6 +1141,16 @@ impl eframe::App for App {
             self.pending = Some(Pending::Quit);
         }
         self.shortcuts(&ctx);
+        if self.mode == Mode::Simulate && self.sim.is_running() {
+            match self.sim.tick(&self.net, &self.registry) {
+                Ok(true) => self.status = None,
+                Ok(false) => {}
+                Err(e) => self.error(format!("Simulation stopped: {e}")),
+            }
+            ctx.request_repaint();
+        } else if self.mode != Mode::Simulate {
+            self.sim.stop();
+        }
         let net = &self.net;
         self.selection.retain(|s| s.exists(net));
 

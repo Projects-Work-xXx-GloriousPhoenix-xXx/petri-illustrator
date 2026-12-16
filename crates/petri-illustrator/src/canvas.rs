@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
-use petri_core::{Arc, Direction, TransitionId};
+use petri_core::{Arc, Delay, Direction, TransitionId};
 
 use crate::app::{App, Mode, Tool};
 use crate::diagram::{self, ArcPath, Connect, Node, Selection};
@@ -81,6 +81,10 @@ struct Palette {
     background: Color32,
     grid: Color32,
     ink: Color32,
+    /// Fill of a transition bar that is not highlighted.
+    bar: Color32,
+    /// Whether a bar that is not highlighted gets an outline in `ink`.
+    bar_outlined: bool,
     node_fill: Color32,
     accent: Color32,
     enabled: Color32,
@@ -99,6 +103,13 @@ impl Palette {
                 Color32::from_black_alpha(14)
             },
             ink: visuals.strong_text_color(),
+            // In the dark theme a bar is drawn like a place: the same fill, outlined in ink.
+            bar: if dark {
+                visuals.window_fill
+            } else {
+                visuals.strong_text_color()
+            },
+            bar_outlined: dark,
             node_fill: visuals.window_fill,
             accent: visuals.selection.stroke.color,
             enabled: Color32::from_rgb(60, 170, 100),
@@ -414,6 +425,7 @@ impl App {
                     }
                 }
                 Mode::Edit => self.edit_click(at, spot, shift),
+                Mode::Simulate => {}
             }
         }
     }
@@ -474,9 +486,12 @@ impl App {
                 self.select(Some(Selection::Arc(i)));
                 self.info("Output arcs are always standard, so a standard arc was drawn.");
             }
-            Connect::Exists(i) => {
+            Connect::WeightAdded(i) => {
                 self.select(Some(Selection::Arc(i)));
-                self.info("This arc already exists; change its weight instead.");
+                let weight = self.net.arcs[i].weight;
+                self.info(format!(
+                    "The arc was there already: its weight is now {weight}."
+                ));
             }
             Connect::SameKindOfNode => {
                 self.error("An arc joins a place and a transition.");
@@ -577,6 +592,12 @@ impl App {
                     let tokens = match self.mode {
                         Mode::Edit => self.net.places[id.0 as usize].initial_tokens,
                         Mode::Play => self.marking.get(id).unwrap_or(0),
+                        Mode::Simulate => self
+                            .sim
+                            .marking()
+                            .map_or(self.net.places[id.0 as usize].initial_tokens, |m| {
+                                m.get(id).unwrap_or(0)
+                            }),
                     };
                     draw_tokens(painter, tf, center, tokens, palette.ink);
                 }
@@ -590,9 +611,29 @@ impl App {
                     let fill = match rank {
                         Some(0) => palette.preferred,
                         Some(_) => palette.enabled,
-                        None => palette.ink,
+                        None if self.mode == Mode::Simulate && self.sim.is_firing(id) => {
+                            palette.preferred
+                        }
+                        None => palette.bar,
                     };
                     painter.rect_filled(rect, tf.scale(1.5), fill);
+                    if palette.bar_outlined && fill == palette.bar {
+                        painter.rect_stroke(
+                            rect,
+                            tf.scale(1.5),
+                            Stroke::new(1.5, palette.ink),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    if self.mode == Mode::Simulate {
+                        draw_firings(
+                            painter,
+                            tf,
+                            rect,
+                            u64::from(self.sim.is_firing(id)),
+                            palette,
+                        );
+                    }
                     if selected || hovered == Some(node) {
                         painter.rect_stroke(
                             rect.expand(tf.scale(2.0)),
@@ -610,9 +651,13 @@ impl App {
     fn label_lines(&self, node: Node) -> Vec<(String, bool)> {
         let mut lines = vec![(node.name(&self.net).to_owned(), false)];
         if let Node::Transition(id) = node {
-            let priority = self.net.transitions[id.0 as usize].priority;
-            if priority != 0 {
-                lines.push((format!("p = {priority}"), true));
+            let transition = &self.net.transitions[id.0 as usize];
+            let all = self.show_zero_parameters;
+            if all || transition.delay.mean() != 0.0 {
+                lines.push((delay_text(transition.delay), true));
+            }
+            if all || transition.priority != 0 {
+                lines.push((format!("p = {}", transition.priority), true));
             }
         }
         lines
@@ -683,6 +728,58 @@ fn draw_grid(painter: &egui::Painter, rect: Rect, tf: Transform, palette: &Palet
     }
 }
 
+/// Firings in progress, drawn on the transition's bar: one dot each, up to three along the bar,
+/// more as a number. (A firing takes tokens from all its input places at once, so it is one
+/// dot, however many tokens it took.)
+fn draw_firings(
+    painter: &egui::Painter,
+    tf: Transform,
+    bar: Rect,
+    firings: u64,
+    palette: &Palette,
+) {
+    if firings == 0 {
+        return;
+    }
+    let along = if bar.height() >= bar.width() {
+        Vec2::Y
+    } else {
+        Vec2::X
+    };
+    if firings <= 3 {
+        #[allow(clippy::cast_precision_loss)]
+        let first = -(firings as f32 - 1.0) / 2.0;
+        for i in 0..firings {
+            #[allow(clippy::cast_precision_loss)]
+            let offset = (first + i as f32) * tf.scale(9.0);
+            painter.circle_filled(
+                bar.center() + along * offset,
+                tf.scale(2.6),
+                palette.background,
+            );
+        }
+    } else {
+        painter.text(
+            bar.center(),
+            Align2::CENTER_CENTER,
+            firings.to_string(),
+            FontId::proportional(tf.scale(10.0).clamp(6.0, 24.0)),
+            palette.background,
+        );
+    }
+}
+
+/// The delay under a transition, as in the coursework figures: `d = 2`, `d = exp(2)`,
+/// `d = unif(3, 1)`.
+fn delay_text(delay: Delay) -> String {
+    match delay {
+        Delay::Constant { value } => format!("d = {value}"),
+        Delay::Uniform { mean, spread: 0.0 } => format!("d = {mean}"),
+        Delay::Uniform { mean, spread } => format!("d = unif({mean}, {spread})"),
+        Delay::Exponential { mean } => format!("d = exp({mean})"),
+    }
+}
+
 /// Where the dots of `tokens` tokens go, relative to the place's centre, in diagram units;
 /// empty above nine (then the number is drawn instead).
 fn token_dots(tokens: u64) -> Vec<Vec2> {
@@ -732,11 +829,18 @@ fn draw_tokens(painter: &egui::Painter, tf: Transform, center: Pos2, tokens: u64
     }
     let dots = token_dots(tokens);
     if dots.is_empty() {
+        // Short text, so that it fits the circle: 1.5k, 100M, …
+        let text = crate::numbers::compact(tokens);
+        let size = match text.chars().count() {
+            0..=2 => 13.0,
+            3 => 11.5,
+            _ => 10.0,
+        };
         painter.text(
             center,
             Align2::CENTER_CENTER,
-            tokens.to_string(),
-            FontId::proportional(tf.scale(13.0).clamp(7.0, 30.0)),
+            text,
+            FontId::proportional(tf.scale(size).clamp(6.0, 30.0)),
             color,
         );
         return;

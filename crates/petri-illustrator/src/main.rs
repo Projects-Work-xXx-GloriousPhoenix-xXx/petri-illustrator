@@ -9,6 +9,8 @@ mod diagram;
 mod geometry;
 mod history;
 mod labels;
+mod numbers;
+mod simulate;
 
 use eframe::egui;
 
@@ -33,7 +35,11 @@ fn main() -> eframe::Result {
                 .and_then(|s| eframe::get_value(s, app::THEME_KEY))
                 .unwrap_or(egui::ThemePreference::Light);
             cc.egui_ctx.set_theme(theme);
-            Ok(Box::new(app::App::new(theme)))
+            let recent = cc
+                .storage
+                .and_then(|s| eframe::get_value(s, app::RECENT_KEY))
+                .unwrap_or_default();
+            Ok(Box::new(app::App::new(theme, recent)))
         }),
     )
 }

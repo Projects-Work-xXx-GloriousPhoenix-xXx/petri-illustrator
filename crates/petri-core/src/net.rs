@@ -51,6 +51,59 @@ pub struct Place {
     pub label: LabelPosition,
 }
 
+/// How long a transition takes to fire, in model time. Used by the timed simulation; the token
+/// game ignores it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "law", rename_all = "kebab-case")]
+pub enum Delay {
+    /// Always `value`.
+    Constant { value: f64 },
+    /// Uniform on `mean ± spread`.
+    Uniform { mean: f64, spread: f64 },
+    /// Exponential with this mean.
+    Exponential { mean: f64 },
+}
+
+impl Default for Delay {
+    fn default() -> Self {
+        Self::Constant { value: 0.0 }
+    }
+}
+
+impl Delay {
+    /// A sample, given `u` uniform on `[0, 1)`; never negative.
+    #[must_use]
+    pub fn sample(self, u: f64) -> f64 {
+        let value = match self {
+            Self::Constant { value } => value,
+            Self::Uniform { mean, spread } => mean - spread + 2.0 * spread * u,
+            Self::Exponential { mean } => -mean * (1.0 - u).ln(),
+        };
+        value.max(0.0)
+    }
+
+    /// Whether every parameter is finite and not negative.
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        let ok = |x: f64| x.is_finite() && x >= 0.0;
+        match self {
+            Self::Constant { value } => ok(value),
+            Self::Uniform { mean, spread } => ok(mean) && ok(spread),
+            Self::Exponential { mean } => ok(mean),
+        }
+    }
+
+    /// The mean of the law.
+    #[must_use]
+    pub fn mean(self) -> f64 {
+        match self {
+            Self::Constant { value: mean }
+            | Self::Uniform { mean, .. }
+            | Self::Exponential { mean } => mean,
+        }
+    }
+}
+
 /// A transition with its static priority (higher fires first).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transition {
@@ -66,6 +119,9 @@ pub struct Transition {
     /// Whether the bar stands or lies.
     #[serde(default)]
     pub orientation: Orientation,
+    /// How long a firing takes.
+    #[serde(default)]
+    pub delay: Delay,
 }
 
 /// Which way an arc points.
@@ -105,6 +161,16 @@ impl Marking {
     #[must_use]
     pub fn as_slice(&self) -> &[u64] {
         &self.0
+    }
+
+    /// Puts `tokens` back into `place` (for a firing that was interrupted).
+    ///
+    /// # Errors
+    /// [`Error::UnknownPlace`] if there is none.
+    pub fn give(&mut self, place: PlaceId, tokens: u64) -> Result<(), Error> {
+        let slot = self.slot(place)?;
+        *slot = slot.saturating_add(tokens);
+        Ok(())
     }
 
     fn slot(&mut self, place: PlaceId) -> Result<&mut u64, Error> {
@@ -152,6 +218,7 @@ impl Net {
             position: [0.0; 2],
             label: LabelPosition::Auto,
             orientation: Orientation::Vertical,
+            delay: Delay::default(),
         });
         TransitionId(index(self.transitions.len() - 1))
     }
@@ -222,6 +289,11 @@ impl Net {
     /// # Errors
     /// The first problem found.
     pub fn validate(&self, registry: &ArcKindRegistry) -> Result<(), Error> {
+        for (i, transition) in self.transitions.iter().enumerate() {
+            if !transition.delay.is_valid() {
+                return Err(Error::InvalidDelay(TransitionId(index(i))));
+            }
+        }
         for arc in &self.arcs {
             if arc.place.0 as usize >= self.places.len() {
                 return Err(Error::UnknownPlace(arc.place));
@@ -321,19 +393,74 @@ impl Net {
         marking: &mut Marking,
         registry: &ArcKindRegistry,
     ) -> Result<(), Error> {
+        self.start_firing(t, marking, registry)?;
+        self.finish_firing(t, marking)
+    }
+
+    /// The first half of a timed firing: takes the tokens of the input arcs. Returns what was
+    /// taken from which place, to give it back if the firing is interrupted.
+    ///
+    /// # Errors
+    /// [`Error::NotEnabled`] if `t` may not fire, or an unknown transition, place or arc kind.
+    pub fn start_firing(
+        &self,
+        t: TransitionId,
+        marking: &mut Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<Vec<(PlaceId, u64)>, Error> {
         if !self.is_enabled(t, marking, registry)? {
             return Err(Error::NotEnabled(t));
         }
+        let mut taken = Vec::new();
         for arc in self.inputs(t) {
             let kind = kind_of(registry, arc)?;
             let slot = marking.slot(arc.place)?;
-            *slot -= kind.consumes(arc.weight, *slot).min(*slot);
+            let n = kind.consumes(arc.weight, *slot).min(*slot);
+            if n > 0 {
+                *slot -= n;
+                taken.push((arc.place, n));
+            }
         }
+        Ok(taken)
+    }
+
+    /// The second half of a timed firing: puts the tokens of the output arcs.
+    ///
+    /// # Errors
+    /// An unknown transition or place.
+    pub fn finish_firing(&self, t: TransitionId, marking: &mut Marking) -> Result<(), Error> {
+        self.transition(t)?;
         for arc in self.outputs(t) {
-            let slot = marking.slot(arc.place)?;
-            *slot = slot.saturating_add(u64::try_from(arc.weight).unwrap_or(0));
+            marking.give(arc.place, u64::try_from(arc.weight).unwrap_or(0))?;
         }
         Ok(())
+    }
+
+    /// Whether a firing of `t` in progress has to stop: one of its arcs whose condition must hold
+    /// during the whole firing (a hold arc) no longer allows it in `marking`.
+    ///
+    /// # Errors
+    /// An unknown transition, place or arc kind.
+    pub fn is_interrupted(
+        &self,
+        t: TransitionId,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<bool, Error> {
+        self.transition(t)?;
+        for arc in self.inputs(t) {
+            let kind = kind_of(registry, arc)?;
+            if !kind.holds() {
+                continue;
+            }
+            let tokens = marking
+                .get(arc.place)
+                .ok_or(Error::UnknownPlace(arc.place))?;
+            if !kind.enables(arc.weight, tokens) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

@@ -33,17 +33,27 @@ The built-in kinds use the same mechanism as new ones. Behaviour that depends on
 registered already; for now it acts as an information arc) — will add
 hooks that the simulation engine calls; those hooks belong to the arc kind, not to the engine.
 
-## Simulation (planned)
+## Simulation
 
-Event-driven and stochastic, in the style of Petri-object modelling:
+`petri_sim::Simulation` is event-driven and stochastic, with the rules of the coursework engine
+(`PetriObj`):
 
-- transitions with delay distributions (constant, exponential, uniform, normal, …), static
-  priority, firing probability for random conflict resolution, and several channels (a transition
-  can be firing several times at once);
-- Petri objects: nets linked through shared places, with object priorities;
-- a seeded random number generator, so a run with the same seed is reproducible;
-- statistics: mean marking of places, mean number of firings in progress, firing counts, and a
-  trace of events.
+- a firing starts by taking the input tokens and ends, after the transition's delay, by putting
+  the output tokens; a transition has one firing in progress at a time;
+- at each moment the firings due then end first; then, while some idle transition is enabled, the
+  most preferred one starts (dynamic priority, then static priority, at random among equals);
+- a firing of zero delay ends in the next round at the same moment; a cycle of zero delays that
+  never lets time move on is reported as an error;
+- after each start, firings in progress whose hold arcs (`ArcKind::holds`) no longer allow them
+  are interrupted and their tokens go back;
+- `step` does one thing at a time (one firing starts or ends), in the same order as a full run;
+- delays: constant, uniform `mean ± spread`, exponential;
+- a seeded xoshiro256** generator, so a run with the same seed is repeated exactly;
+- statistics after an optional warm-up: time-weighted mean and max tokens per place; busy share,
+  ended and interrupted firings per transition; a trace of events.
+
+Planned: Petri objects (nets linked through shared places, with object priorities), several
+channels per transition, more delay laws.
 
 ## Files
 
