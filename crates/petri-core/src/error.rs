@@ -1,0 +1,35 @@
+use std::fmt;
+
+use crate::{PlaceId, TransitionId};
+
+/// Errors raised when a net refers to something that does not exist or breaks a rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// No place with this id.
+    UnknownPlace(PlaceId),
+    /// No transition with this id.
+    UnknownTransition(TransitionId),
+    /// An arc names a kind that is not in the registry.
+    UnknownArcKind(String),
+    /// An output arc has a kind other than the standard one.
+    NonStandardOutputArc(String),
+    /// The transition is not enabled in the given marking.
+    NotEnabled(TransitionId),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownPlace(id) => write!(f, "unknown place {}", id.0),
+            Self::UnknownTransition(id) => write!(f, "unknown transition {}", id.0),
+            Self::UnknownArcKind(kind) => write!(f, "unknown arc kind `{kind}`"),
+            Self::NonStandardOutputArc(kind) => {
+                write!(f, "output arcs must be standard, found `{kind}`")
+            }
+            Self::NotEnabled(id) => write!(f, "transition {} is not enabled", id.0),
+        }
+    }
+}
+
+impl std::error::Error for Error {}

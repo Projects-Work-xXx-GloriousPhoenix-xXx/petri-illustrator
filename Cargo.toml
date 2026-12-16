@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+authors = ["xXx-GloriousPhoenix-xXx"]
+repository = "https://github.com/Projects-Work-xXx-GloriousPhoenix-xXx/petri-illustrator"
+keywords = ["petri-net", "simulation", "modeling", "editor"]
+categories = ["simulation", "science"]
+
+[workspace.dependencies]
+petri-core = { path = "crates/petri-core" }
+petri-sim = { path = "crates/petri-sim" }
+petri-io = { path = "crates/petri-io" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

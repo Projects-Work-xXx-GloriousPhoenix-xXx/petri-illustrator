@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Projects-Work-xXx-GloriousPhoenix-xXx/petri-illustrator/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.
