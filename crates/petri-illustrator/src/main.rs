@@ -11,6 +11,7 @@ mod history;
 mod labels;
 mod numbers;
 mod simulate;
+mod speed;
 
 use eframe::egui;
 

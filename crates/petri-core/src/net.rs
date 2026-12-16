@@ -122,6 +122,10 @@ pub struct Transition {
     /// How long a firing takes.
     #[serde(default)]
     pub delay: Delay,
+    /// How many firings may be in progress at once in a timed run; `None` for no limit (as many
+    /// as the tokens allow). A transition that takes no tokens has one firing at a time anyway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channels: Option<u32>,
 }
 
 /// Which way an arc points.
@@ -219,6 +223,7 @@ impl Net {
             label: LabelPosition::Auto,
             orientation: Orientation::Vertical,
             delay: Delay::default(),
+            channels: None,
         });
         TransitionId(index(self.transitions.len() - 1))
     }
@@ -292,6 +297,9 @@ impl Net {
         for (i, transition) in self.transitions.iter().enumerate() {
             if !transition.delay.is_valid() {
                 return Err(Error::InvalidDelay(TransitionId(index(i))));
+            }
+            if transition.channels == Some(0) {
+                return Err(Error::NoChannels(TransitionId(index(i))));
             }
         }
         for arc in &self.arcs {

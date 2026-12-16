@@ -611,7 +611,7 @@ impl App {
                     let fill = match rank {
                         Some(0) => palette.preferred,
                         Some(_) => palette.enabled,
-                        None if self.mode == Mode::Simulate && self.sim.is_firing(id) => {
+                        None if self.mode == Mode::Simulate && self.sim.firing_count(id) > 0 => {
                             palette.preferred
                         }
                         None => palette.bar,
@@ -626,13 +626,7 @@ impl App {
                         );
                     }
                     if self.mode == Mode::Simulate {
-                        draw_firings(
-                            painter,
-                            tf,
-                            rect,
-                            u64::from(self.sim.is_firing(id)),
-                            palette,
-                        );
+                        draw_firings(painter, tf, rect, self.sim.firing_count(id) as u64, palette);
                     }
                     if selected || hovered == Some(node) {
                         painter.rect_stroke(
@@ -671,12 +665,18 @@ impl App {
         palette: &Palette,
     ) {
         let font = FontId::proportional(tf.scale(13.0).clamp(7.0, 28.0));
+        // Delay and priority are smaller than the name.
+        let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
         let galleys = |node: Node| -> Vec<std::sync::Arc<egui::Galley>> {
             self.label_lines(node)
                 .into_iter()
                 .map(|(text, weak)| {
-                    let color = if weak { palette.weak } else { palette.ink };
-                    painter.layout_no_wrap(text, font.clone(), color)
+                    let (color, font) = if weak {
+                        (palette.weak, small.clone())
+                    } else {
+                        (palette.ink, font.clone())
+                    };
+                    painter.layout_no_wrap(text, font, color)
                 })
                 .collect()
         };

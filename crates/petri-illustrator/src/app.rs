@@ -755,6 +755,11 @@ impl App {
                         .on_hover_text("How long a firing takes in the timed simulation");
                     crate::simulate::delay_editor(ui, &mut transition.delay);
                     ui.end_row();
+                    ui.label("Channels").on_hover_text(
+                        "How many firings may be in progress at once in the timed simulation",
+                    );
+                    crate::simulate::channels_editor(ui, &mut transition.channels);
+                    ui.end_row();
                     ui.label("Label")
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
                     label_picker(ui, &mut transition.label);
@@ -1142,7 +1147,9 @@ impl eframe::App for App {
         }
         self.shortcuts(&ctx);
         if self.mode == Mode::Simulate && self.sim.is_running() {
-            match self.sim.tick(&self.net, &self.registry) {
+            // Real time since the last frame; a long pause (window dragged, …) counts as 0.1 s.
+            let seconds = f64::from(ctx.input(|i| i.unstable_dt).min(0.1));
+            match self.sim.tick(&self.net, &self.registry, seconds) {
                 Ok(true) => self.status = None,
                 Ok(false) => {}
                 Err(e) => self.error(format!("Simulation stopped: {e}")),

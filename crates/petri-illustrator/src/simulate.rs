@@ -23,6 +23,8 @@ pub(crate) struct SimPanel {
     stopped: Option<String>,
     /// Whether Run is going on (a piece every frame).
     running: bool,
+    /// How fast Run goes.
+    speed: crate::speed::Speed,
 }
 
 impl Default for SimPanel {
@@ -35,6 +37,7 @@ impl Default for SimPanel {
             trace: Vec::new(),
             stopped: None,
             running: false,
+            speed: crate::speed::Speed::default(),
         }
     }
 }
@@ -61,11 +64,9 @@ impl SimPanel {
         self.run.as_ref().map(Simulation::marking)
     }
 
-    /// Whether `t` is firing now.
-    pub(crate) fn is_firing(&self, t: TransitionId) -> bool {
-        self.run
-            .as_ref()
-            .is_some_and(|run| run.firing_until(t).is_some())
+    /// How many firings of `t` are in progress.
+    pub(crate) fn firing_count(&self, t: TransitionId) -> usize {
+        self.run.as_ref().map_or(0, |run| run.firing_count(t))
     }
 
     fn start(&mut self, net: &Net, registry: &ArcKindRegistry) -> Result<(), SimError> {
@@ -88,21 +89,32 @@ impl SimPanel {
         Ok(())
     }
 
-    /// Does a piece of a run, for at most [`FRAME_BUDGET`]. Returns `Ok(true)` when the run has
-    /// reached the end time.
-    pub(crate) fn tick(&mut self, net: &Net, registry: &ArcKindRegistry) -> Result<bool, SimError> {
+    /// Does a piece of a run: `seconds` of real time at the chosen speed (at Max, as much as fits
+    /// in [`FRAME_BUDGET`]). Returns `Ok(true)` when the run has reached the end time.
+    pub(crate) fn tick(
+        &mut self,
+        net: &Net,
+        registry: &ArcKindRegistry,
+        seconds: f64,
+    ) -> Result<bool, SimError> {
         let end = self.end;
         let Some(run) = &mut self.run else {
             self.running = false;
             return Ok(true);
         };
+        // At a set speed the clock moves on by speed × real time, but never past the end.
+        let target = self
+            .speed
+            .rate()
+            .map_or(end, |rate| (run.time() + rate * seconds).min(end));
         let deadline = std::time::Instant::now() + FRAME_BUDGET;
         let result = loop {
-            match run.run_until_bounded(end, registry, CHUNK) {
+            match run.run_until_bounded(target, registry, CHUNK) {
                 Ok(false) if std::time::Instant::now() < deadline => {}
                 other => break other,
             }
         };
+        let result = result.map(|_| run.time() >= end);
         self.collect(net);
         match result {
             Ok(done) => {
@@ -185,6 +197,8 @@ impl SimPanel {
         ui.label("Seed");
         ui.add(egui::DragValue::new(&mut self.seed).speed(1.0))
             .on_hover_text("The same seed repeats the same run");
+        ui.separator();
+        self.speed.ui(ui);
     }
 
     /// The results in the side panel.
@@ -242,8 +256,10 @@ impl SimPanel {
             .striped(true)
             .show(ui, |ui| {
                 ui.label(RichText::new("Name").weak());
-                ui.label(RichText::new("Busy").weak())
-                    .on_hover_text("Share of the time it was firing");
+                ui.label(RichText::new("Busy").weak()).on_hover_text(
+                    "Mean number of firings in progress; with one channel, the share of the \
+                     time it was firing",
+                );
                 ui.label(RichText::new("Ended").weak());
                 ui.label(RichText::new("Interrupted").weak());
                 ui.end_row();
@@ -304,6 +320,23 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
                 number(ui, "± spread", spread);
             }
             Delay::Exponential { mean } => number(ui, "mean", mean),
+        }
+    });
+}
+
+/// The channels of a transition: unlimited, or a number from 1.
+pub(crate) fn channels_editor(ui: &mut egui::Ui, channels: &mut Option<u32>) {
+    ui.horizontal(|ui| {
+        let mut unlimited = channels.is_none();
+        if ui
+            .checkbox(&mut unlimited, "unlimited")
+            .on_hover_text("As many firings at once as the tokens allow")
+            .changed()
+        {
+            *channels = if unlimited { None } else { Some(1) };
+        }
+        if let Some(n) = channels {
+            ui.add(egui::DragValue::new(n).speed(0.1).range(1..=u32::MAX));
         }
     });
 }

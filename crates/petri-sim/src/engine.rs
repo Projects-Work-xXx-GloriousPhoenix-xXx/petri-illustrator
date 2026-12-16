@@ -1,8 +1,9 @@
 //! The timed, event-driven simulation of one net.
 //!
 //! The rules follow the coursework engine (`PetriObj`):
-//! - a transition fires one firing at a time: it takes its input tokens when the firing starts,
-//!   and puts its output tokens when its delay has passed;
+//! - a firing takes its input tokens when it starts, and puts its output tokens when its delay
+//!   has passed; a transition may have several firings in progress, up to its channels (no limit
+//!   by default; the coursework engine has one), but only one if it takes no tokens;
 //! - at every moment, after the firings that end then have put their tokens, the engine starts
 //!   firings while any transition is enabled and idle: the most preferred one first (dynamic
 //!   priority, then static priority), chosen at random among equals; firings of zero delay
@@ -81,7 +82,7 @@ pub struct PlaceStats {
 /// Statistics of a transition over the measured time.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TransitionStats {
-    /// Share of the time the transition was firing, 0 to 1.
+    /// Mean number of firings in progress; for one channel, the share of the time it was firing.
     pub busy: f64,
     /// Firings that ended.
     pub ends: u64,
@@ -121,7 +122,8 @@ pub struct Simulation {
     marking: Marking,
     time: f64,
     phase: Phase,
-    firings: Vec<Option<Firing>>,
+    /// Firings in progress, per transition.
+    firings: Vec<Vec<Firing>>,
     rng: Rng,
     /// Statistics are kept from this time on.
     warmup: f64,
@@ -152,7 +154,7 @@ impl Simulation {
             net: net.clone(),
             time: 0.0,
             phase: Phase::Starting,
-            firings: vec![None; t],
+            firings: vec![Vec::new(); t],
             rng: Rng::new(seed),
             warmup: 0.0,
             area: vec![0.0; p],
@@ -185,21 +187,31 @@ impl Simulation {
         &self.marking
     }
 
-    /// When the firing of `t` in progress ends, if `t` is firing.
+    /// When the first of the firings of `t` in progress ends, if `t` is firing.
     #[must_use]
     pub fn firing_until(&self, t: TransitionId) -> Option<f64> {
         self.firings
-            .get(t.0 as usize)
-            .and_then(|f| f.as_ref().map(|f| f.end))
+            .get(t.0 as usize)?
+            .iter()
+            .map(|f| f.end)
+            .min_by(f64::total_cmp)
     }
 
-    /// Tokens the firing of `t` in progress has taken (they come back if it is interrupted).
+    /// How many firings of `t` are in progress.
+    #[must_use]
+    pub fn firing_count(&self, t: TransitionId) -> usize {
+        self.firings.get(t.0 as usize).map_or(0, Vec::len)
+    }
+
+    /// Tokens the firings of `t` in progress have taken (they come back if interrupted).
     #[must_use]
     pub fn held_tokens(&self, t: TransitionId) -> u64 {
-        self.firings
-            .get(t.0 as usize)
-            .and_then(Option::as_ref)
-            .map_or(0, |f| f.taken.iter().map(|&(_, n)| n).sum())
+        self.firings.get(t.0 as usize).map_or(0, |firings| {
+            firings
+                .iter()
+                .flat_map(|f| f.taken.iter().map(|&(_, n)| n))
+                .sum()
+        })
     }
 
     /// The events since the last call, if tracing is on.
@@ -283,12 +295,14 @@ impl Simulation {
                     self.phase = Phase::Ending;
                 }
                 Phase::Ending => {
-                    let due = self
-                        .firings
-                        .iter()
-                        .position(|f| f.as_ref().is_some_and(|f| f.end <= self.time));
-                    if let Some(i) = due {
-                        self.end(TransitionId(id(i)))?;
+                    let due = self.firings.iter().enumerate().find_map(|(i, firings)| {
+                        firings
+                            .iter()
+                            .position(|f| f.end <= self.time)
+                            .map(|j| (i, j))
+                    });
+                    if let Some((i, j)) = due {
+                        self.end(TransitionId(id(i)), j)?;
                         return Ok(true);
                     }
                     self.phase = Phase::Starting;
@@ -344,10 +358,10 @@ impl Simulation {
                 let tokens = tokens as f64;
                 *area += tokens * dt;
             }
-            for (busy, firing) in self.busy.iter_mut().zip(&self.firings) {
-                if firing.is_some() {
-                    *busy += dt;
-                }
+            for (busy, firings) in self.busy.iter_mut().zip(&self.firings) {
+                #[allow(clippy::cast_precision_loss)]
+                let count = firings.len() as f64;
+                *busy += count * dt;
             }
         }
         self.time = until;
@@ -362,7 +376,7 @@ impl Simulation {
     fn start(&mut self, t: TransitionId, registry: &ArcKindRegistry) -> Result<(), SimError> {
         let taken = self.net.start_firing(t, &mut self.marking, registry)?;
         let delay = self.net.transition(t)?.delay.sample(self.rng.unit());
-        self.firings[t.0 as usize] = Some(Firing {
+        self.firings[t.0 as usize].push(Firing {
             end: self.time + delay,
             taken,
         });
@@ -370,9 +384,11 @@ impl Simulation {
         self.interrupt_holders(registry)
     }
 
-    /// Ends the firing of `t`: puts its output tokens.
-    fn end(&mut self, t: TransitionId) -> Result<(), SimError> {
-        if self.firings[t.0 as usize].take().is_some() {
+    /// Ends firing number `j` of `t`: puts its output tokens.
+    fn end(&mut self, t: TransitionId, j: usize) -> Result<(), SimError> {
+        let firings = &mut self.firings[t.0 as usize];
+        if j < firings.len() {
+            firings.remove(j);
             self.net.finish_firing(t, &mut self.marking)?;
             if self.counting() {
                 self.ends[t.0 as usize] += 1;
@@ -389,7 +405,7 @@ impl Simulation {
             .firings
             .iter()
             .zip(&self.net.transitions)
-            .filter(|(f, _)| f.as_ref().is_some_and(|f| f.end <= self.time))
+            .filter(|(f, _)| f.iter().any(|f| f.end <= self.time))
             .map(|(_, t)| t.name.clone())
             .collect();
         SimError::ZeroDelayLoop {
@@ -404,7 +420,7 @@ impl Simulation {
         let mut best_key = (i64::MIN, i64::MIN);
         for i in 0..self.net.transitions.len() {
             let t = TransitionId(id(i));
-            if self.firings[i].is_some() || !self.net.is_enabled(t, &self.marking, registry)? {
+            if !self.has_free_channel(i) || !self.net.is_enabled(t, &self.marking, registry)? {
                 continue;
             }
             let key = (
@@ -422,6 +438,16 @@ impl Simulation {
         Ok(best)
     }
 
+    /// Whether transition `i` may start another firing: below its channels, and not already
+    /// firing if it takes no tokens (it would start without end at one moment).
+    fn has_free_channel(&self, i: usize) -> bool {
+        let firings = &self.firings[i];
+        let limit = self.net.transitions[i]
+            .channels
+            .map_or(usize::MAX, |c| c as usize);
+        firings.len() < limit && firings.first().is_none_or(|f| !f.taken.is_empty())
+    }
+
     /// The idle enabled transition to start now: the most preferred, at random among equals.
     fn choose(&mut self, registry: &ArcKindRegistry) -> Result<Option<TransitionId>, SimError> {
         let best = self.candidates(registry)?;
@@ -435,13 +461,15 @@ impl Simulation {
     /// Interrupts the firings in progress whose hold arcs no longer allow them.
     fn interrupt_holders(&mut self, registry: &ArcKindRegistry) -> Result<(), SimError> {
         for i in 0..self.firings.len() {
-            if self.firings[i].is_none() {
+            if self.firings[i].is_empty() {
                 continue;
             }
             let t = TransitionId(id(i));
-            if self.net.is_interrupted(t, &self.marking, registry)?
-                && let Some(firing) = self.firings[i].take()
-            {
+            if !self.net.is_interrupted(t, &self.marking, registry)? {
+                continue;
+            }
+            // The held condition is the transition's, so every firing of it stops.
+            for firing in std::mem::take(&mut self.firings[i]) {
                 for (place, tokens) in firing.taken {
                     self.marking.give(place, tokens)?;
                 }
@@ -449,8 +477,8 @@ impl Simulation {
                     self.interrupts[i] += 1;
                 }
                 self.record(t, EventKind::Interrupt);
-                self.update_max();
             }
+            self.update_max();
         }
         Ok(())
     }
@@ -693,6 +721,71 @@ mod tests {
         assert!(calls > 10);
         assert_eq!(pieces.statistics(), whole.statistics());
         assert!(close(pieces.time(), 500.0));
+    }
+
+    /// Nine tokens wait for a transition of delay 1 that moves them to a sink.
+    fn queue(channels: Option<u32>) -> (Net, TransitionId) {
+        let mut net = Net::new("queue");
+        let waiting = net.add_place("waiting", 9);
+        let done = net.add_place("done", 0);
+        let t = net.add_transition("T", 0);
+        net.add_input(waiting, t, 1, "standard");
+        net.add_output(t, done, 1);
+        constant(&mut net, t, 1.0);
+        net.transitions[t.0 as usize].channels = channels;
+        (net, t)
+    }
+
+    #[test]
+    fn without_a_limit_a_transition_fires_as_often_as_the_tokens_allow() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (net, t) = queue(None);
+        let mut sim = Simulation::new(&net, &registry, 1).unwrap();
+        sim.run_until(0.5, &registry).unwrap();
+        assert_eq!(sim.firing_count(t), 9);
+        assert_eq!(sim.held_tokens(t), 9);
+        sim.run_until(1.0, &registry).unwrap();
+        assert_eq!(sim.marking().as_slice(), [0, 9]);
+        // Nine firings at once for one time unit: 9 on average over it.
+        assert!(close(sim.statistics().transitions[0].busy, 9.0));
+    }
+
+    #[test]
+    fn channels_limit_the_firings_in_progress() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (net, t) = queue(Some(2));
+        let mut sim = Simulation::new(&net, &registry, 1).unwrap();
+        sim.run_until(0.5, &registry).unwrap();
+        assert_eq!(sim.firing_count(t), 2);
+        // Two at a time: 2, 4, 6, 8 done at times 1 to 4, the ninth at 5.
+        sim.run_until(4.5, &registry).unwrap();
+        assert_eq!(sim.marking().as_slice(), [0, 8]);
+        sim.run_until(5.0, &registry).unwrap();
+        assert_eq!(sim.marking().as_slice(), [0, 9]);
+    }
+
+    #[test]
+    fn a_transition_that_takes_nothing_fires_once_at_a_time() {
+        let registry = ArcKindRegistry::with_builtins();
+        let mut net = Net::new("source");
+        let out = net.add_place("out", 0);
+        let t = net.add_transition("source", 0);
+        net.add_output(t, out, 1);
+        constant(&mut net, t, 1.0);
+        let mut sim = Simulation::new(&net, &registry, 1).unwrap();
+        sim.run_until(10.0, &registry).unwrap();
+        assert_eq!(sim.firing_count(t), 1);
+        assert_eq!(sim.marking().as_slice(), [10]);
+    }
+
+    #[test]
+    fn zero_channels_are_refused() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (net, _) = queue(Some(0));
+        assert!(matches!(
+            Simulation::new(&net, &registry, 1),
+            Err(SimError::Net(Error::NoChannels(_)))
+        ));
     }
 
     #[test]

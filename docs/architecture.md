@@ -39,7 +39,10 @@ hooks that the simulation engine calls; those hooks belong to the arc kind, not 
 (`PetriObj`):
 
 - a firing starts by taking the input tokens and ends, after the transition's delay, by putting
-  the output tokens; a transition has one firing in progress at a time;
+  the output tokens;
+- a transition may have several firings in progress, up to its *channels* (no limit by default,
+  as in PetriObjModelPaint; set 1 for the coursework engine's behaviour); a transition that takes
+  no tokens has one at a time, or it would start without end;
 - at each moment the firings due then end first; then, while some idle transition is enabled, the
   most preferred one starts (dynamic priority, then static priority, at random among equals);
 - a firing of zero delay ends in the next round at the same moment; a cycle of zero delays that
@@ -52,8 +55,8 @@ hooks that the simulation engine calls; those hooks belong to the arc kind, not 
 - statistics after an optional warm-up: time-weighted mean and max tokens per place; busy share,
   ended and interrupted firings per transition; a trace of events.
 
-Planned: Petri objects (nets linked through shared places, with object priorities), several
-channels per transition, more delay laws.
+Planned: Petri objects (nets linked through shared places, with object priorities), more delay
+laws.
 
 ## Files
 
