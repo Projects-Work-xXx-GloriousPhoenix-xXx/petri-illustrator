@@ -21,6 +21,12 @@ pub trait ArcKind: fmt::Debug + Send + Sync {
         0
     }
 
+    /// Whether the condition must hold during the whole firing of a timed transition: when it no
+    /// longer does, the firing is interrupted and the taken tokens go back.
+    fn holds(&self) -> bool {
+        false
+    }
+
     /// Whether the weight may be negative. Then any weight but zero is allowed; otherwise the
     /// weight is at least 1.
     fn signed_weight(&self) -> bool {
@@ -106,7 +112,7 @@ impl ArcKind for Information {
 
 /// A holding arc: like an information arc it needs `weight` tokens and takes nothing; in addition,
 /// a firing in progress is interrupted when the place drops below `weight`. The interruption is
-/// carried out by the timed simulation engine.
+/// carried out by the timed simulation engine (see [`ArcKind::holds`]).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Hold;
 
@@ -117,6 +123,10 @@ impl ArcKind for Hold {
 
     fn enables(&self, weight: i64, tokens: u64) -> bool {
         tokens >= count(weight)
+    }
+
+    fn holds(&self) -> bool {
+        true
     }
 }
 

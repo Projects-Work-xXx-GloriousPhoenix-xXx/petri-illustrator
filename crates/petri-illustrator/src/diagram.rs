@@ -246,8 +246,8 @@ pub(crate) enum Connect {
     Added(usize),
     /// Output arcs are always standard; a standard one was added instead of the chosen kind.
     AddedStandardOutput(usize),
-    /// The same arc already exists.
-    Exists(usize),
+    /// The same arc (same ends, direction and kind) already existed: its weight grew by one.
+    WeightAdded(usize),
     /// Both ends are places or both are transitions.
     SameKindOfNode,
 }
@@ -263,7 +263,14 @@ pub(crate) fn connect(net: &mut Net, from: Node, to: Node, requested: &str) -> C
     if let Some(existing) = net.arcs.iter().position(|a| {
         a.place == place && a.transition == transition && a.direction == direction && a.kind == kind
     }) {
-        return Connect::Exists(existing);
+        // Drawing it again means one more: a negative dynamic-priority weight grows away from 0.
+        let weight = &mut net.arcs[existing].weight;
+        *weight = if *weight < 0 {
+            weight.saturating_sub(1)
+        } else {
+            weight.saturating_add(1)
+        };
+        return Connect::WeightAdded(existing);
     }
     match direction {
         Direction::Input => net.add_input(place, transition, 1, kind),
@@ -495,7 +502,26 @@ mod tests {
         assert_eq!(net.arcs[1].direction, Direction::Output);
         assert_eq!(net.arcs[1].kind, "standard");
 
-        assert_eq!(connect(&mut net, p, t, "inhibitor"), Connect::Exists(0));
+        assert_eq!(
+            connect(&mut net, p, t, "inhibitor"),
+            Connect::WeightAdded(0)
+        );
+        assert_eq!(
+            connect(&mut net, p, t, "inhibitor"),
+            Connect::WeightAdded(0)
+        );
+        assert_eq!(net.arcs[0].weight, 3);
+        assert_eq!(connect(&mut net, t, p, "standard"), Connect::WeightAdded(1));
+        assert_eq!(net.arcs[1].weight, 2);
+        // Another kind between the same nodes is a separate arc.
+        assert_eq!(connect(&mut net, p, t, "standard"), Connect::Added(2));
+        net.arcs[2].kind = "dynamic-priority".to_owned();
+        net.arcs[2].weight = -1;
+        assert_eq!(
+            connect(&mut net, p, t, "dynamic-priority"),
+            Connect::WeightAdded(2)
+        );
+        assert_eq!(net.arcs[2].weight, -2);
         assert_eq!(connect(&mut net, p, p, "standard"), Connect::SameKindOfNode);
     }
 

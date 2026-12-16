@@ -19,6 +19,8 @@ pub enum Error {
     /// An arc's weight is not allowed for its kind (zero, or negative where only positive
     /// weights are allowed).
     InvalidWeight { kind: String, weight: i64 },
+    /// A transition's delay has a negative or non-finite parameter.
+    InvalidDelay(TransitionId),
 }
 
 impl fmt::Display for Error {
@@ -31,6 +33,7 @@ impl fmt::Display for Error {
                 write!(f, "output arcs must be standard, found `{kind}`")
             }
             Self::NotEnabled(id) => write!(f, "transition {} is not enabled", id.0),
+            Self::InvalidDelay(id) => write!(f, "transition {} has an invalid delay", id.0),
             Self::InvalidWeight { kind, weight } => {
                 write!(f, "a `{kind}` arc cannot have weight {weight}")
             }
