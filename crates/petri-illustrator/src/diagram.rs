@@ -14,12 +14,16 @@ use crate::geometry::{self, NodeShape};
 const PARALLEL_SPACING: f32 = 14.0;
 /// Share of a node's half-width that parallel arcs may use, so they do not meet it at a corner.
 const EDGE_MARGIN: f32 = 0.8;
-/// Space between an object's frame and the nodes in it, room for their labels.
-const FRAME_PADDING: f32 = 34.0;
+/// Least space between an object's frame and the nodes in it, room for their labels.
+const FRAME_PADDING: f32 = 30.0;
+/// Frames and boxes of objects lie on the lines of the canvas's grid, this far apart.
+pub(crate) const FRAME_GRID: f32 = 20.0;
 /// Height of the band above a frame that holds the object's name.
-pub(crate) const FRAME_TITLE: f32 = 22.0;
-/// Size of a collapsed object's box.
-pub(crate) const COLLAPSED_SIZE: Vec2 = Vec2::new(150.0, 60.0);
+pub(crate) const FRAME_TITLE: f32 = 20.0;
+/// Size of a collapsed object's box: a whole number of grid squares.
+pub(crate) const COLLAPSED_SIZE: Vec2 = Vec2::new(160.0, 60.0);
+/// Radius of a port on a collapsed object's box.
+pub(crate) const PORT_RADIUS: f32 = 5.0;
 /// Marks a reference, in a copied fragment, to a place that was not copied: the rest is the
 /// place's id in the net it was copied from.
 const OUTSIDE: u32 = 1 << 31;
@@ -206,10 +210,24 @@ pub(crate) fn frames(net: &Net) -> Vec<Frame> {
             let bounds = member_bounds(net, object)?;
             let collapsed = net.objects[i].collapsed;
             let (rect, title) = if collapsed {
-                let rect = Rect::from_center_size(bounds.center(), COLLAPSED_SIZE);
+                // Tall enough for its ports a grid square apart.
+                #[allow(clippy::cast_precision_loss)]
+                let ports = linked_places(net, object) as f32;
+                let size = Vec2::new(
+                    COLLAPSED_SIZE.x,
+                    COLLAPSED_SIZE.y.max(FRAME_GRID * (ports + 1.0)),
+                );
+                let min = (bounds.center() - size / 2.0) / FRAME_GRID;
+                let min = Pos2::new(min.x.round(), min.y.round()) * FRAME_GRID;
+                let rect = Rect::from_min_size(min, size);
                 (rect, rect)
             } else {
+                // Out to the next lines of the grid.
                 let rect = bounds.expand(FRAME_PADDING);
+                let rect = Rect::from_min_max(
+                    (rect.min / FRAME_GRID).floor() * FRAME_GRID,
+                    (rect.max / FRAME_GRID).ceil() * FRAME_GRID,
+                );
                 let title = Rect::from_min_max(
                     Pos2::new(rect.min.x, rect.min.y - FRAME_TITLE),
                     Pos2::new(rect.max.x, rect.min.y),
@@ -224,6 +242,149 @@ pub(crate) fn frames(net: &Net) -> Vec<Frame> {
             })
         })
         .collect()
+}
+
+/// A place of a collapsed object that is linked to a place outside it (a reference to it, or the
+/// place it refers to): drawn on the edge of the box, on the side facing what it is linked to.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Port {
+    pub(crate) place: PlaceId,
+    /// The place's name; with its object's when another port of the box has the same name.
+    pub(crate) label: String,
+    pub(crate) at: Pos2,
+    /// Out of the box, across its edge.
+    pub(crate) outward: Vec2,
+}
+
+/// Places linked by a reference: (the reference, the place it refers to).
+pub(crate) fn links(net: &Net) -> impl Iterator<Item = (PlaceId, PlaceId)> + '_ {
+    net.places
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| p.reference.map(|t| (place_id(i), t)))
+}
+
+/// How many places of object `o` are linked to places outside it.
+fn linked_places(net: &Net, o: ObjectId) -> usize {
+    let mut places: Vec<PlaceId> = Vec::new();
+    for (a, b) in links(net) {
+        let (oa, ob) = (Node::Place(a).object(net), Node::Place(b).object(net));
+        if oa == ob {
+            continue;
+        }
+        for (p, object) in [(a, oa), (b, ob)] {
+            if object == Some(o) && !places.contains(&p) {
+                places.push(p);
+            }
+        }
+    }
+    places.len()
+}
+
+/// Ports of the collapsed objects among `frames`.
+pub(crate) fn ports(net: &Net, frames: &[Frame]) -> Vec<Port> {
+    let boxes: HashMap<ObjectId, Rect> = frames
+        .iter()
+        .filter(|f| f.collapsed)
+        .map(|f| (f.object, f.rect))
+        .collect();
+    // Where a node is seen: itself, or the box it is folded into.
+    let seen = |p: PlaceId| {
+        let node = Node::Place(p);
+        node.object(net)
+            .and_then(|o| boxes.get(&o))
+            .map_or(node.position(net), |r| r.center())
+    };
+    // Each port and the points it is linked to.
+    let mut partners: Vec<(ObjectId, PlaceId, Vec<Pos2>)> = Vec::new();
+    for (a, b) in links(net) {
+        let (oa, ob) = (Node::Place(a).object(net), Node::Place(b).object(net));
+        if oa == ob {
+            continue;
+        }
+        for (mine, other, object) in [(a, b, oa), (b, a, ob)] {
+            let Some(object) = object.filter(|o| boxes.contains_key(o)) else {
+                continue;
+            };
+            match partners.iter_mut().find(|(_, p, _)| *p == mine) {
+                Some((_, _, points)) => points.push(seen(other)),
+                None => partners.push((object, mine, vec![seen(other)])),
+            }
+        }
+    }
+    // A side of the box for each (0 left, 1 right, 2 top, 3 bottom), and where along it.
+    let mut sides: HashMap<(ObjectId, u8), Vec<(f32, PlaceId)>> = HashMap::new();
+    for (object, place, points) in partners {
+        let rect = boxes[&object];
+        #[allow(clippy::cast_precision_loss)]
+        let toward = points.iter().fold(Vec2::ZERO, |s, p| s + p.to_vec2()) / points.len() as f32;
+        let d = toward.to_pos2() - rect.center();
+        let half = rect.size() / 2.0;
+        // On the left or the right unless what it links to is well above or below.
+        let (side, along) = if d.y.abs() - half.y <= 2.0 * (d.x.abs() - half.x).max(0.0) {
+            (u8::from(d.x > 0.0), toward.y)
+        } else {
+            (2 + u8::from(d.y > 0.0), toward.x)
+        };
+        sides
+            .entry((object, side))
+            .or_default()
+            .push((along, place));
+    }
+    let mut ports = Vec::new();
+    for ((object, side), mut places) in sides {
+        let rect = boxes[&object];
+        places.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)));
+        #[allow(clippy::cast_precision_loss)]
+        let n = places.len() as f32;
+        for (k, (_, place)) in places.into_iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let t = (k as f32 + 1.0) / (n + 1.0);
+            let (at, outward) = match side {
+                0 => (
+                    Pos2::new(rect.min.x, rect.min.y + rect.height() * t),
+                    -Vec2::X,
+                ),
+                1 => (
+                    Pos2::new(rect.max.x, rect.min.y + rect.height() * t),
+                    Vec2::X,
+                ),
+                2 => (
+                    Pos2::new(rect.min.x + rect.width() * t, rect.min.y),
+                    -Vec2::Y,
+                ),
+                _ => (
+                    Pos2::new(rect.min.x + rect.width() * t, rect.max.y),
+                    Vec2::Y,
+                ),
+            };
+            let label = net.place_name(place).to_owned();
+            ports.push(Port {
+                place,
+                label,
+                at,
+                outward,
+            });
+        }
+    }
+    ports.sort_by_key(|p| p.place.0);
+    // Ports of one box with one name: by the object of their place.
+    let owners: Vec<Option<ObjectId>> = ports
+        .iter()
+        .map(|p| Node::Place(p.place).object(net))
+        .collect();
+    let clash: Vec<bool> = (0..ports.len())
+        .map(|i| {
+            (0..ports.len())
+                .any(|j| j != i && owners[j] == owners[i] && ports[j].label == ports[i].label)
+        })
+        .collect();
+    for (port, clash) in ports.iter_mut().zip(clash) {
+        if clash {
+            port.label = net.qualified_place_name(port.place);
+        }
+    }
+    ports
 }
 
 /// The object whose name band (or collapsed box) is at `p`; the topmost one.
@@ -1027,6 +1188,42 @@ mod tests {
         assert_eq!(node_at(&net, serve.position(&net), 1.0), None);
         // The arc from the reference to the transition is inside the folded object.
         assert!(arc_paths(&net)[0].points.is_empty());
+    }
+
+    #[test]
+    fn frames_and_boxes_lie_on_the_grid() {
+        let (mut net, source, ..) = shop();
+        let on_grid = |r: Rect| {
+            [r.min.x, r.min.y, r.max.x, r.max.y]
+                .iter()
+                .all(|v| (v / FRAME_GRID).fract() == 0.0)
+        };
+        assert!(
+            frames(&net)
+                .iter()
+                .all(|f| on_grid(f.rect) && on_grid(f.title))
+        );
+        net.objects[source.0 as usize].collapsed = true;
+        assert!(frames(&net).iter().all(|f| on_grid(f.rect)));
+    }
+
+    #[test]
+    fn a_folded_object_shows_its_linked_places_as_ports_facing_their_links() {
+        let (mut net, source, server, queue, reference) = shop();
+        assert!(ports(&net, &frames(&net)).is_empty());
+        net.objects[server.0 as usize].collapsed = true;
+        let ports_now = ports(&net, &frames(&net));
+        assert_eq!(ports_now.len(), 1);
+        // The reference, on the left of the box: its place is to the left.
+        assert_eq!(ports_now[0].place, reference);
+        assert_eq!(ports_now[0].outward, -Vec2::X);
+        net.objects[source.0 as usize].collapsed = true;
+        let frames = frames(&net);
+        let ports = ports(&net, &frames);
+        assert_eq!(ports.len(), 2);
+        let queue_port = ports.iter().find(|p| p.place == queue).unwrap();
+        assert_eq!(queue_port.outward, Vec2::X);
+        assert_eq!(queue_port.at.x, frames[0].rect.max.x);
     }
 
     #[test]
