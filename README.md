@@ -74,7 +74,7 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Tokens | Up to 9 are drawn as dots, more as a number, shortened from 1000 on: `1.5k`, `100M`; in the panel you can type `250k` or `1.5M` |
 | Token game | **Token game**: enabled transitions are green, the most preferred one brighter; click one to fire it, or **Step** |
 | Channels of a transition | *Channels* in the panel: unlimited (as many firings at once as the tokens allow) or a number; a firing transition shows a dot per firing in progress, more than three as a number |
-| Delay of a transition | *Delay* in the panel: constant, uniform (mean ± spread) or exponential; drawn under the transition as `d = 2`, `d = unif(3, 1)`, `d = exp(2)`, with the priority as `p = 1` (zeros hidden unless *View → Show zero delays and priorities*, remembered); in the token game and the simulation, a transition with dynamic-priority arcs also shows its current dynamic priority, `D = −1`, which decides a conflict before `p` |
+| Delay of a transition | *Delay* in the panel: constant, uniform (mean ± spread), exponential, normal (mean, deviation), Erlang (mean, number of phases) or empirical (a table of values and cumulative probabilities); drawn under the transition as `d = 2`, `d = unif(3, 1)`, `d = exp(2)`, `d = norm(5, 1)`, `d = erl(4, 3)`, `d = emp(0…10)`. PetriObjModelPaint reads the first four from PNML; Erlang and empirical delays reach it as a constant of their mean, with the priority as `p = 1` (zeros hidden unless *View → Show zero delays and priorities*, remembered); in the token game and the simulation, a transition with dynamic-priority arcs also shows its current dynamic priority, `D = −1`, which decides a conflict before `p` |
 | Simulation | **Simulation**: set the end time, warm-up and seed, then **Run** (to the end time, with a progress bar; **Stop** pauses it, Run goes on; the *Speed* slider sets model time per second, 0.25× to 100×, or Max) or **Step** (one firing starts or ends; what happened is shown below). Firing transitions are green, with a dot for the firing in progress; the panel shows mean and max tokens per place, busy share, ended and interrupted firings per transition, and a trace |
 
 ## AI assistants (MCP)
@@ -103,7 +103,7 @@ For Claude Code: `claude mcp add petri-illustrator -- "C:\path\to\petri-illustra
 
 The client starts the program with `--mcp-stdio`: a bridge with no window that passes messages
 to the window's server at `http://127.0.0.1:8766/mcp`, and opens the window first if it is not
-running. Clients that speak HTTP can use that address directly. The port can be changed with
+running, minimized and without taking the focus. Clients that speak HTTP can use that address directly. The port can be changed with
 the `PETRI_ILLUSTRATOR_MCP_PORT` environment variable; only programs on this computer can
 connect.
 

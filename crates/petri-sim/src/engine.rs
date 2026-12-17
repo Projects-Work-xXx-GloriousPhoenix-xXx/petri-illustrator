@@ -376,7 +376,8 @@ impl Simulation {
     /// longer allow them.
     fn start(&mut self, t: TransitionId, registry: &ArcKindRegistry) -> Result<(), SimError> {
         let taken = self.net.start_firing(t, &mut self.marking, registry)?;
-        let delay = self.net.transition(t)?.delay.sample(self.rng.unit());
+        let rng = &mut self.rng;
+        let delay = self.net.transition(t)?.delay.sample(&mut || rng.unit());
         self.firings[t.0 as usize].push(Firing {
             end: self.time + delay,
             taken,

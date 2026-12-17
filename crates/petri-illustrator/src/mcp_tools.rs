@@ -58,8 +58,13 @@ Template parameters (delay, priority, channels, tokens, arc weight) take values 
 (update an object's values). A template's inputs are places its instances get from outside, as \
 reference places. insert_template places an instance; make_template turns an object into one.
 
-Delays are {\"law\":\"constant\",\"value\":v}, {\"law\":\"uniform\",\"mean\":m,\"spread\":s} \
-(m ± s) or {\"law\":\"exponential\",\"mean\":m}.
+Delays (a number is a constant): {\"law\":\"constant\",\"value\":v}, \
+{\"law\":\"uniform\",\"mean\":m,\"spread\":s} (m ± s), {\"law\":\"exponential\",\"mean\":m}, \
+{\"law\":\"normal\",\"mean\":m,\"deviation\":s} (negative samples count as 0), \
+{\"law\":\"erlang\",\"mean\":m,\"shape\":k} (k exponential phases, mean m in all), \
+{\"law\":\"empirical\",\"points\":[[x,F],...]} (distribution function F(x), linear between \
+points; x and F do not decrease, F from 0 to 1). PetriObjModelPaint knows constant, uniform, \
+exponential and normal; the others are kept in PNML for this program only.
 
 Lay nodes out on a 20-unit grid, about 80-120 apart, left to right along the flow; names go \
 under the nodes. Check your work with validate_model, simulate_model (statistics of a timed \

@@ -87,7 +87,7 @@ pub enum ParameterTarget {
 }
 
 /// A value of a [`Parameter`].
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ParameterValue {
     Delay(Delay),
@@ -152,7 +152,7 @@ pub struct Place {
 
 /// How long a transition takes to fire, in model time. Used by the timed simulation; the token
 /// game ignores it.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "law", rename_all = "kebab-case")]
 pub enum Delay {
     /// Always `value`.
@@ -161,6 +161,15 @@ pub enum Delay {
     Uniform { mean: f64, spread: f64 },
     /// Exponential with this mean.
     Exponential { mean: f64 },
+    /// Normal (Gaussian) with this mean and standard deviation; negative samples count as 0.
+    Normal { mean: f64, deviation: f64 },
+    /// Erlang: the sum of `shape` exponential phases, with this mean in all. Shape 1 is the
+    /// exponential law; a larger shape is less spread (coefficient of variation 1/√shape).
+    Erlang { mean: f64, shape: u32 },
+    /// Empirical: the distribution function given by points (value, cumulative probability),
+    /// linear between them. Values and probabilities do not decrease; the probabilities go from
+    /// 0 to 1.
+    Empirical { points: Vec<[f64; 2]> },
 }
 
 impl Default for Delay {
@@ -170,37 +179,85 @@ impl Default for Delay {
 }
 
 impl Delay {
-    /// A sample, given `u` uniform on `[0, 1)`; never negative.
+    /// A sample, drawing numbers uniform on `[0, 1)` from `unit`; never negative.
     #[must_use]
-    pub fn sample(self, u: f64) -> f64 {
+    pub fn sample(&self, unit: &mut impl FnMut() -> f64) -> f64 {
         let value = match self {
-            Self::Constant { value } => value,
-            Self::Uniform { mean, spread } => mean - spread + 2.0 * spread * u,
-            Self::Exponential { mean } => -mean * (1.0 - u).ln(),
+            Self::Constant { value } => *value,
+            Self::Uniform { mean, spread } => mean - spread + 2.0 * spread * unit(),
+            Self::Exponential { mean } => -mean * (1.0 - unit()).ln(),
+            Self::Normal { mean, deviation } => {
+                // Box–Muller.
+                let (u, v) = (1.0 - unit(), unit());
+                mean + deviation * (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+            }
+            Self::Erlang { mean, shape } => {
+                let phase = mean / f64::from((*shape).max(1));
+                (0..(*shape).max(1))
+                    .map(|_| -phase * (1.0 - unit()).ln())
+                    .sum()
+            }
+            Self::Empirical { points } => empirical_quantile(points, unit()),
         };
         value.max(0.0)
     }
 
-    /// Whether every parameter is finite and not negative.
+    /// Whether the law is well formed: every number finite and not negative, a shape from 1,
+    /// and the points of an empirical law in order from probability 0 to 1.
     #[must_use]
-    pub fn is_valid(self) -> bool {
+    pub fn is_valid(&self) -> bool {
         let ok = |x: f64| x.is_finite() && x >= 0.0;
         match self {
-            Self::Constant { value } => ok(value),
-            Self::Uniform { mean, spread } => ok(mean) && ok(spread),
-            Self::Exponential { mean } => ok(mean),
+            Self::Constant { value } => ok(*value),
+            Self::Uniform { mean, spread } => ok(*mean) && ok(*spread),
+            Self::Exponential { mean } => ok(*mean),
+            Self::Normal { mean, deviation } => ok(*mean) && ok(*deviation),
+            Self::Erlang { mean, shape } => ok(*mean) && *shape >= 1,
+            Self::Empirical { points } => {
+                points.len() >= 2
+                    && points.iter().all(|&[x, p]| ok(x) && ok(p) && p <= 1.0)
+                    && points
+                        .windows(2)
+                        .all(|w| w[0][0] <= w[1][0] && w[0][1] <= w[1][1])
+                    && points.first().is_some_and(|p| p[1] == 0.0)
+                    && points.last().is_some_and(|p| p[1] == 1.0)
+            }
         }
     }
 
-    /// The mean of the law.
+    /// The mean of the law (of a normal law, before negative samples are cut to 0).
     #[must_use]
-    pub fn mean(self) -> f64 {
+    pub fn mean(&self) -> f64 {
         match self {
             Self::Constant { value: mean }
             | Self::Uniform { mean, .. }
-            | Self::Exponential { mean } => mean,
+            | Self::Exponential { mean }
+            | Self::Normal { mean, .. }
+            | Self::Erlang { mean, .. } => *mean,
+            Self::Empirical { points } => points
+                .windows(2)
+                .map(|w| (w[1][1] - w[0][1]) * (w[0][0] + w[1][0]) / 2.0)
+                .sum(),
         }
     }
+}
+
+/// The value whose cumulative probability is `u`, linear between the points.
+fn empirical_quantile(points: &[[f64; 2]], u: f64) -> f64 {
+    let Some(&[first, _]) = points.first() else {
+        return 0.0;
+    };
+    for w in points.windows(2) {
+        let ([x0, p0], [x1, p1]) = (w[0], w[1]);
+        if u < p1 {
+            return if p1 > p0 {
+                x0 + (x1 - x0) * (u - p0) / (p1 - p0)
+            } else {
+                x0
+            };
+        }
+    }
+    points.last().map_or(first, |p| p[0])
 }
 
 /// A transition with its static priority (higher fires first).
@@ -765,6 +822,101 @@ fn index(i: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The mean of many samples, with a fixed stream of uniform numbers.
+    fn sample_mean(delay: &Delay) -> f64 {
+        let mut x = 0x2545_f491_4f6c_dd1d_u64;
+        let mut unit = || {
+            // xorshift64*: enough for a test.
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            #[allow(clippy::cast_precision_loss)]
+            let u = (x.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 11) as f64 / (1_u64 << 53) as f64;
+            u
+        };
+        let n = 200_000;
+        (0..n).map(|_| delay.sample(&mut unit)).sum::<f64>() / f64::from(n)
+    }
+
+    #[test]
+    fn samples_of_each_law_average_to_its_mean() {
+        let laws = [
+            Delay::Uniform {
+                mean: 4.0,
+                spread: 1.0,
+            },
+            Delay::Exponential { mean: 2.0 },
+            Delay::Normal {
+                mean: 10.0,
+                deviation: 2.0,
+            },
+            Delay::Erlang {
+                mean: 6.0,
+                shape: 3,
+            },
+            Delay::Empirical {
+                points: vec![[1.0, 0.0], [2.0, 0.5], [6.0, 1.0]],
+            },
+        ];
+        for law in laws {
+            assert!(law.is_valid(), "{law:?}");
+            let mean = sample_mean(&law);
+            assert!(
+                (mean - law.mean()).abs() < 0.02 * law.mean(),
+                "{law:?}: {mean} against {}",
+                law.mean()
+            );
+        }
+    }
+
+    #[test]
+    fn an_empirical_law_follows_its_points() {
+        let points = vec![[1.0, 0.0], [2.0, 0.5], [6.0, 1.0]];
+        let delay = Delay::Empirical {
+            points: points.clone(),
+        };
+        // The mean: half between 1 and 2, half between 2 and 6.
+        assert!((delay.mean() - (0.5 * 1.5 + 0.5 * 4.0)).abs() < 1e-12);
+        for (u, x) in [(0.0, 1.0), (0.25, 1.5), (0.5, 2.0), (0.75, 4.0)] {
+            assert!((empirical_quantile(&points, u) - x).abs() < 1e-12, "{u}");
+        }
+        let bad = |points: Vec<[f64; 2]>| !Delay::Empirical { points }.is_valid();
+        assert!(bad(vec![[1.0, 0.0]]), "one point");
+        assert!(bad(vec![[1.0, 0.1], [2.0, 1.0]]), "not from 0");
+        assert!(bad(vec![[1.0, 0.0], [2.0, 0.9]]), "not to 1");
+        assert!(bad(vec![[2.0, 0.0], [1.0, 1.0]]), "values go down");
+        assert!(
+            bad(vec![[1.0, 0.0], [2.0, 0.6], [3.0, 0.5], [4.0, 1.0]]),
+            "F goes down"
+        );
+        assert!(
+            !Delay::Erlang {
+                mean: 1.0,
+                shape: 0
+            }
+            .is_valid()
+        );
+    }
+
+    #[test]
+    fn new_laws_are_written_with_their_names() {
+        let json = serde_json::to_string(&Delay::Erlang {
+            mean: 2.0,
+            shape: 4,
+        })
+        .unwrap();
+        assert_eq!(json, r#"{"law":"erlang","mean":2.0,"shape":4}"#);
+        let normal: Delay =
+            serde_json::from_str(r#"{"law":"normal","mean":1.0,"deviation":0.5}"#).unwrap();
+        assert_eq!(
+            normal,
+            Delay::Normal {
+                mean: 1.0,
+                deviation: 0.5
+            }
+        );
+    }
 
     /// P0 --2--> T0 --1--> P1, with an inhibitor arc from P1 to T0.
     fn sample() -> (Net, PlaceId, PlaceId, TransitionId) {

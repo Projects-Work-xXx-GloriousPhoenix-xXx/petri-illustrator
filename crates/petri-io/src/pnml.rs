@@ -271,7 +271,14 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         let transition = net.add_transition(name.clone(), priority);
         let t = &mut net.transitions[transition.0 as usize];
         t.position = position(*node);
-        t.delay = read_delay(*node, &name, &mut warnings);
+        // A law PetriObjModelPaint lacks is kept in our element, as JSON.
+        t.delay = match tool_value(*node, OURS, "delay")
+            .and_then(|v| serde_json::from_str::<Delay>(&v).ok())
+            .filter(Delay::is_valid)
+        {
+            Some(delay) => delay,
+            None => read_delay(*node, &name, &mut warnings),
+        };
         if let Some(label) = tool_value(*node, OURS, "label").and_then(|v| kebab(&v)) {
             t.label = label;
         }
@@ -313,6 +320,7 @@ fn read_delay(node: Node<'_, '_>, name: &str, warnings: &mut Vec<String>) -> Del
             mean,
             spread: deviation,
         },
+        Some("norm") => Delay::Normal { mean, deviation },
         Some(other) => {
             warnings.push(format!(
                 "{name}: the {other} distribution is not supported yet; a constant delay of \
@@ -562,11 +570,19 @@ fn write_page(
         }
         line(3, &format!(r#"<transition id="t{i}">"#));
         line(4, &format!("<name><text>{}</text></name>", escape(&t.name)));
+        // Laws PetriObjModelPaint lacks are written there as a constant of their mean, and in
+        // full in our element.
         let (mean, deviation, law) = match t.delay {
             Delay::Constant { value } => (value, 0.0, None),
             Delay::Uniform { mean, spread } => (mean, spread, Some("unif")),
             Delay::Exponential { mean } => (mean, 0.0, Some("exp")),
+            Delay::Normal { mean, deviation } => (mean, deviation, Some("norm")),
+            Delay::Erlang { .. } | Delay::Empirical { .. } => (t.delay.mean(), 0.0, None),
         };
+        let full_law = matches!(t.delay, Delay::Erlang { .. } | Delay::Empirical { .. })
+            .then(|| serde_json::to_string(&t.delay).ok())
+            .flatten()
+            .map(|json| format!("<delay>{}</delay>", escape(&json)));
         line(4, pobj);
         line(5, &format!("<timeDelay>{mean:?}</timeDelay>"));
         line(5, &format!("<delayMeanValue>{mean:?}</delayMeanValue>"));
@@ -590,6 +606,7 @@ fn write_page(
                 .then(|| format!("<orientation>{}</orientation>", kebab_name(&t.orientation))),
             t.channels.map(|c| format!("<channels>{c}</channels>")),
             t.role.map(|r| format!("<role>{r}</role>")),
+            full_law,
         ];
         if extras.iter().any(Option::is_some) {
             line(4, ours);
@@ -826,6 +843,51 @@ mod tests {
     }
 
     #[test]
+    fn the_normal_law_is_petri_obj_model_paints_norm() {
+        let text = r#"<pnml><net id="n"><transition id="t"><name><text>T</text></name>
+            <toolspecific tool="PetriObjModel" version="2.8.1">
+            <delayMeanValue>5.0</delayMeanValue><standardDeviation>1.5</standardDeviation>
+            <distribution>norm</distribution>
+            </toolspecific></transition></net></pnml>"#;
+        let imported = from_pnml(text).unwrap();
+        let normal = Delay::Normal {
+            mean: 5.0,
+            deviation: 1.5,
+        };
+        assert_eq!(imported.net.transitions[0].delay, normal);
+        assert!(imported.warnings.is_empty());
+        let written = to_pnml(&imported.net);
+        assert!(
+            written.contains("<distribution>norm</distribution>"),
+            "{written}"
+        );
+        assert!(!written.contains("<delay>"), "{written}");
+    }
+
+    #[test]
+    fn laws_petri_obj_model_paint_lacks_are_kept_in_our_element() {
+        let mut net = Net::new("laws");
+        net.add_transition("Erlang", 0);
+        net.add_transition("Table", 0);
+        net.transitions[0].delay = Delay::Erlang {
+            mean: 6.0,
+            shape: 3,
+        };
+        net.transitions[1].delay = Delay::Empirical {
+            points: vec![[1.0, 0.0], [2.0, 0.25], [4.0, 1.0]],
+        };
+        let written = to_pnml(&net);
+        // PetriObjModelPaint reads a constant of the mean.
+        assert!(
+            written.contains("<delayMeanValue>6.0</delayMeanValue>"),
+            "{written}"
+        );
+        let back = from_pnml(&written).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert_eq!(back.net, net);
+    }
+
+    #[test]
     fn round_trip_keeps_objects_and_references() {
         let mut net = Net::new("objects");
         let source = net.add_object("Source & Co", 2);
@@ -886,7 +948,7 @@ mod tests {
     fn an_unsupported_distribution_becomes_a_constant_with_a_warning() {
         let text = r#"<pnml><net id="n"><transition id="t"><name><text>T</text></name>
             <toolspecific tool="PetriObjModel" version="2.8.1">
-            <delayMeanValue>4.0</delayMeanValue><distribution>norm</distribution>
+            <delayMeanValue>4.0</delayMeanValue><distribution>gamma</distribution>
             </toolspecific></transition></net></pnml>"#;
         let imported = from_pnml(text).unwrap();
         assert_eq!(

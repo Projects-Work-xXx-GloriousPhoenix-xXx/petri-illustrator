@@ -70,7 +70,10 @@ undone. While a template is open in a tab, `App::net` is the template's net and 
 waits in `App::stash`. Older files with linked copies get a template made of the first copy. The
 firing rules ignore templates.
 
-Planned: more delay laws.
+Delay laws (`Delay`): constant, uniform (mean ± spread), exponential, normal (negative samples
+count as 0), Erlang (the sum of `shape` exponential phases with the mean in all) and empirical
+(points of the distribution function, linear between them, sampled by its inverse). `sample`
+draws as many uniform numbers as its law needs from the engine's generator.
 
 ## Files
 
@@ -78,9 +81,10 @@ Planned: more delay laws.
   including layout and extension arcs.
 - **PNML:** place/transition nets (ISO/IEC 15909-2) with the `toolspecific` elements of
   PetriObjModelPaint (`tool="PetriObjModel"`): `timeDelay`, `delayMeanValue`,
-  `standardDeviation`, `distribution` (`exp`, `unif`), `priority`; arcs with `informational`,
+  `standardDeviation`, `distribution` (`exp`, `unif`, `norm`), `priority`; arcs with `informational`,
   `hold` and `dynamicPriority`. What PetriObjModelPaint has no element for (inhibitor arcs and
-  other kinds, channels, label positions, orientation) is written to
+  other kinds, channels, label positions, orientation, Erlang and empirical delays: there a
+  constant of their mean, here the whole law as JSON) is written to
   `toolspecific tool="petri-illustrator"`, which other tools skip. Pages are Petri objects (with
   the `petriObject` name, priority and folding of PetriObjModelPaint; its page of free elements is
   no object), and `referencePlace` elements reference places. Pages that share a `modelId` are
