@@ -10,6 +10,8 @@ mod export;
 mod geometry;
 mod history;
 mod labels;
+mod mcp;
+mod mcp_tools;
 mod numbers;
 mod simulate;
 mod speed;
@@ -19,6 +21,13 @@ mod templates_ui;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    if std::env::args().any(|a| a == "--mcp-stdio") {
+        // A bridge for AI assistants that talk over standard input and output; no window.
+        if let Err(e) = mcp::bridge() {
+            eprintln!("petri-illustrator --mcp-stdio: {e}");
+        }
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Petri Illustrator")
@@ -56,6 +65,11 @@ fn main() -> eframe::Result {
                 .and_then(|s| eframe::get_value::<String>(s, app::LIBRARY_KEY))
                 .and_then(|json| serde_json::from_str(&json).ok())
                 .unwrap_or_default();
+            let server = mcp::Server::start(&cc.egui_ctx);
+            if let Err(e) = &server.state {
+                app.error(format!("AI assistants cannot connect: {e}"));
+            }
+            app.mcp = Some(server);
             Ok(Box::new(app))
         }),
     )

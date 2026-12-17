@@ -77,6 +77,36 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Delay of a transition | *Delay* in the panel: constant, uniform (mean ± spread) or exponential; drawn under the transition as `d = 2`, `d = unif(3, 1)`, `d = exp(2)`, with the priority as `p = 1` (zeros hidden unless *View → Show zero delays and priorities*, remembered); in the token game and the simulation, a transition with dynamic-priority arcs also shows its current dynamic priority, `D = −1`, which decides a conflict before `p` |
 | Simulation | **Simulation**: set the end time, warm-up and seed, then **Run** (to the end time, with a progress bar; **Stop** pauses it, Run goes on; the *Speed* slider sets model time per second, 0.25× to 100×, or Max) or **Step** (one firing starts or ends; what happened is shown below). Firing transitions are green, with a dot for the firing in progress; the panel shows mean and max tokens per place, busy share, ended and interrupted firings per transition, and a trace |
 
+## AI assistants (MCP)
+
+The open window serves the [Model Context Protocol](https://modelcontextprotocol.io), so Claude or
+another MCP client can work on the net you see: read it, edit it in batches (places,
+transitions, arcs, Petri objects, shared places, layout), make templates and place instances,
+check it, run simulations and read their statistics, look at a picture of it, open and save
+files, export pictures. Every change shows at once and is one step of *Undo*.
+
+*File → Connect an AI assistant…* shows what to add to the client, with this program's path.
+For Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "petri-illustrator": {
+      "command": "C:\\path\\to\\petri-illustrator.exe",
+      "args": ["--mcp-stdio"]
+    }
+  }
+}
+```
+
+For Claude Code: `claude mcp add petri-illustrator -- "C:\path\to\petri-illustrator.exe" --mcp-stdio`.
+
+The client starts the program with `--mcp-stdio`: a bridge with no window that passes messages
+to the window's server at `http://127.0.0.1:8766/mcp`, and opens the window first if it is not
+running. Clients that speak HTTP can use that address directly. The port can be changed with
+the `PETRI_ILLUSTRATOR_MCP_PORT` environment variable; only programs on this computer can
+connect.
+
 ## Project layout
 
 | Crate | What it does |
