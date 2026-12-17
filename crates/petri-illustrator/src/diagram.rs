@@ -263,6 +263,37 @@ pub(crate) fn add_reference(net: &mut Net, place: PlaceId, object: Option<Object
     reference
 }
 
+/// What drawing a line from one place to another did. Places are linked through reference
+/// places, not arcs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Link {
+    /// `reference` now stands for `place`.
+    Linked { reference: PlaceId, place: PlaceId },
+    /// Neither is a reference place: nothing changed.
+    BothReal,
+    /// The same place, or a reference to it already.
+    Already,
+}
+
+/// Links two places by making the reference place among them stand for the other one (for
+/// the other's place, if both are references).
+pub(crate) fn link(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
+    let is_reference = |p: PlaceId| net.places[p.0 as usize].reference.is_some();
+    let (reference, target) = match (is_reference(from), is_reference(to)) {
+        (false, false) => return Link::BothReal,
+        (true, _) => (from, net.resolve(to)),
+        (false, true) => (to, from),
+    };
+    if reference == target || net.resolve(reference) == target {
+        return Link::Already;
+    }
+    net.places[reference.0 as usize].reference = Some(target);
+    Link::Linked {
+        reference,
+        place: target,
+    }
+}
+
 /// Copies object `o` with its nodes and the arcs between them, moved by `offset`, as a new
 /// object named like it with the next free number. References to places of other objects stay
 /// references to the same places. Returns the new object.
@@ -991,5 +1022,36 @@ mod tests {
         assert_eq!(node_at(&net, serve.position(&net), 1.0), None);
         // The arc from the reference to the transition is inside the folded object.
         assert!(arc_paths(&net)[0].points.is_empty());
+    }
+
+    #[test]
+    fn a_line_between_places_links_the_reference_among_them() {
+        let mut net = Net::new("links");
+        let Node::Place(a) = add_place(&mut net, Pos2::ZERO) else {
+            unreachable!()
+        };
+        let Node::Place(b) = add_place(&mut net, Pos2::ZERO) else {
+            unreachable!()
+        };
+        assert_eq!(link(&mut net, a, b), Link::BothReal);
+        let r = add_reference(&mut net, a, None);
+        assert_eq!(link(&mut net, r, a), Link::Already);
+        assert_eq!(
+            link(&mut net, b, r),
+            Link::Linked {
+                reference: r,
+                place: b
+            }
+        );
+        assert_eq!(net.resolve(r), b);
+        // From a reference to another reference: to the place that one stands for.
+        let s = add_reference(&mut net, a, None);
+        assert_eq!(
+            link(&mut net, s, r),
+            Link::Linked {
+                reference: s,
+                place: b
+            }
+        );
     }
 }

@@ -41,7 +41,15 @@ fn main() -> eframe::Result {
                 .storage
                 .and_then(|s| eframe::get_value(s, app::RECENT_KEY))
                 .unwrap_or_default();
-            Ok(Box::new(app::App::new(theme, recent)))
+            let mut app = app::App::new(theme, recent);
+            let flag = |key| {
+                cc.storage
+                    .and_then(|s| eframe::get_value::<bool>(s, key))
+                    .unwrap_or(false)
+            };
+            app.show_zero_parameters = flag(app::SHOW_ZERO_KEY);
+            app.show_links = flag(app::SHOW_LINKS_KEY);
+            Ok(Box::new(app))
         }),
     )
 }

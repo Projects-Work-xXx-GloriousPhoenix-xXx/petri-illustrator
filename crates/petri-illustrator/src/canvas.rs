@@ -4,10 +4,10 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
-use petri_core::{Arc, Delay, Direction, TransitionId};
+use petri_core::{Arc, Delay, Direction, PlaceId, TransitionId};
 
 use crate::app::{App, Mode, Tool};
-use crate::diagram::{self, ArcPath, Connect, Frame, Node, Selection};
+use crate::diagram::{self, ArcPath, Connect, Frame, Link, Node, Selection};
 use crate::geometry::{self, PLACE_RADIUS};
 use crate::labels;
 
@@ -151,6 +151,7 @@ impl App {
         self.draw_frames(&painter, tf, &frames, &palette, false);
         self.draw_arcs(&painter, tf, &paths, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, true);
+        self.draw_links(&painter, tf, hovered, &palette);
         self.draw_arc_preview(&painter, tf, pointer, &palette);
         self.draw_nodes(&painter, tf, hovered, &palette);
         self.draw_labels(&painter, tf, &paths, &palette);
@@ -503,6 +504,10 @@ impl App {
     }
 
     fn connect(&mut self, from: Node, to: Node) {
+        if let (Node::Place(a), Node::Place(b)) = (from, to) {
+            self.link(a, b);
+            return;
+        }
         match diagram::connect(&mut self.net, from, to, self.arc_kind) {
             Connect::Added(i) => {
                 self.select(Some(Selection::Arc(i)));
@@ -525,6 +530,22 @@ impl App {
         }
     }
 
+    /// A line from a place to a place: links a reference place to the other one.
+    fn link(&mut self, a: PlaceId, b: PlaceId) {
+        match diagram::link(&mut self.net, a, b) {
+            Link::Linked { reference, place } => {
+                self.select(Some(Selection::Node(Node::Place(reference))));
+                let name = self.net.qualified_place_name(place);
+                self.info(format!("The reference place now stands for {name}."));
+            }
+            Link::Already => self.info("These places are linked already."),
+            Link::BothReal => self.error(
+                "An arc joins a place and a transition. To share a place with another object, \
+                 select it and choose the object under Use in: a reference place appears there.",
+            ),
+        }
+    }
+
     fn try_fire(&mut self, t: TransitionId) {
         if self.enabled().contains(&t) {
             self.fire(t);
@@ -535,6 +556,44 @@ impl App {
     }
 
     // ---- drawing -------------------------------------------------------------------------
+
+    /// Lines from reference places to the places they stand for, for the selected or hovered
+    /// ones (either end), so that a link across objects can be seen.
+    fn draw_links(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        hovered: Option<Node>,
+        palette: &Palette,
+    ) {
+        let shown = |p: PlaceId| {
+            let node = Node::Place(p);
+            hovered == Some(node) || self.is_selected(Selection::Node(node))
+        };
+        let stroke = Stroke::new(1.5, palette.accent.gamma_multiply(0.8));
+        for (i, place) in self.net.places.iter().enumerate() {
+            let Some(target) = place.reference else {
+                continue;
+            };
+            let reference = diagram::place_id(i);
+            let (a, b) = (Node::Place(reference), Node::Place(target));
+            let wanted = self.show_links || shown(reference) || shown(target);
+            if !wanted || !a.visible(&self.net) || !b.visible(&self.net) {
+                continue;
+            }
+            let (from, to) = (
+                tf.to_screen(a.position(&self.net)),
+                tf.to_screen(b.position(&self.net)),
+            );
+            let gap = (to - from).normalized() * tf.scale(PLACE_RADIUS + 3.0);
+            painter.extend(Shape::dashed_line(
+                &[from + gap, to - gap],
+                stroke,
+                tf.scale(3.0),
+                tf.scale(4.0),
+            ));
+        }
+    }
 
     /// Frames of open objects (`collapsed` false, under the arcs), or the boxes of collapsed
     /// ones (`collapsed` true, over the arcs that reach them).
@@ -704,6 +763,9 @@ impl App {
         } else {
             Vec::new()
         };
+        // Places that reference places stand for.
+        let shared: std::collections::HashSet<petri_core::PlaceId> =
+            self.net.places.iter().filter_map(|p| p.reference).collect();
         for node in diagram::nodes(&self.net) {
             if !node.visible(&self.net) {
                 continue;
@@ -733,6 +795,12 @@ impl App {
                         painter.extend(dashed_circle(center, radius, outline, tf.scale(5.0)));
                     } else {
                         painter.circle(center, radius, palette.node_fill, outline);
+                        if shared.contains(&id) {
+                            // A place other objects use through reference places: a double
+                            // outline.
+                            let inner = Stroke::new(outline.width * 0.8, outline.color);
+                            painter.circle_stroke(center, radius - tf.scale(2.2), inner);
+                        }
                     }
                     let id = self.net.resolve(id);
                     let tokens = match self.mode {
