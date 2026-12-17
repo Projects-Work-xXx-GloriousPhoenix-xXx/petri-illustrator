@@ -120,6 +120,12 @@ pub(crate) struct App {
     pub(crate) canvas_center: Option<egui::Pos2>,
     /// Templates kept between sessions, for any net.
     pub(crate) library: Vec<petri_core::Template>,
+    /// The export window.
+    pub(crate) export: crate::export::Settings,
+    /// An export writing its files.
+    pub(crate) export_job: Option<crate::export::Job>,
+    /// Drawing a picture in the style of the coursework figures.
+    pub(crate) textbook: bool,
     pub(crate) mode: Mode,
     /// Marking during the token game.
     pub(crate) marking: Marking,
@@ -166,6 +172,9 @@ impl Default for App {
             expected: false,
             canvas_center: None,
             library: Vec::new(),
+            export: crate::export::Settings::default(),
+            export_job: None,
+            textbook: false,
             mode: Mode::Edit,
             fired: 0,
             sim: crate::simulate::SimPanel::default(),
@@ -345,9 +354,9 @@ impl App {
 
     fn open(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Petri net", &["json", "pnml"])
-            .add_filter("Petri Illustrator (JSON)", &["json"])
+            .add_filter("Petri net", &["pnml", "json"])
             .add_filter("PNML (PetriObjModelPaint and others)", &["pnml", "xml"])
+            .add_filter("Petri Illustrator (JSON)", &["json"])
             .pick_file()
         else {
             return;
@@ -407,8 +416,9 @@ impl App {
         } else {
             document.name.trim().to_owned()
         };
-        // The current file's format is offered first.
-        let pnml = self.path.as_deref().is_some_and(is_pnml);
+        // The current file's format is offered first; for a new net, PNML, which keeps
+        // everything and opens in PetriObjModelPaint too.
+        let pnml = self.path.as_deref().is_none_or(is_pnml);
         let json = ("Petri Illustrator (JSON)", ["json"].as_slice());
         let xml = ("PNML (PetriObjModelPaint and others)", ["pnml"].as_slice());
         let (first, second) = if pnml { (xml, json) } else { (json, xml) };
@@ -733,6 +743,14 @@ impl App {
                 }
                 if shortcut_button(ui, "Save as…", &SHORTCUT_SAVE_AS).clicked() {
                     self.save_as();
+                }
+                ui.separator();
+                if ui
+                    .button("Export picture…")
+                    .on_hover_text("The net, its objects or templates as SVG or PNG")
+                    .clicked()
+                {
+                    self.export.open = true;
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -1664,6 +1682,7 @@ impl eframe::App for App {
             .show(ui, |ui| self.canvas(ui));
 
         self.unsaved_dialog(&ctx);
+        self.export_window(&ctx);
 
         if self.mode == Mode::Edit {
             self.keep_consistent();

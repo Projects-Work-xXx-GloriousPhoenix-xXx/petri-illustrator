@@ -87,6 +87,23 @@ Planned: more delay laws.
   instances of one template; templates and roles are written to the `petri-illustrator` element. Other distributions are read as
   constants, with a warning.
 
+## Pictures
+
+`export` draws a picture with the canvas's own drawing code onto an egui layer of its own, then
+takes the shapes back from that layer and writes them as SVG (circles, lines, paths, rectangles,
+and text at its baseline). There are two styles: as on the canvas (light theme), and *figure*,
+as in a report: the canvas draws with `Palette::textbook` (black on white, places shared with
+other objects shaded grey, parameters in grey italics), labels are handed back as
+`export::Text` to be written as SVG text with an anchor, and the font is DejaVu Sans. A PNG is
+that SVG rasterized by `resvg`, with egui's fonts and the system's. The Petri net is drawn from `export::fused`: reference places fused into their places,
+objects dropped; nodes stay where they are in the model. The model is drawn with frames and link lines. A Petri object's picture is
+the whole net cut to its frame; in a figure it has a title instead of the frame, and a
+template's figure lists its instances. The scheme of objects, `export::draw_cards`, is a card per
+object (a small picture of its net, its name, its template, its ports: the places it shares) in
+columns as the frames stand, with right-angled lines between ports in lanes in the gaps.
+`export::Job` writes the files on a thread of its own (rasterizing is slow) and reports its
+progress to the window; the system fonts are loaded once.
+
 ## Testing the engine
 
 - Unit tests for each arc kind and for firing.

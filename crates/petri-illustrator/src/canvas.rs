@@ -93,6 +93,22 @@ struct Palette {
 }
 
 impl Palette {
+    /// Black on white, as in the coursework figures.
+    fn textbook() -> Self {
+        Self {
+            background: Color32::WHITE,
+            grid: Color32::TRANSPARENT,
+            ink: Color32::BLACK,
+            bar: Color32::BLACK,
+            bar_outlined: false,
+            node_fill: Color32::WHITE,
+            accent: Color32::BLACK,
+            enabled: Color32::BLACK,
+            preferred: Color32::BLACK,
+            weak: Color32::from_gray(0x33),
+        }
+    }
+
     fn new(visuals: &egui::Visuals) -> Self {
         let dark = visuals.dark_mode;
         Self {
@@ -156,13 +172,13 @@ impl App {
         let frames = diagram::frames(&self.net);
         let painter = painter.with_clip_rect(rect);
         draw_grid(&painter, rect, tf, &palette);
-        self.draw_frames(&painter, tf, &frames, &palette, false);
+        self.draw_frames(&painter, tf, &frames, &palette, false, None);
         self.draw_arcs(&painter, tf, &paths, &palette);
-        self.draw_frames(&painter, tf, &frames, &palette, true);
-        self.draw_links(&painter, tf, hovered, &palette);
+        self.draw_frames(&painter, tf, &frames, &palette, true, None);
+        self.draw_links(&painter, tf, &frames, hovered, &palette);
         self.draw_arc_preview(&painter, tf, pointer, &palette);
         self.draw_nodes(&painter, tf, hovered, &palette);
-        self.draw_labels(&painter, tf, &paths, &palette);
+        self.draw_labels(&painter, tf, &paths, &palette, None);
         if let (Some(Drag::Select { origin, .. }), Some(pointer)) = (self.drag, pointer) {
             let area = Rect::from_two_pos(tf.to_screen(origin), tf.to_screen(pointer));
             painter.rect(
@@ -640,10 +656,72 @@ impl App {
 
     /// Lines from reference places to the places they stand for, for the selected or hovered
     /// ones (either end), so that a link across objects can be seen.
+    /// A picture of the net shown, in the light theme and without the selection, cut to
+    /// `crop` (diagram units) if given.
+    ///
+    /// In the `textbook` style (as the coursework figures): black on white, places shared with
+    /// other objects shaded, parameters in italics, and frames of objects only if `frames`.
+    pub(crate) fn picture(
+        &mut self,
+        ctx: &egui::Context,
+        name: impl Into<String>,
+        crop: Option<Rect>,
+        textbook: bool,
+        frames: bool,
+    ) -> Option<crate::export::Picture> {
+        let selection = std::mem::take(&mut self.selection);
+        let (drag, arc_from, mode) = (self.drag.take(), self.arc_from.take(), self.mode);
+        self.mode = Mode::Edit;
+        self.textbook = textbook;
+        let palette = if textbook {
+            Palette::textbook()
+        } else {
+            Palette::new(&egui::Visuals::light())
+        };
+        let tf = Transform {
+            origin: Pos2::ZERO,
+            view: View {
+                pan: Vec2::ZERO,
+                zoom: 1.0,
+            },
+        };
+        let paths = diagram::arc_paths(&self.net);
+        let boxes = if frames {
+            diagram::frames(&self.net)
+        } else {
+            Vec::new()
+        };
+        let mut texts = Vec::new();
+        // With the frames, the links between objects: a dashed line from each reference place
+        // to its place.
+        let show_links = std::mem::replace(&mut self.show_links, true);
+        let picture = crate::export::Picture::capture(ctx, name, crop, |painter| {
+            self.draw_frames(painter, tf, &boxes, &palette, false, Some(&mut texts));
+            if frames {
+                self.draw_links(painter, tf, &boxes, None, &palette);
+            }
+            self.draw_arcs(painter, tf, &paths, &palette);
+            self.draw_frames(painter, tf, &boxes, &palette, true, Some(&mut texts));
+            self.draw_nodes(painter, tf, None, &palette);
+            self.draw_labels(painter, tf, &paths, &palette, Some(&mut texts));
+        })
+        .map(|picture| {
+            // Labels of nodes outside the crop stay out.
+            texts.retain(|t| crop.is_none_or(|c| c.contains(t.at)));
+            picture.with_texts(texts, textbook)
+        });
+        self.textbook = false;
+        self.show_links = show_links;
+        self.selection = selection;
+        (self.drag, self.arc_from, self.mode) = (drag, arc_from, mode);
+        picture
+    }
+
     fn draw_links(
         &self,
         painter: &egui::Painter,
         tf: Transform,
+        frames: &[Frame],
         hovered: Option<Node>,
         palette: &Palette,
     ) {
@@ -651,24 +729,41 @@ impl App {
             let node = Node::Place(p);
             hovered == Some(node) || self.is_selected(Selection::Node(node))
         };
+        // A folded object shows its linked places as ports on its box.
+        let ports = diagram::ports(&self.net, frames);
+        let end = |p: PlaceId| {
+            let node = Node::Place(p);
+            if node.visible(&self.net) {
+                Some((node.position(&self.net), PLACE_RADIUS + 3.0))
+            } else {
+                ports
+                    .iter()
+                    .find(|port| port.place == p)
+                    .map(|port| (port.at, diagram::PORT_RADIUS + 2.0))
+            }
+        };
+        let object_selected = |p: PlaceId| {
+            Node::Place(p)
+                .object(&self.net)
+                .is_some_and(|o| self.is_selected(Selection::Object(o)))
+        };
         let stroke = Stroke::new(1.5, palette.accent.gamma_multiply(0.8));
-        for (i, place) in self.net.places.iter().enumerate() {
-            let Some(target) = place.reference else {
-                continue;
-            };
-            let reference = diagram::place_id(i);
-            let (a, b) = (Node::Place(reference), Node::Place(target));
-            let wanted = self.show_links || shown(reference) || shown(target);
-            if !wanted || !a.visible(&self.net) || !b.visible(&self.net) {
+        for (reference, target) in diagram::links(&self.net) {
+            let wanted = self.show_links
+                || shown(reference)
+                || shown(target)
+                || object_selected(reference)
+                || object_selected(target);
+            if !wanted {
                 continue;
             }
-            let (from, to) = (
-                tf.to_screen(a.position(&self.net)),
-                tf.to_screen(b.position(&self.net)),
-            );
-            let gap = (to - from).normalized() * tf.scale(PLACE_RADIUS + 3.0);
+            let (Some((a, ra)), Some((b, rb))) = (end(reference), end(target)) else {
+                continue;
+            };
+            let (from, to) = (tf.to_screen(a), tf.to_screen(b));
+            let dir = (to - from).normalized();
             painter.extend(Shape::dashed_line(
-                &[from + gap, to - gap],
+                &[from + dir * tf.scale(ra), to - dir * tf.scale(rb)],
                 stroke,
                 tf.scale(3.0),
                 tf.scale(4.0),
@@ -685,9 +780,16 @@ impl App {
         frames: &[Frame],
         palette: &Palette,
         collapsed: bool,
+        mut texts: Option<&mut Vec<crate::export::Text>>,
     ) {
+        use crate::export::{Anchor, Text};
         let font = FontId::proportional(tf.scale(13.0).clamp(7.0, 28.0));
         let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
+        let ports = if collapsed {
+            diagram::ports(&self.net, frames)
+        } else {
+            Vec::new()
+        };
         for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
             let object = &self.net.objects[frame.object.0 as usize];
             let selected = self.is_selected(Selection::Object(frame.object));
@@ -726,16 +828,29 @@ impl App {
                     ),
                     StrokeKind::Inside,
                 );
+                let up = if priority.is_empty() {
+                    0.0
+                } else {
+                    tf.scale(7.0)
+                };
+                if let Some(texts) = texts.as_deref_mut() {
+                    // For a picture: SVG text, centred whatever font draws it.
+                    let at = rect.center() + Vec2::new(0.0, 4.5 - up);
+                    texts.push(Text::new(at, object.name.clone(), 13.0, Anchor::Middle));
+                    if !priority.is_empty() {
+                        let mut kind = Text::new(
+                            rect.center() + Vec2::new(0.0, 14.0),
+                            priority,
+                            10.5,
+                            Anchor::Middle,
+                        );
+                        kind.color = palette.weak;
+                        texts.push(kind);
+                    }
+                    continue;
+                }
                 painter.text(
-                    rect.center()
-                        - Vec2::new(
-                            0.0,
-                            if priority.is_empty() {
-                                0.0
-                            } else {
-                                tf.scale(7.0)
-                            },
-                        ),
+                    rect.center() - Vec2::new(0.0, up),
                     Align2::CENTER_CENTER,
                     &object.name,
                     font.clone(),
@@ -751,14 +866,30 @@ impl App {
                     );
                 }
             } else {
-                painter.rect(
-                    rect,
-                    radius,
-                    palette.accent.gamma_multiply(0.04),
-                    stroke,
-                    StrokeKind::Inside,
-                );
+                // White in a figure, tinted on the canvas.
+                let fill = if self.textbook {
+                    Color32::WHITE
+                } else {
+                    palette.accent.gamma_multiply(0.04)
+                };
+                painter.rect(rect, radius, fill, stroke, StrokeKind::Inside);
                 let pad = tf.scale(6.0);
+                if let Some(texts) = texts.as_deref_mut() {
+                    // For a picture: the name and the template in one line of SVG text, so
+                    // that a wider font does not run them together.
+                    let at = Pos2::new(title.min.x + pad, title.center().y + 4.5);
+                    let mut name = Text::new(at, object.name.clone(), 13.0, Anchor::Start);
+                    name.color = if selected {
+                        palette.accent
+                    } else {
+                        palette.ink
+                    };
+                    if !priority.is_empty() {
+                        name.suffix = Some((priority, 10.5, palette.weak));
+                    }
+                    texts.push(name);
+                    continue;
+                }
                 let left = painter.text(
                     Pos2::new(title.min.x + pad, title.center().y),
                     Align2::LEFT_CENTER,
@@ -780,6 +911,26 @@ impl App {
                     );
                 }
             }
+        }
+        for port in &ports {
+            let at = tf.to_screen(port.at);
+            let r = tf.scale(diagram::PORT_RADIUS);
+            let fill = if self.textbook {
+                Color32::from_gray(0xc8)
+            } else {
+                palette.node_fill
+            };
+            painter.circle(at, r, fill, Stroke::new(1.3, palette.ink));
+            let gap = r + tf.scale(3.0);
+            let (offset, align) = if port.outward.x < 0.0 {
+                (Vec2::new(-gap, -gap), Align2::RIGHT_BOTTOM)
+            } else if port.outward.x > 0.0 || port.outward.y < 0.0 {
+                // Right of the box, or above it.
+                (Vec2::new(gap, -gap), Align2::LEFT_BOTTOM)
+            } else {
+                (Vec2::new(gap, gap), Align2::LEFT_TOP)
+            };
+            painter.text(at + offset, align, &port.label, small.clone(), palette.ink);
         }
     }
 
@@ -870,8 +1021,19 @@ impl App {
             match node {
                 Node::Place(id) => {
                     let radius = tf.scale(PLACE_RADIUS);
-                    // A template's inputs are reference places in its instances.
-                    if self.net.places[id.0 as usize].reference.is_some() || self.is_input(id) {
+                    let reference =
+                        self.net.places[id.0 as usize].reference.is_some() || self.is_input(id);
+                    if self.textbook {
+                        // Places shared with other objects (ports) are shaded.
+                        let port = reference || shared.contains(&id);
+                        let fill = if port {
+                            Color32::from_gray(0xc8)
+                        } else {
+                            palette.node_fill
+                        };
+                        painter.circle(center, radius, fill, Stroke::new(1.6, palette.ink));
+                    } else if reference {
+                        // A template's inputs are reference places in its instances.
                         // A reference place: a dashed circle, with the tokens of its place.
                         painter.circle_filled(center, radius, palette.node_fill);
                         painter.extend(dashed_circle(center, radius, outline, tf.scale(5.0)));
@@ -886,6 +1048,8 @@ impl App {
                     }
                     let id = self.net.resolve(id);
                     let tokens = match self.mode {
+                        // In a figure the tokens of a shared place are drawn at its owner.
+                        Mode::Edit if self.textbook && reference => 0,
                         Mode::Edit => self.net.places[id.0 as usize].initial_tokens,
                         Mode::Play => self.marking.get(id).unwrap_or(0),
                         Mode::Simulate => self
@@ -978,16 +1142,24 @@ impl App {
         self.net.dynamic_priority(t, marking, &self.registry).ok()
     }
 
+    /// Draws the labels, or with `texts`, puts them there (for a picture: SVG text keeps its
+    /// alignment whatever font draws it).
     fn draw_labels(
         &self,
         painter: &egui::Painter,
         tf: Transform,
         paths: &[ArcPath],
         palette: &Palette,
+        mut texts: Option<&mut Vec<crate::export::Text>>,
     ) {
-        let font = FontId::proportional(tf.scale(13.0).clamp(7.0, 28.0));
+        let (big, little) = if self.textbook {
+            (11.5, 10.5)
+        } else {
+            (13.0, 10.5)
+        };
+        let font = FontId::proportional(tf.scale(big).clamp(7.0, 28.0));
         // Delay and priority are smaller than the name.
-        let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
+        let small = FontId::proportional(tf.scale(little).clamp(6.0, 23.0));
         let galleys = |node: Node| -> Vec<std::sync::Arc<egui::Galley>> {
             self.label_lines(node)
                 .into_iter()
@@ -1011,7 +1183,10 @@ impl App {
             let rect =
                 Rect::from_min_max(tf.to_screen(label.rect.min), tf.to_screen(label.rect.max));
             let mut y = rect.min.y;
-            for galley in galleys(label.node) {
+            for (galley, (_, weak)) in galleys(label.node)
+                .into_iter()
+                .zip(self.label_lines(label.node))
+            {
                 let width = galley.size().x;
                 let x = if label.direction.x < 0.0 {
                     rect.max.x - width
@@ -1021,7 +1196,36 @@ impl App {
                     rect.center().x - width / 2.0
                 };
                 let height = galley.size().y;
-                painter.galley(Pos2::new(x, y), galley, palette.ink);
+                if let Some(texts) = texts.as_deref_mut() {
+                    let (anchor, at) = if label.direction.x < 0.0 {
+                        (crate::export::Anchor::End, rect.max.x)
+                    } else if label.direction.x > 0.0 {
+                        (crate::export::Anchor::Start, rect.min.x)
+                    } else {
+                        (crate::export::Anchor::Middle, rect.center().x)
+                    };
+                    let baseline = galley
+                        .rows
+                        .first()
+                        .and_then(|r| r.row.glyphs.first().map(|g| r.pos.y + g.pos.y))
+                        .unwrap_or(height * 0.8);
+                    texts.push(crate::export::Text {
+                        at: Pos2::new(at, y + baseline),
+                        text: galley.job.text.clone(),
+                        size: galley
+                            .job
+                            .sections
+                            .first()
+                            .map_or(13.0, |s| s.format.font_id.size),
+                        anchor,
+                        bold: false,
+                        italic: weak && self.textbook,
+                        color: if weak { palette.weak } else { palette.ink },
+                        suffix: None,
+                    });
+                } else {
+                    painter.galley(Pos2::new(x, y), galley, palette.ink);
+                }
                 y += height;
             }
         }
