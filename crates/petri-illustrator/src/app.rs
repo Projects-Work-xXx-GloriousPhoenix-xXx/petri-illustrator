@@ -126,6 +126,10 @@ pub(crate) struct App {
     pub(crate) export_job: Option<crate::export::Job>,
     /// Drawing a picture in the style of the coursework figures.
     pub(crate) textbook: bool,
+    /// The MCP server, for AI assistants; `None` until the window starts it.
+    pub(crate) mcp: Option<crate::mcp::Server>,
+    /// The window telling how to connect an AI assistant.
+    pub(crate) mcp_help: bool,
     pub(crate) mode: Mode,
     /// Marking during the token game.
     pub(crate) marking: Marking,
@@ -175,6 +179,8 @@ impl Default for App {
             export: crate::export::Settings::default(),
             export_job: None,
             textbook: false,
+            mcp: None,
+            mcp_help: false,
             mode: Mode::Edit,
             fired: 0,
             sim: crate::simulate::SimPanel::default(),
@@ -325,6 +331,11 @@ impl App {
 
     // ---- files -------------------------------------------------------------------------
 
+    /// Starts `net` as a new, unsaved net.
+    pub(crate) fn load_new(&mut self, net: Net) {
+        self.load(net, None);
+    }
+
     fn load(&mut self, mut net: Net, path: Option<PathBuf>) {
         crate::templates::adopt_linked_copies(&mut net);
         crate::templates::derive_all(&mut net);
@@ -364,20 +375,43 @@ impl App {
         self.open_path(path);
     }
 
+    /// Reads a net from `path` (PNML or native JSON, by its extension), with warnings.
+    pub(crate) fn read_file(path: &Path) -> Result<(Net, Vec<String>), String> {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        if is_pnml(path) {
+            petri_io::from_pnml(&text)
+                .map(|i| (i.net, i.warnings))
+                .map_err(|e| e.to_string())
+        } else {
+            petri_io::from_json(&text)
+                .map(|net| (net, Vec::new()))
+                .map_err(|e| e.to_string())
+        }
+    }
+
+    /// Opens `path` in place of the net: warnings, or why it could not.
+    pub(crate) fn open_file(&mut self, path: PathBuf) -> Result<Vec<String>, String> {
+        let (net, mut warnings) = Self::read_file(&path)?;
+        if let Err(e) = net.validate(&self.registry) {
+            warnings.push(format!("the net is not valid: {e}"));
+        }
+        self.remember(&path);
+        self.load(net, Some(path));
+        Ok(warnings)
+    }
+
+    /// The file the net was opened from or saved to.
+    pub(crate) fn file(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// Whether the net differs from its file.
+    pub(crate) fn unsaved(&self) -> bool {
+        self.dirty()
+    }
+
     fn open_path(&mut self, path: PathBuf) {
-        let result = std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| {
-                if is_pnml(&path) {
-                    petri_io::from_pnml(&text)
-                        .map(|i| (i.net, i.warnings))
-                        .map_err(|e| e.to_string())
-                } else {
-                    petri_io::from_json(&text)
-                        .map(|net| (net, Vec::new()))
-                        .map_err(|e| e.to_string())
-                }
-            });
+        let result = Self::read_file(&path);
         match result {
             Ok((net, warnings)) => {
                 let invalid = net.validate(&self.registry).err();
@@ -434,20 +468,25 @@ impl App {
         self.write(path)
     }
 
-    fn write(&mut self, path: PathBuf) -> bool {
+    /// Saves the net to `path`, as PNML for a `.pnml` or `.xml` file, else as native JSON.
+    pub(crate) fn save_file(&mut self, path: PathBuf) -> Result<(), String> {
         let document = self.document();
         let text = if is_pnml(&path) {
             Ok(petri_io::to_pnml(&document))
         } else {
             petri_io::to_json(&document).map_err(|e| e.to_string())
         };
-        let result = text.and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
-        match result {
+        text.and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()))?;
+        self.saved = document;
+        self.remember(&path);
+        self.path = Some(path);
+        Ok(())
+    }
+
+    fn write(&mut self, path: PathBuf) -> bool {
+        match self.save_file(path.clone()) {
             Ok(()) => {
-                self.saved = document;
                 self.info(format!("Saved {}.", path.display()));
-                self.remember(&path);
-                self.path = Some(path);
                 true
             }
             Err(e) => {
@@ -481,19 +520,33 @@ impl App {
     // ---- editing -------------------------------------------------------------------------
 
     fn undo(&mut self) {
-        let mut document = self.document();
-        if self.mode == Mode::Edit && self.history.undo(&mut document) {
-            self.set_document(document);
-            self.drag = None;
-        }
+        self.step_history(false);
     }
 
     fn redo(&mut self) {
+        self.step_history(true);
+    }
+
+    /// Undoes (or redoes) one step; whether there was one.
+    pub(crate) fn step_history(&mut self, redo: bool) -> bool {
         let mut document = self.document();
-        if self.mode == Mode::Edit && self.history.redo(&mut document) {
+        let done = self.mode == Mode::Edit
+            && if redo {
+                self.history.redo(&mut document)
+            } else {
+                self.history.undo(&mut document)
+            };
+        if done {
             self.set_document(document);
             self.drag = None;
         }
+        done
+    }
+
+    /// Makes the current net one undo step of its own (before and after a change from outside).
+    pub(crate) fn commit_history(&mut self) {
+        let document = self.document();
+        self.history.commit(&document);
     }
 
     pub(crate) fn delete_selection(&mut self) {
@@ -751,6 +804,13 @@ impl App {
                     .clicked()
                 {
                     self.export.open = true;
+                }
+                if ui
+                    .button("Connect an AI assistant…")
+                    .on_hover_text("Let Claude or another MCP client read and edit the net")
+                    .clicked()
+                {
+                    self.mcp_help = true;
                 }
                 ui.separator();
                 if ui.button("Quit").clicked() {
@@ -1648,6 +1708,7 @@ impl eframe::App for App {
             self.pending = Some(Pending::Quit);
         }
         self.shortcuts(&ctx);
+        self.serve_mcp(&ctx);
         if self.mode == Mode::Simulate && self.sim.is_running() {
             // Real time since the last frame; a long pause (window dragged, …) counts as 0.1 s.
             let seconds = f64::from(ctx.input(|i| i.unstable_dt).min(0.1));
@@ -1683,6 +1744,7 @@ impl eframe::App for App {
 
         self.unsaved_dialog(&ctx);
         self.export_window(&ctx);
+        self.mcp_window(&ctx);
 
         if self.mode == Mode::Edit {
             self.keep_consistent();

@@ -1,0 +1,2303 @@
+//! The tools the MCP server offers, and how the window runs them.
+//!
+//! Elements are named by ids of the revision they were read in: `p3` (place), `t0`
+//! (transition), `a5` (arc), `o1` (object). A batch of edits may also name elements by unique
+//! name (`Queue`, or `Cashier 1.Queue`), and new elements by keys it gives them (`$q`).
+
+use std::path::PathBuf;
+
+use eframe::egui::{self, Color32, Pos2, Vec2};
+use petri_core::{Delay, Direction, Net, ObjectId, ParameterTarget, ParameterValue, Template};
+use serde_json::{Map, Value, json};
+
+use crate::app::{App, Mode};
+use crate::diagram::{self, Node};
+use crate::mcp::Output;
+
+/// Told to the assistant when it connects.
+pub(crate) const INSTRUCTIONS: &str = "\
+Petri Illustrator: a desktop editor and simulator of Petri nets and Petri-object models. The \
+tools act on the net open in its window; the user sees every change and can undo it.
+
+SPECIAL ARCS: ASK FIRST. Ordinary arcs, as in PetriObjModelPaint, are the standard arc and \
+the information arc; use them freely:
+- standard: needs `weight` tokens and takes them.
+- information: may fire only while the place holds at least `weight` tokens; takes nothing. \
+For reading a state (a switch, a mode) without consuming it.
+Besides these this program has special arc kinds that other tools lack. Before you build or change a model for the user's task, you MUST ask the user whether to \
+use them, and wait for the answer. When a solution without them would be bulky (extra places \
+and transitions only to test or count tokens, complement places, priority chains, polling \
+loops), say so and propose the special arcs that make it short, showing what each one saves. \
+Some tasks cannot be modelled faithfully without them (interrupting a service in progress, \
+choosing by a priority that depends on a queue's length): say that too. The kinds (input arcs \
+only; output arcs are always standard):
+- inhibitor: the transition may fire only while the place holds fewer than `weight` tokens; \
+takes nothing. For \"only when empty / below a limit\".
+- hold: like information, and a firing in progress is interrupted (its tokens are not put out) \
+when the place drops below `weight`. For work that stops when a condition ends (a breakdown, \
+a shift ending, a timeout).
+- dynamic-priority: never blocks, takes nothing, adds weight × tokens to the transition's \
+priority (weight may be negative). For choosing by queue length or load, e.g. the shortest \
+queue.
+
+Start with get_model. Elements have ids of the revision read: p3 (place), t0 (transition), \
+a5 (arc), o1 (Petri object). Pass that revision as expected_revision to edit_model: a batch \
+made from an older read is refused, nothing changed, and you read again. A batch is atomic: \
+any error leaves the net as it was and says which operation failed.
+
+Petri objects group nodes (members). Objects are joined only through states, that is, \
+shared places, never by an arc from a transition of one object to a place of another (that \
+is not a Petri-object model). A reference place in one object stands for a place of another, \
+and both are one place with one marking (the reference holds no tokens of its own). Arcs \
+connect a place and a transition of the same object; to use another object's place, add a \
+reference place to the object (add_reference) and draw the arc from it.
+
+Templates are patterns of objects. An instance (object with a template) is kept equal to its \
+template: change the template (edit_model with template: <name>), not the instance's nodes. \
+Template parameters (delay, priority, channels, tokens, arc weight) take values per instance \
+(update an object's values). A template's inputs are places its instances get from outside, as \
+reference places. insert_template places an instance; make_template turns an object into one.
+
+Delays are {\"law\":\"constant\",\"value\":v}, {\"law\":\"uniform\",\"mean\":m,\"spread\":s} \
+(m ± s) or {\"law\":\"exponential\",\"mean\":m}.
+
+Lay nodes out on a 20-unit grid, about 80-120 apart, left to right along the flow; names go \
+under the nodes. Check your work with validate_model, simulate_model (statistics of a timed \
+run) and render_model (a picture you can look at).";
+
+struct Tool {
+    name: &'static str,
+    title: &'static str,
+    description: &'static str,
+    schema: fn() -> Value,
+}
+
+fn element() -> Value {
+    json!({ "type": "string", "description": "An id (p3, t0, a5, o1), a key given earlier in this batch ($q), or a unique name (Queue, Cashier 1.Queue)." })
+}
+
+fn tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            name: "get_model",
+            title: "Read the net",
+            description: "The net open in the window: places, transitions, arcs, Petri objects, templates (in the net and in the library), with ids and the revision to edit against. With `template`, that template's own net, its inputs and parameters. With format `native`, the whole document in the app's JSON format (for apply_model).",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "template": { "type": "string", "description": "Name of a template of the net to read instead of the net." },
+                        "format": { "type": "string", "enum": ["summary", "native"], "default": "summary" },
+                    },
+                })
+            },
+        },
+        Tool {
+            name: "edit_model",
+            title: "Edit the net",
+            description: "Applies a batch of operations at once, as one undo step; if any fails, nothing changes. Operations (field `op`):\n\
+- add_place {key?, name?, tokens?, x, y, object?}\n\
+- add_transition {key?, name?, x, y, delay?, priority?, channels?, object?}\n\
+- add_arc {key?, from, to, weight?, kind?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
+- update {item, name?, tokens?, x?, y?, delay?, priority?, channels? (null: no limit), weight?, kind?, folded?, values?}: values of an instance's parameters, by parameter name (null: the template's own).\n\
+- move {items, dx, dy}: nodes or whole objects.\n\
+- remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
+- add_object {key?, name?, members, priority?}; set_owner {items, object (null: none)}\n\
+- add_reference {key?, place, object, x?, y?}: a reference place in `object` standing for `place`.\n\
+- link {reference, place}: makes a reference place stand for another place.\n\
+- duplicate_object {object, key?, dx?, dy?}\n\
+- rename_model {name}\n\
+- with `template`, also: set_input {place, input}, set_parameter {item, field (delay, priority, channels, tokens, weight), on, name?}.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "expected_revision": { "type": "string", "description": "The revision of the last read; the batch is refused if the net changed since." },
+                        "template": { "type": "string", "description": "Edit this template's own net; its instances follow." },
+                        "operations": { "type": "array", "items": { "type": "object", "properties": { "op": { "type": "string" } }, "required": ["op"] } },
+                    },
+                    "required": ["operations"],
+                })
+            },
+        },
+        Tool {
+            name: "apply_model",
+            title: "Replace the net",
+            description: "Replaces the whole net with a document in the app's JSON format (as get_model format native gives), as one undo step.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "model": { "type": "object", "description": "{format: \"petri-illustrator\", version: 1, net: {...}}" },
+                        "expected_revision": { "type": "string" },
+                    },
+                    "required": ["model"],
+                })
+            },
+        },
+        Tool {
+            name: "validate_model",
+            title: "Check the net",
+            description: "Whether the net can run, and warnings: nodes without arcs, transitions nothing feeds, places nothing reads.",
+            schema: || json!({ "type": "object", "properties": {} }),
+        },
+        Tool {
+            name: "undo_model",
+            title: "Undo",
+            description: "Undoes the last change (an edit of the user's or a tool's), or redoes one.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "redo": { "type": "boolean", "default": false },
+                        "steps": { "type": "integer", "minimum": 1, "default": 1 },
+                    },
+                })
+            },
+        },
+        Tool {
+            name: "list_templates",
+            title: "List templates",
+            description: "Templates of the net and of the library (kept between sessions): their inputs, parameters with their default values, size and instances.",
+            schema: || json!({ "type": "object", "properties": {} }),
+        },
+        Tool {
+            name: "insert_template",
+            title: "Place an instance",
+            description: "Places an instance of a template (of the net, or of the library: it is copied into the net) with its centre at x, y. Inputs of the template become reference places in the instance: link them to places with edit_model link.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "template": { "type": "string" },
+                        "x": { "type": "number" },
+                        "y": { "type": "number" },
+                        "name": { "type": "string" },
+                        "values": { "type": "object", "description": "Parameter values by parameter name." },
+                        "expected_revision": { "type": "string" },
+                    },
+                    "required": ["template", "x", "y"],
+                })
+            },
+        },
+        Tool {
+            name: "make_template",
+            title: "Make a template",
+            description: "Makes a template of a Petri object; the object becomes its first instance. Places of other objects it uses become the template's inputs.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "object": element(),
+                        "name": { "type": "string" },
+                        "library": { "type": "boolean", "default": false, "description": "Also keep it in the library, for other nets." },
+                        "expected_revision": { "type": "string" },
+                    },
+                    "required": ["object"],
+                })
+            },
+        },
+        Tool {
+            name: "simulate_model",
+            title: "Simulate",
+            description: "Runs the timed simulation from the initial marking up to `time` (statistics measured after `warmup`) and returns, per place, the mean and largest number of tokens and the marking at the end; per transition, how busy it was (mean firings in progress) and how many firings ended. With runs > 1, the means and standard deviations over runs with seeds seed, seed+1, …",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "time": { "type": "number", "exclusiveMinimum": 0 },
+                        "warmup": { "type": "number", "minimum": 0, "default": 0 },
+                        "seed": { "type": "integer", "minimum": 0, "default": 1 },
+                        "runs": { "type": "integer", "minimum": 1, "maximum": 100, "default": 1 },
+                    },
+                    "required": ["time"],
+                })
+            },
+        },
+        Tool {
+            name: "render_model",
+            title: "Look at the net",
+            description: "A PNG picture of the net to look at: the Petri-object model (objects in frames, links), the Petri net (references fused into their places, no objects), the scheme of links between objects, or a template.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "view": { "type": "string", "enum": ["model", "net", "links", "template"], "default": "model" },
+                        "template": { "type": "string" },
+                        "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
+                        "scale": { "type": "number", "minimum": 0.25, "maximum": 2, "default": 1 },
+                    },
+                })
+            },
+        },
+        Tool {
+            name: "export_pictures",
+            title: "Export pictures",
+            description: "Writes pictures into a folder: petri-net, petri-object-model, object-links, templates/<name>, objects/<name>. Returns the files written.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "folder": { "type": "string", "description": "An absolute path; made if missing." },
+                        "items": { "type": "array", "items": { "type": "string", "enum": ["net", "model", "links", "templates", "objects"] }, "default": ["net", "model", "templates"] },
+                        "format": { "type": "string", "enum": ["png", "svg"], "default": "png" },
+                        "scale": { "type": "number", "minimum": 1, "maximum": 4, "default": 2 },
+                        "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
+                        "transparent": { "type": "boolean", "default": false },
+                    },
+                    "required": ["folder"],
+                })
+            },
+        },
+        Tool {
+            name: "open_model",
+            title: "Open a file",
+            description: "Opens a .pnml (PetriObjModelPaint and others) or .json file in place of the net.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "An absolute path." },
+                        "discard_unsaved": { "type": "boolean", "default": false, "description": "Open even if the net has unsaved changes (they are lost)." },
+                    },
+                    "required": ["path"],
+                })
+            },
+        },
+        Tool {
+            name: "save_model",
+            title: "Save",
+            description: "Saves the net: to its file, or to `path` (.pnml, the default for new files, or .json).",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": { "path": { "type": "string", "description": "An absolute path; the current file if omitted." } },
+                })
+            },
+        },
+        Tool {
+            name: "new_model",
+            title: "New net",
+            description: "Starts an empty net in place of the open one.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "discard_unsaved": { "type": "boolean", "default": false },
+                    },
+                })
+            },
+        },
+    ]
+}
+
+/// The tools, as `tools/list` gives them.
+pub(crate) fn list() -> Vec<Value> {
+    tools()
+        .into_iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "title": t.title,
+                "description": t.description,
+                "inputSchema": (t.schema)(),
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn exists(name: &str) -> bool {
+    tools().iter().any(|t| t.name == name)
+}
+
+/// The revision of `net`: changes whenever anything in it does.
+pub(crate) fn revision(net: &Net) -> String {
+    let text = petri_io::to_json(net).unwrap_or_default();
+    // FNV-1a.
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
+}
+
+// ---- reading ------------------------------------------------------------------------------
+
+fn place_name(net: &Net, i: usize) -> String {
+    net.qualified_place_name(diagram::place_id(i))
+}
+
+fn transition_name(net: &Net, i: usize) -> String {
+    net.qualified_transition_name(diagram::transition_id(i))
+}
+
+fn object_id(o: Option<ObjectId>) -> Value {
+    o.map_or(Value::Null, |o| json!(format!("o{}", o.0)))
+}
+
+/// `net` as the assistant reads it.
+fn describe(net: &Net) -> Value {
+    let places: Vec<Value> = net
+        .places
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let mut v = json!({
+                "id": format!("p{i}"),
+                "name": p.name,
+                "tokens": p.initial_tokens,
+                "x": p.position[0],
+                "y": p.position[1],
+                "object": object_id(p.object),
+            });
+            if net.objects.iter().any(|_| true) {
+                v["qualified"] = json!(place_name(net, i));
+            }
+            if let Some(r) = p.reference {
+                v["reference_to"] = json!(format!("p{}", r.0));
+            } else if unconnected_input(net, i) {
+                v["unconnected_input"] = json!(true);
+            }
+            v
+        })
+        .collect();
+    let transitions: Vec<Value> = net
+        .transitions
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            json!({
+                "id": format!("t{i}"),
+                "name": t.name,
+                "qualified": transition_name(net, i),
+                "x": t.position[0],
+                "y": t.position[1],
+                "delay": t.delay,
+                "priority": t.priority,
+                "channels": t.channels,
+                "object": object_id(t.object),
+            })
+        })
+        .collect();
+    let arcs: Vec<Value> = net
+        .arcs
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let (p, t) = (format!("p{}", a.place.0), format!("t{}", a.transition.0));
+            let (from, to) = match a.direction {
+                Direction::Input => (p, t),
+                Direction::Output => (t, p),
+            };
+            json!({ "id": format!("a{i}"), "from": from, "to": to, "weight": a.weight, "kind": a.kind })
+        })
+        .collect();
+    let objects: Vec<Value> = net
+        .objects
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let members: Vec<String> = diagram::members(net, ObjectId(index(i)))
+                .into_iter()
+                .map(node_id)
+                .collect();
+            json!({
+                "id": format!("o{i}"),
+                "name": o.name,
+                "priority": o.priority,
+                "template": o.template,
+                "values": o.values,
+                "folded": o.collapsed,
+                "members": members,
+            })
+        })
+        .collect();
+    json!({
+        "name": net.name,
+        "places": places,
+        "transitions": transitions,
+        "arcs": arcs,
+        "objects": objects,
+    })
+}
+
+fn describe_template(template: &Template, net: &Net) -> Value {
+    let mut v = describe(&template.net);
+    let by_role = |role: u32| -> Option<String> {
+        template
+            .net
+            .places
+            .iter()
+            .position(|p| p.role == Some(role))
+            .map(|i| format!("p{i}"))
+            .or_else(|| {
+                template
+                    .net
+                    .transitions
+                    .iter()
+                    .position(|t| t.role == Some(role))
+                    .map(|i| format!("t{i}"))
+            })
+    };
+    v["inputs"] = json!(
+        template
+            .inputs
+            .iter()
+            .filter_map(|&r| by_role(r))
+            .collect::<Vec<_>>()
+    );
+    v["parameters"] = json!(
+        template
+            .parameters
+            .iter()
+            .map(|p| {
+                let (field, node) = match p.target {
+                    ParameterTarget::Delay { transition } => ("delay", by_role(transition)),
+                    ParameterTarget::Priority { transition } => ("priority", by_role(transition)),
+                    ParameterTarget::Channels { transition } => ("channels", by_role(transition)),
+                    ParameterTarget::Tokens { place } => ("tokens", by_role(place)),
+                    ParameterTarget::Weight {
+                        place,
+                        transition,
+                        direction,
+                    } => {
+                        let arc = template.net.arcs.iter().position(|a| {
+                            template.net.places[a.place.0 as usize].role == Some(place)
+                                && template.net.transitions[a.transition.0 as usize].role
+                                    == Some(transition)
+                                && a.direction == direction
+                        });
+                        ("weight", arc.map(|i| format!("a{i}")))
+                    }
+                };
+                json!({
+                    "name": p.name,
+                    "field": field,
+                    "item": node,
+                    "default": crate::templates::template_value(template, p),
+                })
+            })
+            .collect::<Vec<_>>()
+    );
+    let instances: Vec<String> = crate::templates::instances(net, &template.name)
+        .into_iter()
+        .map(|o| format!("o{} {}", o.0, net.objects[o.0 as usize].name))
+        .collect();
+    v["instances"] = json!(instances);
+    v
+}
+
+fn node_id(node: Node) -> String {
+    match node {
+        Node::Place(p) => format!("p{}", p.0),
+        Node::Transition(t) => format!("t{}", t.0),
+    }
+}
+
+fn index(i: usize) -> u32 {
+    u32::try_from(i).unwrap_or(u32::MAX)
+}
+
+// ---- edits --------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Item {
+    Place(usize),
+    Transition(usize),
+    Arc(usize),
+    Object(usize),
+}
+
+impl Item {
+    fn id(self) -> String {
+        match self {
+            Self::Place(i) => format!("p{i}"),
+            Self::Transition(i) => format!("t{i}"),
+            Self::Arc(i) => format!("a{i}"),
+            Self::Object(i) => format!("o{i}"),
+        }
+    }
+
+    fn node(self) -> Option<Node> {
+        match self {
+            Self::Place(i) => Some(Node::Place(diagram::place_id(i))),
+            Self::Transition(i) => Some(Node::Transition(diagram::transition_id(i))),
+            _ => None,
+        }
+    }
+}
+
+/// A batch of edits on a net: ids of the revision read are mapped to where the elements are
+/// now, as removals shift them.
+/// Makes an element of one kind from its index.
+type MakeItem = fn(usize) -> Item;
+
+struct Batch {
+    /// Where each element of the revision read is now, `None` once removed.
+    places: Vec<Option<usize>>,
+    transitions: Vec<Option<usize>>,
+    arcs: Vec<Option<usize>>,
+    objects: Vec<Option<usize>>,
+    /// New elements by the keys given them.
+    keys: Vec<(String, Item)>,
+    /// Editing a template's net, which has no objects.
+    template: bool,
+}
+
+impl Batch {
+    fn new(net: &Net, template: bool) -> Self {
+        let all = |n: usize| (0..n).map(Some).collect();
+        Self {
+            places: all(net.places.len()),
+            transitions: all(net.transitions.len()),
+            arcs: all(net.arcs.len()),
+            objects: all(net.objects.len()),
+            keys: Vec::new(),
+            template,
+        }
+    }
+
+    /// The element `name` stands for.
+    fn item(&self, net: &Net, name: &str) -> Result<Item, String> {
+        if let Some((_, item)) = self.keys.iter().find(|(k, _)| k == name) {
+            return Ok(*item);
+        }
+        let mut chars = name.chars();
+        if let (Some(kind), Ok(i)) = (chars.next(), chars.as_str().parse::<usize>()) {
+            let (map, make): (&[Option<usize>], MakeItem) = match kind {
+                'p' => (&self.places, Item::Place),
+                't' => (&self.transitions, Item::Transition),
+                'a' => (&self.arcs, Item::Arc),
+                'o' => (&self.objects, Item::Object),
+                _ => (&[], Item::Place),
+            };
+            if matches!(kind, 'p' | 't' | 'a' | 'o') {
+                return match map.get(i) {
+                    Some(Some(now)) => Ok(make(*now)),
+                    Some(None) => Err(format!("`{name}` was removed earlier in this batch")),
+                    None => Err(format!("there is no `{name}` in the revision read")),
+                };
+            }
+        }
+        // By name: plain or qualified.
+        let mut found = Vec::new();
+        for (i, p) in net.places.iter().enumerate() {
+            if p.name == name || place_name(net, i) == name {
+                found.push(Item::Place(i));
+            }
+        }
+        for (i, t) in net.transitions.iter().enumerate() {
+            if t.name == name || transition_name(net, i) == name {
+                found.push(Item::Transition(i));
+            }
+        }
+        for (i, o) in net.objects.iter().enumerate() {
+            if o.name == name {
+                found.push(Item::Object(i));
+            }
+        }
+        match found.as_slice() {
+            [one] => Ok(*one),
+            [] => Err(format!("nothing is named `{name}`")),
+            several => Err(format!(
+                "`{name}` names several elements ({}): use an id",
+                several
+                    .iter()
+                    .map(|i| i.id())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
+
+    fn place(&self, net: &Net, name: &str) -> Result<usize, String> {
+        match self.item(net, name)? {
+            Item::Place(i) => Ok(i),
+            other => Err(format!("`{name}` is {}, not a place", other.id())),
+        }
+    }
+
+    fn object(&self, net: &Net, name: &str) -> Result<usize, String> {
+        match self.item(net, name)? {
+            Item::Object(i) => Ok(i),
+            other => Err(format!("`{name}` is {}, not a Petri object", other.id())),
+        }
+    }
+
+    fn remember(&mut self, op: &Value, item: Item) -> Result<(), String> {
+        if let Some(key) = op.get("key").and_then(Value::as_str) {
+            if self.keys.iter().any(|(k, _)| k == key) {
+                return Err(format!("key `{key}` is given twice"));
+            }
+            self.keys.push((key.to_owned(), item));
+        }
+        Ok(())
+    }
+
+    /// Shifts what is after `removed` (of its kind) down by one.
+    fn removed(&mut self, removed: Item) {
+        let shift = |slot: &mut Option<usize>, i: usize| match *slot {
+            Some(x) if x == i => *slot = None,
+            Some(x) if x > i => *slot = Some(x - 1),
+            _ => {}
+        };
+        let (map, i) = match removed {
+            Item::Place(i) => (&mut self.places, i),
+            Item::Transition(i) => (&mut self.transitions, i),
+            Item::Arc(i) => (&mut self.arcs, i),
+            Item::Object(i) => (&mut self.objects, i),
+        };
+        map.iter_mut().for_each(|slot| shift(slot, i));
+        self.keys.retain_mut(|(_, item)| {
+            let (same, x) = match item {
+                Item::Place(x) => (matches!(removed, Item::Place(_)), x),
+                Item::Transition(x) => (matches!(removed, Item::Transition(_)), x),
+                Item::Arc(x) => (matches!(removed, Item::Arc(_)), x),
+                Item::Object(x) => (matches!(removed, Item::Object(_)), x),
+            };
+            if !same {
+                return true;
+            }
+            if *x == i {
+                return false;
+            }
+            if *x > i {
+                *x -= 1;
+            }
+            true
+        });
+    }
+
+    fn remove_arc(&mut self, net: &mut Net, i: usize) {
+        net.arcs.remove(i);
+        self.removed(Item::Arc(i));
+    }
+
+    fn remove_arcs_where(&mut self, net: &mut Net, doomed: impl Fn(&petri_core::Arc) -> bool) {
+        while let Some(i) = net.arcs.iter().rposition(&doomed) {
+            self.remove_arc(net, i);
+        }
+    }
+
+    fn remove(&mut self, net: &mut Net, item: Item, with_nodes: bool) -> Result<(), String> {
+        match item {
+            Item::Arc(i) => self.remove_arc(net, i),
+            Item::Transition(i) => {
+                let t = diagram::transition_id(i);
+                self.remove_arcs_where(net, |a| a.transition == t);
+                net.remove_transition(t).map_err(|e| e.to_string())?;
+                self.removed(item);
+            }
+            Item::Place(i) => {
+                let p = diagram::place_id(i);
+                // Reference places standing for it go with it.
+                if let Some(r) = net.places.iter().rposition(|q| q.reference == Some(p)) {
+                    self.remove(net, Item::Place(r), false)?;
+                    let i = if r < i { i - 1 } else { i };
+                    return self.remove(net, Item::Place(i), false);
+                }
+                self.remove_arcs_where(net, |a| a.place == p);
+                net.remove_place(p).map_err(|e| e.to_string())?;
+                self.removed(item);
+            }
+            Item::Object(i) => {
+                let o = ObjectId(index(i));
+                if with_nodes {
+                    while let Some(node) = diagram::members(net, o).pop() {
+                        let item = match node {
+                            Node::Place(p) => Item::Place(p.0 as usize),
+                            Node::Transition(t) => Item::Transition(t.0 as usize),
+                        };
+                        self.remove(net, item, false)?;
+                    }
+                }
+                net.remove_object(o).map_err(|e| e.to_string())?;
+                self.removed(item);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn number(op: &Value, field: &str) -> Result<Option<f64>, String> {
+    match op.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| format!("`{field}` must be a number")),
+    }
+}
+
+fn integer(op: &Value, field: &str) -> Result<Option<i64>, String> {
+    match op.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| format!("`{field}` must be a whole number")),
+    }
+}
+
+fn text<'a>(op: &'a Value, field: &str) -> Option<&'a str> {
+    op.get(field).and_then(Value::as_str)
+}
+
+fn required<'a>(op: &'a Value, field: &str) -> Result<&'a str, String> {
+    text(op, field).ok_or_else(|| format!("`{field}` is required"))
+}
+
+fn names(op: &Value, field: &str) -> Result<Vec<String>, String> {
+    match op.get(field) {
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("`{field}` must hold strings"))
+            })
+            .collect(),
+        Some(Value::String(one)) => Ok(vec![one.clone()]),
+        _ => Err(format!("`{field}` (a list of elements) is required")),
+    }
+}
+
+fn parse_delay(v: &Value) -> Result<Delay, String> {
+    let delay = match v {
+        Value::Number(n) => Delay::Constant {
+            value: n.as_f64().unwrap_or(0.0),
+        },
+        other => serde_json::from_value(other.clone()).map_err(|e| format!("delay: {e}"))?,
+    };
+    if delay.is_valid() {
+        Ok(delay)
+    } else {
+        Err(format!(
+            "delay {v} is not valid (negative, or not a number)"
+        ))
+    }
+}
+
+fn channels(v: &Value) -> Result<Option<u32>, String> {
+    match v {
+        Value::Null => Ok(None),
+        v => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|&n| n > 0)
+            .map(Some)
+            .ok_or_else(|| {
+                "`channels` must be a whole number from 1, or null for no limit".to_owned()
+            }),
+    }
+}
+
+fn tokens(v: &Value) -> Result<u64, String> {
+    v.as_u64()
+        .ok_or_else(|| "`tokens` must be a whole number from 0".to_owned())
+}
+
+fn at(op: &Value) -> Result<Pos2, String> {
+    match (number(op, "x")?, number(op, "y")?) {
+        #[allow(clippy::cast_possible_truncation)]
+        (Some(x), Some(y)) => Ok(Pos2::new(x as f32, y as f32)),
+        _ => Err("`x` and `y` are required".to_owned()),
+    }
+}
+
+/// The value of a parameter aimed at `target`, from JSON.
+fn parameter_value(target: ParameterTarget, v: &Value) -> Result<ParameterValue, String> {
+    Ok(match target {
+        ParameterTarget::Delay { .. } => ParameterValue::Delay(parse_delay(v)?),
+        ParameterTarget::Priority { .. } | ParameterTarget::Weight { .. } => {
+            ParameterValue::Number(v.as_i64().ok_or("a whole number is expected")?)
+        }
+        ParameterTarget::Tokens { .. } => ParameterValue::Tokens(tokens(v)?),
+        ParameterTarget::Channels { .. } => ParameterValue::Channels(channels(v)?),
+    })
+}
+
+/// Applies one operation of a batch to `net` (the document, or with `template`, a template).
+fn apply(
+    net: &mut Net,
+    batch: &mut Batch,
+    op: &Value,
+    registry: &petri_core::ArcKindRegistry,
+    template: Option<&mut Template>,
+    whole: &Net,
+) -> Result<(), String> {
+    let kind = required(op, "op")?;
+    // Nodes of instances come from their templates.
+    let in_template = batch.template;
+    let guard = |net: &Net, item: Item| -> Result<(), String> {
+        if in_template {
+            return Ok(());
+        }
+        let node = match item {
+            Item::Arc(i) => Some(Node::Transition(net.arcs[i].transition)),
+            other => other.node(),
+        };
+        if let Some(node) = node
+            && crate::templates::in_instance(net, node)
+        {
+            let object = node
+                .object(net)
+                .map(|o| net.objects[o.0 as usize].name.clone());
+            return Err(format!(
+                "{} belongs to {}, an instance of a template: edit the template instead \
+                 (edit_model with `template`)",
+                item.id(),
+                object.unwrap_or_default()
+            ));
+        }
+        Ok(())
+    };
+    let owner = |batch: &Batch, net: &Net| -> Result<Option<ObjectId>, String> {
+        match text(op, "object") {
+            None => Ok(None),
+            Some(_) if batch.template => Err("a template's net has no objects".to_owned()),
+            Some(name) => {
+                let o = batch.object(net, name)?;
+                if net.objects[o].template.is_some() {
+                    return Err(format!(
+                        "`{name}` is a template instance: add to the template"
+                    ));
+                }
+                Ok(Some(ObjectId(index(o))))
+            }
+        }
+    };
+    match kind {
+        "add_place" => {
+            let object = owner(batch, net)?;
+            let node = diagram::add_place(net, at(op)?);
+            let Node::Place(p) = node else { unreachable!() };
+            let place = &mut net.places[p.0 as usize];
+            if let Some(name) = text(op, "name") {
+                name.clone_into(&mut place.name);
+            }
+            if let Some(v) = op.get("tokens") {
+                place.initial_tokens = tokens(v)?;
+            }
+            place.object = object;
+            batch.remember(op, Item::Place(p.0 as usize))?;
+        }
+        "add_transition" => {
+            let object = owner(batch, net)?;
+            let node = diagram::add_transition(net, at(op)?);
+            let Node::Transition(t) = node else {
+                unreachable!()
+            };
+            let transition = &mut net.transitions[t.0 as usize];
+            if let Some(name) = text(op, "name") {
+                name.clone_into(&mut transition.name);
+            }
+            if let Some(v) = op.get("delay") {
+                transition.delay = parse_delay(v)?;
+            }
+            if let Some(p) = integer(op, "priority")? {
+                transition.priority = p;
+            }
+            if let Some(v) = op.get("channels") {
+                transition.channels = channels(v)?;
+            }
+            transition.object = object;
+            batch.remember(op, Item::Transition(t.0 as usize))?;
+        }
+        "add_arc" => {
+            let (from, to) = (
+                batch.item(net, required(op, "from")?)?,
+                batch.item(net, required(op, "to")?)?,
+            );
+            let weight = integer(op, "weight")?.unwrap_or(1);
+            let (place, transition, direction) = match (from, to) {
+                (Item::Place(p), Item::Transition(t)) => (p, t, Direction::Input),
+                (Item::Transition(t), Item::Place(p)) => (p, t, Direction::Output),
+                _ => {
+                    return Err(format!(
+                        "an arc joins a place and a transition, not {} and {}",
+                        from.id(),
+                        to.id()
+                    ));
+                }
+            };
+            guard(net, Item::Transition(transition))?;
+            let (p, t) = (diagram::place_id(place), diagram::transition_id(transition));
+            let pn = Node::Place(p).object(net);
+            let tn = Node::Transition(t).object(net);
+            if pn != tn {
+                return Err(format!(
+                    "{} and {} are in different objects: add a reference place to {}'s object \
+                     (add_reference) and draw the arc from it",
+                    from.id(),
+                    to.id(),
+                    Item::Transition(transition).id()
+                ));
+            }
+            let kind = text(op, "kind").unwrap_or("standard");
+            if registry.get(kind).is_none() {
+                let kinds: Vec<&str> = registry.ids().collect();
+                return Err(format!(
+                    "unknown arc kind `{kind}`; kinds: {}",
+                    kinds.join(", ")
+                ));
+            }
+            if direction == Direction::Output && kind != "standard" {
+                return Err("output arcs are standard".to_owned());
+            }
+            if net.arcs.iter().any(|a| {
+                a.place == p && a.transition == t && a.direction == direction && a.kind == kind
+            }) {
+                return Err(format!(
+                    "this arc ({} → {}, {kind}) is there already: update its weight",
+                    from.id(),
+                    to.id()
+                ));
+            }
+            match direction {
+                Direction::Input => net.add_input(p, t, weight, kind),
+                Direction::Output => net.add_output(t, p, weight),
+            }
+            batch.remember(op, Item::Arc(net.arcs.len() - 1))?;
+        }
+        "update" => {
+            let item = batch.item(net, required(op, "item")?)?;
+            let only_object_fields = op.as_object().is_some_and(|m| {
+                m.keys().all(|k| {
+                    ["op", "item", "name", "priority", "folded", "values"].contains(&k.as_str())
+                })
+            });
+            if !(matches!(item, Item::Object(_)) && only_object_fields) {
+                guard(net, item)?;
+            }
+            match item {
+                Item::Place(i) => {
+                    let place = &mut net.places[i];
+                    if let Some(name) = text(op, "name") {
+                        name.clone_into(&mut place.name);
+                    }
+                    if let Some(v) = op.get("tokens") {
+                        if place.reference.is_some() {
+                            return Err(format!(
+                                "{} is a reference place: give tokens to the place it stands for",
+                                item.id()
+                            ));
+                        }
+                        place.initial_tokens = tokens(v)?;
+                    }
+                    if let Some(x) = number(op, "x")? {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let x = x as f32;
+                        place.position[0] = x;
+                    }
+                    if let Some(y) = number(op, "y")? {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let y = y as f32;
+                        place.position[1] = y;
+                    }
+                }
+                Item::Transition(i) => {
+                    let transition = &mut net.transitions[i];
+                    if let Some(name) = text(op, "name") {
+                        name.clone_into(&mut transition.name);
+                    }
+                    if let Some(v) = op.get("delay") {
+                        transition.delay = parse_delay(v)?;
+                    }
+                    if let Some(p) = integer(op, "priority")? {
+                        transition.priority = p;
+                    }
+                    if let Some(v) = op.get("channels") {
+                        transition.channels = channels(v)?;
+                    }
+                    if let Some(x) = number(op, "x")? {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let x = x as f32;
+                        transition.position[0] = x;
+                    }
+                    if let Some(y) = number(op, "y")? {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let y = y as f32;
+                        transition.position[1] = y;
+                    }
+                }
+                Item::Arc(i) => {
+                    if let Some(w) = integer(op, "weight")? {
+                        net.arcs[i].weight = w;
+                    }
+                    if let Some(kind) = text(op, "kind") {
+                        if registry.get(kind).is_none() {
+                            return Err(format!("unknown arc kind `{kind}`"));
+                        }
+                        if net.arcs[i].direction == Direction::Output && kind != "standard" {
+                            return Err("output arcs are standard".to_owned());
+                        }
+                        kind.clone_into(&mut net.arcs[i].kind);
+                    }
+                }
+                Item::Object(i) => {
+                    if let Some(name) = text(op, "name") {
+                        name.clone_into(&mut net.objects[i].name);
+                    }
+                    if let Some(p) = integer(op, "priority")? {
+                        net.objects[i].priority = p;
+                    }
+                    if let Some(folded) = op.get("folded").and_then(Value::as_bool) {
+                        net.objects[i].collapsed = folded;
+                    }
+                    if let Some(values) = op.get("values").and_then(Value::as_object) {
+                        let name = net.objects[i].template.clone().ok_or_else(|| {
+                            format!(
+                                "{} is not a template instance: it has no parameters",
+                                item.id()
+                            )
+                        })?;
+                        let template = whole
+                            .template(&name)
+                            .or_else(|| net.template(&name))
+                            .cloned()
+                            .ok_or_else(|| format!("template `{name}` is missing"))?;
+                        for (key, value) in values {
+                            let Some(parameter) =
+                                template.parameters.iter().find(|p| p.name == *key)
+                            else {
+                                let known: Vec<&str> = template
+                                    .parameters
+                                    .iter()
+                                    .map(|p| p.name.as_str())
+                                    .collect();
+                                return Err(format!(
+                                    "`{name}` has no parameter `{key}`; its parameters: {}",
+                                    known.join(", ")
+                                ));
+                            };
+                            if value.is_null() {
+                                net.objects[i].values.remove(key);
+                            } else {
+                                let v = parameter_value(parameter.target, value)
+                                    .map_err(|e| format!("parameter `{key}`: {e}"))?;
+                                net.objects[i].values.insert(key.clone(), v);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "move" => {
+            #[allow(clippy::cast_possible_truncation)]
+            let d = Vec2::new(
+                number(op, "dx")?.unwrap_or(0.0) as f32,
+                number(op, "dy")?.unwrap_or(0.0) as f32,
+            );
+            let mut nodes = Vec::new();
+            for name in names(op, "items")? {
+                match batch.item(net, &name)? {
+                    Item::Object(o) => {
+                        nodes.extend(diagram::members(net, ObjectId(index(o))));
+                    }
+                    item => {
+                        guard(net, item)?;
+                        nodes.extend(item.node());
+                    }
+                }
+            }
+            nodes.sort_by_key(|n| node_id(*n));
+            nodes.dedup();
+            for node in nodes {
+                let p = node.position(net);
+                node.set_position(net, p + d);
+            }
+        }
+        "remove" => {
+            let with_nodes = op
+                .get("with_nodes")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            for name in names(op, "items")? {
+                // Removed earlier in the batch: nothing more to do.
+                let item = match batch.item(net, &name) {
+                    Ok(item) => item,
+                    Err(e) if e.contains("removed earlier") => continue,
+                    Err(e) => return Err(e),
+                };
+                if !matches!(item, Item::Object(_)) {
+                    guard(net, item)?;
+                }
+                batch.remove(net, item, with_nodes)?;
+            }
+        }
+        "add_object" => {
+            if batch.template {
+                return Err("a template's net has no objects".to_owned());
+            }
+            let mut nodes = Vec::new();
+            for name in names(op, "members")? {
+                let item = batch.item(net, &name)?;
+                guard(net, item)?;
+                nodes.push(
+                    item.node()
+                        .ok_or_else(|| format!("{} is not a node", item.id()))?,
+                );
+            }
+            let o = diagram::make_object(net, &nodes);
+            if let Some(name) = text(op, "name") {
+                name.clone_into(&mut net.objects[o.0 as usize].name);
+            }
+            if let Some(p) = integer(op, "priority")? {
+                net.objects[o.0 as usize].priority = p;
+            }
+            batch.remember(op, Item::Object(o.0 as usize))?;
+        }
+        "set_owner" => {
+            let object = match op.get("object") {
+                Some(Value::Null) | None => None,
+                Some(_) => owner(batch, net)?,
+            };
+            for name in names(op, "items")? {
+                let item = batch.item(net, &name)?;
+                guard(net, item)?;
+                item.node()
+                    .ok_or_else(|| format!("{} is not a node", item.id()))?
+                    .set_object(net, object);
+            }
+        }
+        "add_reference" => {
+            let place = batch.place(net, required(op, "place")?)?;
+            let object = owner(batch, net)?;
+            let r = diagram::add_reference(net, diagram::place_id(place), object);
+            if let (Some(_), Some(_)) = (number(op, "x")?, number(op, "y")?) {
+                Node::Place(r).set_position(net, at(op)?);
+            }
+            batch.remember(op, Item::Place(r.0 as usize))?;
+        }
+        "link" => {
+            let reference = batch.place(net, required(op, "reference")?)?;
+            let place = batch.place(net, required(op, "place")?)?;
+            if unconnected_input(net, reference) {
+                // An input of an instance becomes a reference to the place outside.
+                let r = diagram::place_id(reference);
+                let target = net.resolve(diagram::place_id(place));
+                if Node::Place(target).object(net) == Node::Place(r).object(net) {
+                    return Err(format!(
+                        "p{place} is in the same object: an input connects to a place outside"
+                    ));
+                }
+                net.places[reference].reference = Some(target);
+                return Ok(());
+            }
+            if net.places[reference].reference.is_none() {
+                return Err(format!(
+                    "p{reference} is not a reference place nor an unconnected input of an \
+                     instance: add a reference place with add_reference"
+                ));
+            }
+            match diagram::link(net, diagram::place_id(reference), diagram::place_id(place)) {
+                diagram::Link::BothReal => {
+                    return Err("neither place is a reference place".to_owned());
+                }
+                diagram::Link::Linked { .. } | diagram::Link::Already => {}
+            }
+        }
+        "duplicate_object" => {
+            let o = batch.object(net, required(op, "object")?)?;
+            #[allow(clippy::cast_possible_truncation)]
+            let d = Vec2::new(
+                number(op, "dx")?.unwrap_or(0.0) as f32,
+                number(op, "dy")?.unwrap_or(200.0) as f32,
+            );
+            let copy = diagram::duplicate_object(net, ObjectId(index(o)), d)
+                .ok_or_else(|| format!("o{o} could not be copied"))?;
+            batch.remember(op, Item::Object(copy.0 as usize))?;
+        }
+        "rename_model" => {
+            required(op, "name")?.clone_into(&mut net.name);
+        }
+        "set_input" | "set_parameter" => {
+            let Some(template) = template else {
+                return Err(format!("`{kind}` is for a template's net: give `template`"));
+            };
+            template.net = net.clone();
+            crate::templates::tidy_template(template);
+            *net = template.net.clone();
+            let on = op
+                .get(if kind == "set_input" { "input" } else { "on" })
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            if kind == "set_input" {
+                let p = batch.place(net, required(op, "place")?)?;
+                let role = net.places[p].role.ok_or("the place has no role")?;
+                if on && !template.inputs.contains(&role) {
+                    template.inputs.push(role);
+                } else if !on {
+                    template.inputs.retain(|&r| r != role);
+                }
+            } else {
+                let item = batch.item(net, required(op, "item")?)?;
+                let field = required(op, "field")?;
+                let role_t = |i: usize| net.transitions[i].role.ok_or("no role");
+                let target = match (item, field) {
+                    (Item::Transition(i), "delay") => ParameterTarget::Delay {
+                        transition: role_t(i)?,
+                    },
+                    (Item::Transition(i), "priority") => ParameterTarget::Priority {
+                        transition: role_t(i)?,
+                    },
+                    (Item::Transition(i), "channels") => ParameterTarget::Channels {
+                        transition: role_t(i)?,
+                    },
+                    (Item::Place(i), "tokens") => ParameterTarget::Tokens {
+                        place: net.places[i].role.ok_or("no role")?,
+                    },
+                    (Item::Arc(i), "weight") => {
+                        let a = &net.arcs[i];
+                        ParameterTarget::Weight {
+                            place: net.places[a.place.0 as usize].role.ok_or("no role")?,
+                            transition: role_t(a.transition.0 as usize)?,
+                            direction: a.direction,
+                        }
+                    }
+                    _ => {
+                        return Err(format!(
+                            "no parameter `{field}` for {}: delay, priority, channels of a \
+                             transition; tokens of a place; weight of an arc",
+                            item.id()
+                        ));
+                    }
+                };
+                crate::templates::set_parameter(template, target, on);
+                if on
+                    && let Some(name) = text(op, "name")
+                    && let Some(k) = crate::templates::parameter_for(template, target)
+                {
+                    name.clone_into(&mut template.parameters[k].name);
+                }
+            }
+            template.net = net.clone();
+        }
+        other => return Err(format!("unknown operation `{other}`")),
+    }
+    Ok(())
+}
+
+// ---- the window's side --------------------------------------------------------------------
+
+/// Pictures to draw, from the tools' words.
+fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
+    let mut settings = crate::export::Settings {
+        textbook: text(args, "style") != Some("canvas"),
+        net: items.contains(&"net"),
+        model: items.contains(&"model"),
+        objects: items.contains(&"objects"),
+        templates: items.contains(&"templates") || items.contains(&"template"),
+        scheme: items.contains(&"links"),
+        png: text(args, "format") != Some("svg"),
+        transparent: args
+            .get("transparent")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        ..crate::export::Settings::default()
+    };
+    if let Some(scale) = args.get("scale").and_then(Value::as_f64) {
+        #[allow(clippy::cast_possible_truncation)]
+        let scale = scale.clamp(0.25, 4.0) as f32;
+        settings.scale = scale;
+    }
+    settings
+}
+
+impl App {
+    /// Runs the tool calls that came in, as the user's edits are.
+    pub(crate) fn serve_mcp(&mut self, ctx: &egui::Context) {
+        loop {
+            let Some(server) = &self.mcp else {
+                return;
+            };
+            let Ok(call) = server.calls.try_recv() else {
+                return;
+            };
+            let result = self.run_tool(ctx, &call.tool, &call.arguments);
+            match &result {
+                Ok(_) => self.info(format!("AI assistant: {}.", call.tool.replace('_', " "))),
+                Err(e) => self.error(format!("AI assistant: {} failed: {e}", call.tool)),
+            }
+            let _ = call.reply.send(result);
+        }
+    }
+
+    pub(crate) fn run_tool(
+        &mut self,
+        ctx: &egui::Context,
+        tool: &str,
+        args: &Value,
+    ) -> Result<Output, String> {
+        let changes = !matches!(
+            tool,
+            "get_model"
+                | "validate_model"
+                | "list_templates"
+                | "simulate_model"
+                | "render_model"
+                | "export_pictures"
+        );
+        if changes && self.mode != Mode::Edit {
+            self.set_mode(Mode::Edit);
+        }
+        match tool {
+            "get_model" => self.tool_get(args),
+            "edit_model" => self.tool_edit(args),
+            "apply_model" => self.tool_apply(args),
+            "validate_model" => Ok(Output::Json(self.tool_validate())),
+            "undo_model" => {
+                let redo = args.get("redo").and_then(Value::as_bool).unwrap_or(false);
+                let steps = args
+                    .get("steps")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1)
+                    .min(200);
+                self.commit_history();
+                let done = (0..steps).take_while(|_| self.step_history(redo)).count();
+                Ok(Output::Json(json!({
+                    "steps": done,
+                    "revision": revision(&self.document()),
+                })))
+            }
+            "list_templates" => Ok(Output::Json(self.tool_templates())),
+            "insert_template" => self.tool_insert(args),
+            "make_template" => self.tool_make_template(args),
+            "simulate_model" => self.tool_simulate(args),
+            "render_model" => self.tool_render(ctx, args),
+            "export_pictures" => self.tool_export(ctx, args),
+            "open_model" => {
+                let path = PathBuf::from(required(args, "path")?);
+                self.refuse_unsaved(args)?;
+                let warnings = self.open_file(path)?;
+                Ok(Output::Json(json!({
+                    "opened": self.file().map(|p| p.display().to_string()),
+                    "warnings": warnings,
+                    "revision": revision(&self.document()),
+                })))
+            }
+            "save_model" => {
+                let path = match text(args, "path") {
+                    Some(p) => PathBuf::from(p),
+                    None => self
+                        .file()
+                        .map(std::path::Path::to_path_buf)
+                        .ok_or("the net has no file yet: give `path`")?,
+                };
+                self.save_file(path.clone())?;
+                Ok(Output::Json(json!({ "saved": path.display().to_string() })))
+            }
+            "new_model" => {
+                self.refuse_unsaved(args)?;
+                let mut net = Net::new(text(args, "name").unwrap_or("Untitled"));
+                net.name = net.name.trim().to_owned();
+                self.load_new(net);
+                Ok(Output::Json(
+                    json!({ "revision": revision(&self.document()) }),
+                ))
+            }
+            other => Err(format!("unknown tool `{other}`")),
+        }
+    }
+
+    /// The window telling how to connect an AI assistant.
+    pub(crate) fn mcp_window(&mut self, ctx: &egui::Context) {
+        if !self.mcp_help {
+            return;
+        }
+        let exe = std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| "petri-illustrator".to_owned());
+        let state = self
+            .mcp
+            .as_ref()
+            .map_or_else(|| Err("off".to_owned()), |s| s.state.clone());
+        let desktop = serde_json::to_string_pretty(&json!({
+            "mcpServers": { "petri-illustrator": { "command": exe, "args": ["--mcp-stdio"] } }
+        }))
+        .unwrap_or_default();
+        let code = format!("claude mcp add petri-illustrator -- \"{exe}\" --mcp-stdio");
+        let mut open = self.mcp_help;
+        egui::Window::new("Connect an AI assistant")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                match &state {
+                    Ok(address) => ui.label(format!("This window serves MCP at {address}.")),
+                    Err(e) => {
+                        ui.colored_label(ui.visuals().error_fg_color, format!("MCP is off: {e}"))
+                    }
+                };
+                ui.label(
+                    "An assistant connected to it can read and edit the net open here, make \
+                     templates, simulate, save and export pictures. Every change shows at once \
+                     and can be undone.",
+                );
+                ui.add_space(8.0);
+                ui.strong("Claude Desktop");
+                ui.label("Add to claude_desktop_config.json (Settings → Developer → Edit Config):");
+                copyable(ui, &desktop);
+                ui.add_space(8.0);
+                ui.strong("Claude Code");
+                copyable(ui, &code);
+                ui.add_space(8.0);
+                ui.label(
+                    "The assistant starts this program with --mcp-stdio; it passes messages on \
+                     to this window, and opens the window if it is closed. Another port: set \
+                     PETRI_ILLUSTRATOR_MCP_PORT.",
+                );
+            });
+        self.mcp_help = open;
+    }
+
+    fn refuse_unsaved(&self, args: &Value) -> Result<(), String> {
+        let discard = args
+            .get("discard_unsaved")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if self.unsaved() && !discard {
+            return Err("the net has unsaved changes: save_model first, or pass \
+                        discard_unsaved: true (ask the user)"
+                .to_owned());
+        }
+        Ok(())
+    }
+
+    fn check_revision(&self, args: &Value) -> Result<(), String> {
+        if let Some(expected) = text(args, "expected_revision") {
+            let now = revision(&self.document());
+            if expected != now {
+                return Err(format!(
+                    "the net changed since revision {expected} (now {now}): read it again with \
+                     get_model"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts `document` in place as one undo step.
+    fn replace_document(&mut self, document: Net) {
+        self.commit_history();
+        self.selection.clear();
+        self.set_document(document);
+        self.commit_history();
+    }
+
+    fn tool_get(&self, args: &Value) -> Result<Output, String> {
+        let document = self.document();
+        if text(args, "format") == Some("native") {
+            let native: Value =
+                serde_json::from_str(&petri_io::to_json(&document).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            return Ok(Output::Json(json!({
+                "revision": revision(&document),
+                "model": native,
+            })));
+        }
+        let mut v = match text(args, "template") {
+            Some(name) => describe_template(
+                document
+                    .template(name)
+                    .ok_or_else(|| format!("the net has no template `{name}`"))?,
+                &document,
+            ),
+            None => describe(&document),
+        };
+        v["revision"] = json!(revision(&document));
+        v["file"] = json!(self.file().map(|p| p.display().to_string()));
+        v["unsaved"] = json!(self.unsaved());
+        v["templates"] = json!(
+            document
+                .templates
+                .iter()
+                .map(|t| t.name.clone())
+                .collect::<Vec<_>>()
+        );
+        v["library"] = json!(
+            self.library
+                .iter()
+                .map(|t| t.name.clone())
+                .collect::<Vec<_>>()
+        );
+        v["arc_kinds"] = json!(self.registry.ids().collect::<Vec<_>>());
+        Ok(Output::Json(v))
+    }
+
+    fn tool_edit(&mut self, args: &Value) -> Result<Output, String> {
+        self.check_revision(args)?;
+        let operations = args
+            .get("operations")
+            .and_then(Value::as_array)
+            .ok_or("`operations` (a list) is required")?;
+        let mut document = self.document();
+        let whole = document.clone();
+        let scope = text(args, "template");
+        let mut template = match scope {
+            Some(name) => Some(
+                document
+                    .template(name)
+                    .cloned()
+                    .ok_or_else(|| format!("the net has no template `{name}`"))?,
+            ),
+            None => None,
+        };
+        let mut net = template
+            .as_ref()
+            .map_or_else(|| document.clone(), |t| t.net.clone());
+        let mut batch = Batch::new(&net, template.is_some());
+        for (k, op) in operations.iter().enumerate() {
+            apply(
+                &mut net,
+                &mut batch,
+                op,
+                &self.registry,
+                template.as_mut(),
+                &whole,
+            )
+            .map_err(|e| {
+                format!(
+                    "operation {k} ({}) failed: {e}. Nothing was changed.",
+                    text(op, "op").unwrap_or("?")
+                )
+            })?;
+        }
+        match (&mut template, scope) {
+            (Some(template), Some(name)) => {
+                template.net = net;
+                crate::templates::tidy_template(template);
+                if let Some(slot) = document.templates.iter_mut().find(|t| t.name == name) {
+                    *slot = template.clone();
+                }
+            }
+            _ => document = net,
+        }
+        crate::templates::derive_all(&mut document);
+        document.validate(&self.registry).map_err(|e| {
+            format!("the result would not be a valid net: {e}. Nothing was changed.")
+        })?;
+        self.replace_document(document);
+        let created: Map<String, Value> = batch
+            .keys
+            .iter()
+            .map(|(k, item)| (k.clone(), json!(item.id())))
+            .collect();
+        Ok(Output::Json(json!({
+            "revision": revision(&self.document()),
+            "operations": operations.len(),
+            "created": created,
+        })))
+    }
+
+    fn tool_apply(&mut self, args: &Value) -> Result<Output, String> {
+        self.check_revision(args)?;
+        let model = args.get("model").ok_or("`model` is required")?;
+        let text = match model {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let mut net = petri_io::from_json(&text).map_err(|e| e.to_string())?;
+        crate::templates::adopt_linked_copies(&mut net);
+        crate::templates::derive_all(&mut net);
+        net.validate(&self.registry)
+            .map_err(|e| format!("not a valid net: {e}"))?;
+        self.replace_document(net);
+        Ok(Output::Json(
+            json!({ "revision": revision(&self.document()) }),
+        ))
+    }
+
+    fn tool_validate(&self) -> Value {
+        let net = self.document();
+        let error = net.validate(&self.registry).err().map(|e| e.to_string());
+        let mut warnings = Vec::new();
+        for node in diagram::nodes(&net) {
+            let used = net.arcs.iter().any(|a| match node {
+                Node::Place(p) => net.resolve(a.place) == net.resolve(p),
+                Node::Transition(t) => a.transition == t,
+            }) || matches!(node, Node::Place(p) if net.places.iter().any(|q| q.reference == Some(p)));
+            if !used {
+                warnings.push(format!(
+                    "{} ({}) has no arcs",
+                    node_id(node),
+                    qualified(&net, node)
+                ));
+            }
+        }
+        for (i, _) in net.transitions.iter().enumerate() {
+            let t = diagram::transition_id(i);
+            let fed = net.arcs.iter().any(|a| {
+                a.transition == t && a.direction == Direction::Input && a.kind != "inhibitor"
+            });
+            let feeds = net.arcs.iter().any(|a| a.transition == t);
+            if feeds && !fed {
+                warnings.push(format!(
+                    "t{i} ({}) takes no tokens: it can fire again and again at once unless its \
+                     delay holds it",
+                    transition_name(&net, i)
+                ));
+            }
+        }
+        json!({
+            "valid": error.is_none(),
+            "error": error,
+            "warnings": warnings,
+            "revision": revision(&net),
+        })
+    }
+
+    fn tool_templates(&self) -> Value {
+        let document = self.document();
+        let describe = |t: &Template, where_: &str| {
+            json!({
+                "name": t.name,
+                "in": where_,
+                "places": t.net.places.len(),
+                "transitions": t.net.transitions.len(),
+                "inputs": t.inputs.iter().filter_map(|&r| t.net.places.iter().find(|p| p.role == Some(r)).map(|p| p.name.clone())).collect::<Vec<_>>(),
+                "parameters": t.parameters.iter().map(|p| json!({
+                    "name": p.name,
+                    "default": crate::templates::template_value(t, p),
+                })).collect::<Vec<_>>(),
+                "instances": crate::templates::instances(&document, &t.name).into_iter().map(|o| document.objects[o.0 as usize].name.clone()).collect::<Vec<_>>(),
+            })
+        };
+        let mut list: Vec<Value> = document
+            .templates
+            .iter()
+            .map(|t| describe(t, "net"))
+            .collect();
+        list.extend(
+            self.library
+                .iter()
+                .filter(|t| document.template(&t.name).is_none())
+                .map(|t| describe(t, "library")),
+        );
+        json!({ "templates": list })
+    }
+
+    fn tool_insert(&mut self, args: &Value) -> Result<Output, String> {
+        self.check_revision(args)?;
+        let name = required(args, "template")?;
+        let mut document = self.document();
+        if document.template(name).is_none() {
+            let stored = self
+                .library
+                .iter()
+                .find(|t| t.name == name)
+                .cloned()
+                .ok_or_else(|| format!("no template `{name}` in the net or the library"))?;
+            document.templates.push(stored);
+        }
+        let index = document
+            .templates
+            .iter()
+            .position(|t| t.name == name)
+            .ok_or("the template is missing")?;
+        let object = crate::templates::place_instance(&mut document, index, at(args)?)
+            .ok_or("the instance could not be placed")?;
+        let o = object.0 as usize;
+        if let Some(new_name) = text(args, "name") {
+            new_name.clone_into(&mut document.objects[o].name);
+        }
+        if let Some(values) = args.get("values") {
+            let mut batch = Batch::new(&document, false);
+            let op = json!({ "op": "update", "item": format!("o{o}"), "values": values });
+            let whole = document.clone();
+            apply(&mut document, &mut batch, &op, &self.registry, None, &whole)?;
+            crate::templates::derive_all(&mut document);
+        }
+        document
+            .validate(&self.registry)
+            .map_err(|e| e.to_string())?;
+        self.replace_document(document);
+        let document = self.document();
+        let members: Vec<Value> = diagram::members(&document, object)
+            .into_iter()
+            .map(|n| json!({ "id": node_id(n), "name": qualified(&document, n) }))
+            .collect();
+        let inputs: Vec<String> = diagram::members(&document, object)
+            .into_iter()
+            .filter_map(|n| match n {
+                Node::Place(p) if unconnected_input(&document, p.0 as usize) => Some(node_id(n)),
+                _ => None,
+            })
+            .collect();
+        Ok(Output::Json(json!({
+            "object": format!("o{o}"),
+            "name": document.objects[o].name,
+            "members": members,
+            "unconnected_inputs": inputs,
+            "inputs_note": "connect each input to a place outside the object with edit_model link {reference: <input>, place: <place>}",
+            "revision": revision(&document),
+        })))
+    }
+
+    fn tool_make_template(&mut self, args: &Value) -> Result<Output, String> {
+        self.check_revision(args)?;
+        let mut document = self.document();
+        let batch = Batch::new(&document, false);
+        let o = batch.object(&document, required(args, "object")?)?;
+        if document.objects[o].template.is_some() {
+            return Err(format!("o{o} is an instance already"));
+        }
+        let (index, carried) = crate::templates::from_object(&mut document, ObjectId(index(o)))
+            .ok_or("the object could not become a template")?;
+        if let Some(name) = text(args, "name") {
+            crate::templates::rename_template(&mut document, index, name);
+        }
+        crate::templates::derive_all(&mut document);
+        let template = document.templates[index].clone();
+        self.replace_document(document);
+        if args
+            .get("library")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            match self.library.iter_mut().find(|t| t.name == template.name) {
+                Some(stored) => *stored = template.clone(),
+                None => self.library.push(template.clone()),
+            }
+        }
+        Ok(Output::Json(json!({
+            "template": template.name,
+            "dropped_arcs": carried.dropped_arcs,
+            "revision": revision(&self.document()),
+        })))
+    }
+
+    fn tool_simulate(&mut self, args: &Value) -> Result<Output, String> {
+        let time = number(args, "time")?.ok_or("`time` is required")?;
+        if time <= 0.0 || !time.is_finite() {
+            return Err("`time` must be above 0".to_owned());
+        }
+        let warmup = number(args, "warmup")?.unwrap_or(0.0).max(0.0);
+        let seed = args.get("seed").and_then(Value::as_u64).unwrap_or(1);
+        let runs = args
+            .get("runs")
+            .and_then(Value::as_u64)
+            .unwrap_or(1)
+            .clamp(1, 100);
+        let net = self.document();
+        net.validate(&self.registry)
+            .map_err(|e| format!("the net cannot run: {e}"))?;
+        let mut place_means: Vec<Vec<f64>> = vec![Vec::new(); net.places.len()];
+        let mut place_max = vec![0_u64; net.places.len()];
+        let mut busy: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
+        let mut ends: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
+        let mut last = None;
+        for run in 0..runs {
+            let mut sim = petri_sim::Simulation::new(&net, &self.registry, seed + run)
+                .map_err(|e| e.to_string())?;
+            sim.set_warmup(warmup);
+            let reached = sim
+                .run_until_bounded(time, &self.registry, 50_000_000)
+                .map_err(|e| e.to_string())?;
+            if !reached {
+                return Err(format!(
+                    "stopped at time {:.3} after 50 million steps: the net may fire endlessly \
+                     at one moment (a transition with no delay that needs no tokens)",
+                    sim.time()
+                ));
+            }
+            let stats = sim.statistics();
+            for (i, s) in stats.places.iter().enumerate() {
+                place_means[i].push(s.mean);
+                place_max[i] = place_max[i].max(s.max);
+            }
+            for (i, s) in stats.transitions.iter().enumerate() {
+                busy[i].push(s.busy);
+                #[allow(clippy::cast_precision_loss)]
+                ends[i].push(s.ends as f64);
+            }
+            last = Some(sim.marking().as_slice().to_vec());
+        }
+        let last = last.unwrap_or_default();
+        let summary = |values: &[f64]| -> Value {
+            #[allow(clippy::cast_precision_loss)]
+            let n = values.len() as f64;
+            let mean = values.iter().sum::<f64>() / n;
+            if values.len() > 1 {
+                let sd =
+                    (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+                json!({ "mean": round(mean), "sd": round(sd) })
+            } else {
+                json!(round(mean))
+            }
+        };
+        let places: Vec<Value> = net
+            .places
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.reference.is_none())
+            .map(|(i, _)| {
+                json!({
+                    "id": format!("p{i}"),
+                    "name": place_name(&net, i),
+                    "mean_tokens": summary(&place_means[i]),
+                    "max_tokens": place_max[i],
+                    "tokens_at_end": last.get(i),
+                })
+            })
+            .collect();
+        let transitions: Vec<Value> = (0..net.transitions.len())
+            .map(|i| {
+                json!({
+                    "id": format!("t{i}"),
+                    "name": transition_name(&net, i),
+                    "busy": summary(&busy[i]),
+                    "firings": summary(&ends[i]),
+                })
+            })
+            .collect();
+        Ok(Output::Json(json!({
+            "time": time,
+            "measured_from": warmup,
+            "runs": runs,
+            "seeds": format!("{seed}..{}", seed + runs - 1),
+            "places": places,
+            "transitions": transitions,
+            "notes": "mean_tokens is time-weighted; busy is the mean number of firings in progress (for one channel, the share of time firing); firings counts firings that ended in the measured time",
+        })))
+    }
+
+    fn tool_render(&mut self, ctx: &egui::Context, args: &Value) -> Result<Output, String> {
+        let view = text(args, "view").unwrap_or("model");
+        let document = self.document();
+        let (item, only) = match view {
+            "template" => {
+                let name = required(args, "template")?;
+                document
+                    .template(name)
+                    .ok_or_else(|| format!("the net has no template `{name}`"))?;
+                ("templates", Some(name.to_owned()))
+            }
+            "net" => ("net", None),
+            "links" => ("links", None),
+            _ if document.objects.is_empty() => ("net", None),
+            _ => ("model", None),
+        };
+        let mut settings = picture_settings(args, &[item]);
+        settings.png = true;
+        let scale = args
+            .get("scale")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0)
+            .clamp(0.25, 2.0);
+        let pictures = self.draw_pictures(ctx, &document, &settings, only.as_deref());
+        let picture = pictures
+            .first()
+            .ok_or("the net is empty: nothing to draw")?;
+        #[allow(clippy::cast_possible_truncation)]
+        let png = picture.png(Some(Color32::WHITE), scale as f32)?;
+        Ok(Output::Image {
+            png,
+            note: format!(
+                "{view} of {} ({} × {} units, at {scale}×), revision {}",
+                document.name,
+                picture.size.x.round(),
+                picture.size.y.round(),
+                revision(&document)
+            ),
+        })
+    }
+
+    fn tool_export(&mut self, ctx: &egui::Context, args: &Value) -> Result<Output, String> {
+        let folder = PathBuf::from(required(args, "folder")?);
+        if !folder.is_absolute() {
+            return Err("`folder` must be an absolute path".to_owned());
+        }
+        let items: Vec<String> = match args.get("items") {
+            Some(_) => names(args, "items")?,
+            None => vec!["net".into(), "model".into(), "templates".into()],
+        };
+        let items: Vec<&str> = items.iter().map(String::as_str).collect();
+        let settings = picture_settings(args, &items);
+        let document = self.document();
+        let pictures = self.draw_pictures(ctx, &document, &settings, None);
+        if pictures.is_empty() {
+            return Err("nothing to export: the net is empty or has no such items".to_owned());
+        }
+        let targets = crate::export::layout(&folder, pictures, settings.extension());
+        crate::export::write(&targets, &settings, |_, _| {})?;
+        let files: Vec<String> = targets
+            .iter()
+            .map(|(p, _)| p.display().to_string())
+            .collect();
+        Ok(Output::Json(json!({ "files": files })))
+    }
+}
+
+/// Text to copy, with a button that copies it.
+fn copyable(ui: &mut egui::Ui, text: &str) {
+    ui.horizontal(|ui| {
+        let mut shown = text.to_owned();
+        ui.add(
+            egui::TextEdit::multiline(&mut shown)
+                .code_editor()
+                .desired_rows(1)
+                .desired_width(420.0),
+        );
+        if ui.button("Copy").clicked() {
+            ui.ctx().copy_text(text.to_owned());
+        }
+    });
+}
+
+/// Whether place `i` is an input of a template instance that is not connected yet (a place of
+/// the instance's own until linked to a place outside).
+fn unconnected_input(net: &Net, i: usize) -> bool {
+    let place = &net.places[i];
+    place.reference.is_none()
+        && place.object.is_some_and(|o| {
+            crate::templates::template_of(net, o)
+                .is_some_and(|t| place.role.is_some_and(|r| t.inputs.contains(&r)))
+        })
+}
+
+fn qualified(net: &Net, node: Node) -> String {
+    match node {
+        Node::Place(p) => net.qualified_place_name(p),
+        Node::Transition(t) => net.qualified_transition_name(t),
+    }
+}
+
+fn round(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn in_frame<R>(f: impl FnOnce(&egui::Context) -> R) -> R {
+        let ctx = egui::Context::default();
+        let mut f = Some(f);
+        let mut out = None;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            if let Some(f) = f.take() {
+                out = Some(f(ui.ctx()));
+            }
+        });
+        output.textures_delta.clear();
+        out.unwrap()
+    }
+
+    fn call(app: &mut App, tool: &str, args: Value) -> Result<Value, String> {
+        in_frame(|ctx| app.run_tool(ctx, tool, &args)).map(|o| match o {
+            Output::Json(v) => v,
+            Output::Image { note, .. } => json!({ "image": note }),
+        })
+    }
+
+    fn rev(app: &App) -> String {
+        revision(&app.document())
+    }
+
+    /// A generator and a queue in objects of their own, built by tools.
+    fn built() -> App {
+        let mut app = App::default();
+        let r = rev(&app);
+        call(&mut app, "edit_model", json!({
+            "expected_revision": r,
+            "operations": [
+                { "op": "rename_model", "name": "Shop" },
+                { "op": "add_place", "key": "$ready", "name": "Ready", "tokens": 1, "x": 0, "y": 0 },
+                { "op": "add_transition", "key": "$emit", "name": "Emit", "x": 100, "y": 0, "delay": { "law": "exponential", "mean": 2.0 } },
+                { "op": "add_arc", "from": "$ready", "to": "$emit" },
+                { "op": "add_arc", "from": "$emit", "to": "$ready" },
+                { "op": "add_object", "key": "$gen", "name": "Generator", "members": ["$ready", "$emit"] },
+                { "op": "add_place", "key": "$queue", "name": "Queue", "x": 400, "y": 0 },
+                { "op": "add_transition", "key": "$serve", "name": "Serve", "x": 500, "y": 0, "delay": 1.5 },
+                { "op": "add_place", "key": "$done", "name": "Done", "x": 600, "y": 0 },
+                { "op": "add_arc", "from": "$queue", "to": "$serve" },
+                { "op": "add_arc", "from": "$serve", "to": "$done" },
+                { "op": "add_object", "key": "$q", "name": "Server", "members": ["$queue", "$serve", "$done"] },
+                { "op": "add_reference", "key": "$out", "place": "$queue", "object": "$gen", "x": 200, "y": 0 },
+                { "op": "add_arc", "from": "$emit", "to": "$out" },
+            ],
+        }))
+        .unwrap();
+        app
+    }
+
+    #[test]
+    fn a_batch_builds_objects_linked_by_a_reference() {
+        let app = built();
+        let net = app.document();
+        assert_eq!(net.name, "Shop");
+        assert_eq!(net.places.len(), 4);
+        assert_eq!(net.objects.len(), 2);
+        let out = net
+            .places
+            .iter()
+            .position(|p| p.reference.is_some())
+            .unwrap();
+        assert_eq!(net.place_name(diagram::place_id(out)), "Queue");
+        assert!(net.validate(&app.registry).is_ok());
+    }
+
+    #[test]
+    fn get_model_gives_ids_and_the_revision() {
+        let mut app = built();
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(model["revision"], json!(rev(&app)));
+        assert_eq!(model["places"][0]["id"], "p0");
+        assert_eq!(model["objects"][1]["name"], "Server");
+        assert_eq!(model["transitions"][0]["delay"]["law"], "exponential");
+        let native = call(&mut app, "get_model", json!({ "format": "native" })).unwrap();
+        assert_eq!(native["model"]["format"], "petri-illustrator");
+    }
+
+    #[test]
+    fn a_stale_or_failing_batch_changes_nothing() {
+        let mut app = built();
+        let before = app.document();
+        let stale = call(
+            &mut app,
+            "edit_model",
+            json!({
+                "expected_revision": "0000000000000000",
+                "operations": [{ "op": "rename_model", "name": "X" }],
+            }),
+        );
+        assert!(stale.unwrap_err().contains("changed since"));
+        let failing = call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [
+                    { "op": "rename_model", "name": "X" },
+                    { "op": "add_arc", "from": "Ready", "to": "Queue" },
+                ],
+            }),
+        );
+        let e = failing.unwrap_err();
+        assert!(e.contains("operation 1 (add_arc)"), "{e}");
+        assert!(
+            e.contains("several") || e.contains("place and a transition"),
+            "{e}"
+        );
+        assert_eq!(app.document(), before);
+    }
+
+    #[test]
+    fn arcs_across_objects_are_refused_with_the_way_to_do_it() {
+        let mut app = built();
+        let e = call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [{ "op": "add_arc", "from": "Ready", "to": "Serve" }],
+            }),
+        )
+        .unwrap_err();
+        assert!(e.contains("add_reference"), "{e}");
+    }
+
+    #[test]
+    fn removals_keep_later_ids_meaning_what_was_read() {
+        let mut app = built();
+        // p0 Ready, p1 Queue (with its reference), t1 Serve, p2 Done.
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        let done = model["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "Done")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [
+                    { "op": "remove", "items": ["p0"] },
+                    { "op": "update", "item": done, "tokens": 3 },
+                ],
+            }),
+        )
+        .unwrap();
+        let net = app.document();
+        let done = net.places.iter().find(|p| p.name == "Done").unwrap();
+        assert_eq!(done.initial_tokens, 3);
+        assert!(net.places.iter().all(|p| p.name != "Ready"));
+    }
+
+    #[test]
+    fn an_edit_is_one_undo_step() {
+        let mut app = built();
+        let before = app.document();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [
+                    { "op": "update", "item": "Ready", "tokens": 5 },
+                    { "op": "move", "items": ["Server"], "dx": 100, "dy": 0 },
+                ],
+            }),
+        )
+        .unwrap();
+        assert_ne!(app.document(), before);
+        let undone = call(&mut app, "undo_model", json!({})).unwrap();
+        assert_eq!(undone["steps"], 1);
+        assert_eq!(app.document(), before);
+    }
+
+    #[test]
+    fn templates_are_made_placed_and_parameterized() {
+        let mut app = built();
+        let made = call(&mut app, "make_template", json!({ "object": "Server" })).unwrap();
+        assert_eq!(made["template"], "Server");
+        call(&mut app, "edit_model", json!({
+            "template": "Server",
+            "operations": [{ "op": "set_parameter", "item": "Serve", "field": "delay", "on": true, "name": "service" }],
+        }))
+        .unwrap();
+        let placed = call(
+            &mut app,
+            "insert_template",
+            json!({
+                "template": "Server", "x": 500, "y": 300,
+                "values": { "service": { "law": "constant", "value": 7.0 } },
+            }),
+        )
+        .unwrap();
+        let net = app.document();
+        let o = placed["object"].as_str().unwrap()[1..]
+            .parse::<usize>()
+            .unwrap();
+        let serve = diagram::members(&net, ObjectId(index(o)))
+            .into_iter()
+            .find_map(|n| match n {
+                Node::Transition(t) => Some(t),
+                Node::Place(_) => None,
+            })
+            .unwrap();
+        assert_eq!(
+            net.transitions[serve.0 as usize].delay,
+            Delay::Constant { value: 7.0 }
+        );
+        // Editing the instance's nodes is refused, with the way to do it.
+        let e = call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [{ "op": "update", "item": format!("t{}", serve.0), "priority": 3 }],
+            }),
+        )
+        .unwrap_err();
+        assert!(e.contains("edit the template"), "{e}");
+        let list = call(&mut app, "list_templates", json!({})).unwrap();
+        assert_eq!(list["templates"][0]["parameters"][0]["name"], "service");
+    }
+
+    #[test]
+    fn an_input_made_in_the_template_is_linked_in_the_instance() {
+        let mut app = built();
+        call(&mut app, "make_template", json!({ "object": "Server" })).unwrap();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "template": "Server",
+                "operations": [{ "op": "set_input", "place": "Done", "input": true }],
+            }),
+        )
+        .unwrap();
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        let done = model["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "Done")
+            .unwrap();
+        assert_eq!(done["unconnected_input"], true);
+        let done = done["id"].as_str().unwrap().to_owned();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [{ "op": "link", "reference": done, "place": "Ready" }],
+            }),
+        )
+        .unwrap();
+        let net = app.document();
+        let done = net.places.iter().position(|p| p.name == "Done").unwrap();
+        assert_eq!(net.place_name(diagram::place_id(done)), "Ready");
+    }
+
+    #[test]
+    fn a_simulation_reports_places_and_transitions() {
+        let mut app = built();
+        let stats = call(
+            &mut app,
+            "simulate_model",
+            json!({ "time": 200, "runs": 3 }),
+        )
+        .unwrap();
+        let emit = stats["transitions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "Generator.Emit")
+            .unwrap();
+        // About 100 clients in 200 time units, one every 2.
+        let firings = emit["firings"]["mean"].as_f64().unwrap();
+        assert!((60.0..140.0).contains(&firings), "{firings}");
+        assert!(
+            stats["places"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p["name"] != "Generator.Queue")
+        );
+    }
+
+    #[test]
+    fn validation_warns_of_nodes_without_arcs() {
+        let mut app = built();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [{ "op": "add_place", "name": "Lonely", "x": 0, "y": 200 }],
+            }),
+        )
+        .unwrap();
+        let report = call(&mut app, "validate_model", json!({})).unwrap();
+        assert_eq!(report["valid"], true);
+        assert!(report["warnings"].to_string().contains("Lonely"));
+    }
+
+    #[test]
+    fn render_gives_a_picture_and_export_writes_files() {
+        let mut app = built();
+        let picture = in_frame(|ctx| app.run_tool(ctx, "render_model", &json!({}))).unwrap();
+        let Output::Image { png, note } = picture else {
+            panic!("not an image")
+        };
+        assert!(png.starts_with(b"\x89PNG"));
+        assert!(note.starts_with("model of Shop"));
+        let folder = std::env::temp_dir().join(format!("petri-mcp-{}", std::process::id()));
+        let written = call(
+            &mut app,
+            "export_pictures",
+            json!({
+                "folder": folder.display().to_string(),
+                "items": ["net", "model", "links"],
+                "format": "svg",
+            }),
+        )
+        .unwrap();
+        assert_eq!(written["files"].as_array().unwrap().len(), 3);
+        assert!(folder.join("petri-net.svg").exists());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}

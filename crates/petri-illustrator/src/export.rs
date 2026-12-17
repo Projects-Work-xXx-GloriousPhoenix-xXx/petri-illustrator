@@ -1322,9 +1322,15 @@ impl crate::app::App {
             });
     }
 
-    /// Draws the chosen pictures of `document` and writes them where the user says.
-    fn run_export(&mut self, ctx: &egui::Context, document: &petri_core::Net) {
-        let settings = self.export.clone();
+    /// Draws the pictures `settings` asks for of `document` (of templates, only the one named
+    /// `only_template` if given), whatever tab is shown.
+    pub(crate) fn draw_pictures(
+        &mut self,
+        ctx: &egui::Context,
+        document: &petri_core::Net,
+        settings: &Settings,
+        only_template: Option<&str>,
+    ) -> Vec<Picture> {
         let has_objects = !document.objects.is_empty();
         // Draw from the whole net, whatever tab is shown; put back after.
         let saved = (
@@ -1380,6 +1386,9 @@ impl crate::app::App {
         }
         if settings.templates {
             for (i, template) in document.templates.iter().enumerate() {
+                if only_template.is_some_and(|name| name != template.name) {
+                    continue;
+                }
                 self.net = template.net.clone();
                 self.stash = Some(document.clone());
                 self.tab = Some(i);
@@ -1411,6 +1420,13 @@ impl crate::app::App {
             }));
         }
         (self.net, self.stash, self.tab) = saved;
+        pictures
+    }
+
+    /// Draws the chosen pictures of `document` and writes them where the user says.
+    fn run_export(&mut self, ctx: &egui::Context, document: &petri_core::Net) {
+        let settings = self.export.clone();
+        let mut pictures = self.draw_pictures(ctx, document, &settings, None);
 
         if pictures.is_empty() {
             self.info("Nothing to export: the net is empty.");

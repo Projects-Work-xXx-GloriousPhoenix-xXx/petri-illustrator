@@ -104,6 +104,26 @@ columns as the frames stand, with right-angled lines between ports in lanes in t
 `export::Job` writes the files on a thread of its own (rasterizing is slow) and reports its
 progress to the window; the system fonts are loaded once.
 
+## MCP server
+
+`mcp` is the protocol: a `tiny_http` server on a thread of its own, at `127.0.0.1:8766/mcp`
+(JSON-RPC 2.0 over HTTP POST, single messages and batches; requests with a foreign `Origin` are
+refused). `initialize`, `ping` and `tools/list` are answered there; a `tools/call` is sent over a
+channel to the window, which wakes, runs it in its next frame (`App::serve_mcp`) and sends the
+result back. So a tool works on the same `App` as the user, between two frames, and every change
+it makes is one entry of the history. `--mcp-stdio` runs `mcp::bridge` instead of the window:
+newline-delimited JSON-RPC from standard input is posted to the server and the replies are
+written to standard output; if nothing answers, it starts the window as a detached process and
+waits for it.
+
+`mcp_tools` holds the tools. Elements have ids of the revision read (`p3`, `t0`, `a5`, `o1`);
+the revision is a hash of the document, and an edit given an older one is refused. An
+`edit_model` batch is applied to a copy, with ids mapped as removals shift indexes and new
+elements named by keys; the copy is made consistent with the templates and validated, and only
+then put in place: a failing batch changes nothing. With `template`, the batch edits a
+template's net and its instances follow. Pictures (`render_model`, `export_pictures`) are drawn
+by `export`'s code, the same as *Export picture*.
+
 ## Testing the engine
 
 - Unit tests for each arc kind and for firing.
