@@ -123,6 +123,8 @@ pub(crate) struct App {
     pub(crate) fit_requested: bool,
     /// Show zero delays and priorities under transitions too.
     pub(crate) show_zero_parameters: bool,
+    /// Always show the links of reference places, not only of the selected or hovered ones.
+    pub(crate) show_links: bool,
 
     pub(crate) status: Option<Status>,
     theme: egui::ThemePreference,
@@ -157,6 +159,7 @@ impl Default for App {
             arc_from: None,
             fit_requested: false,
             show_zero_parameters: false,
+            show_links: false,
             status: None,
             theme: egui::ThemePreference::Light,
             pending: None,
@@ -178,6 +181,9 @@ fn is_pnml(path: &Path) -> bool {
 pub(crate) const THEME_KEY: &str = "theme";
 /// Storage key of the recent files.
 pub(crate) const RECENT_KEY: &str = "recent-files";
+/// Storage keys of view options.
+pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
+pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
 
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
@@ -679,6 +685,11 @@ impl App {
                     "Show zero delays and priorities",
                 )
                 .on_hover_text("Under each transition, also d = 0 and p = 0 (hidden by default)");
+                ui.checkbox(&mut self.show_links, "Show links between Petri objects")
+                    .on_hover_text(
+                        "A dashed line from every reference place to the place it stands for; \
+                         otherwise only for the selected or hovered one",
+                    );
                 ui.separator();
                 ui.label("Theme");
                 for (theme, name) in [
@@ -1551,6 +1562,8 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, THEME_KEY, &self.theme);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
+        eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
+        eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
