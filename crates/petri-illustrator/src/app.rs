@@ -130,6 +130,8 @@ pub(crate) struct App {
     pub(crate) mcp: Option<crate::mcp::Server>,
     /// The window telling how to connect an AI assistant.
     pub(crate) mcp_help: bool,
+    /// Minimize the window once it is shown (opened for an AI assistant).
+    pub(crate) start_minimized: bool,
     pub(crate) mode: Mode,
     /// Marking during the token game.
     pub(crate) marking: Marking,
@@ -181,6 +183,7 @@ impl Default for App {
             textbook: false,
             mcp: None,
             mcp_help: false,
+            start_minimized: false,
             mode: Mode::Edit,
             fired: 0,
             sim: crate::simulate::SimPanel::default(),
@@ -1706,6 +1709,11 @@ impl eframe::App for App {
         if ctx.input(|i| i.viewport().close_requested()) && self.dirty() && !self.allow_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(Pending::Quit);
+        }
+        if self.start_minimized && ctx.cumulative_frame_nr() >= 1 {
+            // The window exists only after the first frame.
+            self.start_minimized = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
         self.shortcuts(&ctx);
         self.serve_mcp(&ctx);

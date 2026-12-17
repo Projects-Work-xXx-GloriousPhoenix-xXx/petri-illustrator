@@ -652,7 +652,7 @@ impl App {
                 let t = &net.transitions[t.0 as usize];
                 vec![
                     format!("Priority: {}", t.priority),
-                    crate::canvas::delay_text(t.delay),
+                    crate::canvas::delay_text(&t.delay),
                     format!(
                         "Channels: {}",
                         t.channels.map_or("no limit".to_owned(), |c| c.to_string())
@@ -724,8 +724,8 @@ impl App {
             let own = self.net.objects[o.0 as usize]
                 .values
                 .get(&parameter.name)
-                .copied();
-            let mut value = own.unwrap_or(default);
+                .cloned();
+            let mut value = own.clone().unwrap_or_else(|| default.clone());
             let mut reset = false;
             ui.horizontal(|ui| {
                 ui.label(&parameter.name);
@@ -762,7 +762,7 @@ impl App {
             if reset {
                 values.remove(&parameter.name);
                 self.expected = true;
-            } else if Some(value) != own && value != default {
+            } else if own.as_ref() != Some(&value) && value != default {
                 values.insert(parameter.name.clone(), value);
                 self.expected = true;
             } else if own.is_some() && value == default {

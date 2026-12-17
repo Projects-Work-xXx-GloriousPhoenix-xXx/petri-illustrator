@@ -192,7 +192,9 @@ pub(crate) fn template_value(template: &Template, parameter: &Parameter) -> Opti
     let net = &template.net;
     let transition = |r| transition_by_role(net, r).map(|t| &net.transitions[t.0 as usize]);
     Some(match parameter.target {
-        ParameterTarget::Delay { transition: r } => ParameterValue::Delay(transition(r)?.delay),
+        ParameterTarget::Delay { transition: r } => {
+            ParameterValue::Delay(transition(r)?.delay.clone())
+        }
         ParameterTarget::Priority { transition: r } => {
             ParameterValue::Number(transition(r)?.priority)
         }
@@ -372,7 +374,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 transition.priority = from.priority;
                 transition.label = from.label;
                 transition.orientation = from.orientation;
-                transition.delay = from.delay;
+                transition.delay = from.delay.clone();
                 transition.channels = from.channels;
                 transition.position = [at.x, at.y];
             }
@@ -386,8 +388,8 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
     let nodes: Vec<Node> = counterpart.values().copied().collect();
     let values: BTreeMap<String, ParameterValue> = net.objects[object.0 as usize].values.clone();
     for parameter in &template.parameters {
-        if let Some(&value) = values.get(&parameter.name) {
-            apply(net, &nodes, parameter.target, value);
+        if let Some(value) = values.get(&parameter.name) {
+            apply(net, &nodes, parameter.target, value.clone());
         }
     }
 

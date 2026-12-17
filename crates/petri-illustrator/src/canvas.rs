@@ -1108,7 +1108,7 @@ impl App {
             let transition = &self.net.transitions[id.0 as usize];
             let all = self.show_zero_parameters;
             if all || transition.delay.mean() != 0.0 {
-                lines.push((delay_text(transition.delay), true));
+                lines.push((delay_text(&transition.delay), true));
             }
             if all || transition.priority != 0 {
                 lines.push((format!("p = {}", transition.priority), true));
@@ -1295,13 +1295,23 @@ fn draw_firings(
 }
 
 /// The delay under a transition, as in the coursework figures: `d = 2`, `d = exp(2)`,
-/// `d = unif(3, 1)`.
-pub(crate) fn delay_text(delay: Delay) -> String {
+/// `d = unif(3, 1)`, `d = norm(5, 1)`, `d = erl(4, 3)` (mean, phases), `d = emp(0…10)`.
+pub(crate) fn delay_text(delay: &Delay) -> String {
     match delay {
         Delay::Constant { value } => format!("d = {value}"),
         Delay::Uniform { mean, spread: 0.0 } => format!("d = {mean}"),
         Delay::Uniform { mean, spread } => format!("d = unif({mean}, {spread})"),
         Delay::Exponential { mean } => format!("d = exp({mean})"),
+        Delay::Normal {
+            mean,
+            deviation: 0.0,
+        } => format!("d = {mean}"),
+        Delay::Normal { mean, deviation } => format!("d = norm({mean}, {deviation})"),
+        Delay::Erlang { mean, shape } => format!("d = erl({mean}, {shape})"),
+        Delay::Empirical { points } => match (points.first(), points.last()) {
+            (Some(a), Some(b)) => format!("d = emp({}…{})", a[0], b[0]),
+            _ => "d = emp()".to_owned(),
+        },
     }
 }
 

@@ -28,12 +28,16 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // Opened for an AI assistant (by the bridge): minimized on the taskbar, not taking the
+    // focus from what the user is doing.
+    let background = std::env::args().any(|a| a == mcp::BACKGROUND_FLAG);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Petri Illustrator")
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([720.0, 480.0])
-            .with_maximized(true),
+            .with_maximized(!background)
+            .with_active(!background),
         // Always start maximized instead of restoring the last window size.
         persist_window: false,
         ..Default::default()
@@ -70,6 +74,7 @@ fn main() -> eframe::Result {
                 app.error(format!("AI assistants cannot connect: {e}"));
             }
             app.mcp = Some(server);
+            app.start_minimized = background;
             Ok(Box::new(app))
         }),
     )

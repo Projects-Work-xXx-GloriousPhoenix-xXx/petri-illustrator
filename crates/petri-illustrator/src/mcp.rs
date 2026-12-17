@@ -17,6 +17,9 @@ use std::time::Duration;
 use eframe::egui;
 use serde_json::{Value, json};
 
+/// The window opened by the bridge gets this flag: it starts minimized and without the focus.
+pub(crate) const BACKGROUND_FLAG: &str = "--background";
+
 /// The port when `PETRI_ILLUSTRATOR_MCP_PORT` does not set one. (PetriObjModelPaint uses 8765.)
 pub(crate) const DEFAULT_PORT: u16 = 8766;
 /// Newest protocol version this server knows; an older one the client asks for is accepted.
@@ -315,6 +318,7 @@ fn open_window() {
     };
     let mut command = std::process::Command::new(exe);
     command
+        .arg(BACKGROUND_FLAG)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());

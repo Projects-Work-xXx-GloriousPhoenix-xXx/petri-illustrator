@@ -293,15 +293,25 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
     ui.vertical(|ui| {
         let mean = delay.mean();
         egui::ComboBox::from_id_salt("delay-law")
-            .selected_text(law_name(*delay))
+            .selected_text(law_name(delay))
             .show_ui(ui, |ui| {
+                // A new law keeps the mean.
                 for law in [
                     Delay::Constant { value: mean },
                     Delay::Uniform { mean, spread: 0.0 },
                     Delay::Exponential { mean },
+                    Delay::Normal {
+                        mean,
+                        deviation: 0.0,
+                    },
+                    Delay::Erlang { mean, shape: 2 },
+                    Delay::Empirical {
+                        // Uniform from 0 to twice the mean (to 1 when there is no mean yet).
+                        points: vec![[0.0, 0.0], [if mean > 0.0 { 2.0 * mean } else { 1.0 }, 1.0]],
+                    },
                 ] {
                     let same = std::mem::discriminant(&law) == std::mem::discriminant(delay);
-                    if ui.selectable_label(same, law_name(law)).clicked() && !same {
+                    if ui.selectable_label(same, law_name(&law)).clicked() && !same {
                         *delay = law;
                     }
                 }
@@ -324,8 +334,110 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
                 number(ui, "± spread", spread);
             }
             Delay::Exponential { mean } => number(ui, "mean", mean),
+            Delay::Normal { mean, deviation } => {
+                number(ui, "mean", mean);
+                number(ui, "deviation", deviation);
+            }
+            Delay::Erlang { mean, shape } => {
+                number(ui, "mean", mean);
+                ui.horizontal(|ui| {
+                    ui.label("phases").on_hover_text(
+                        "The shape k: k exponential phases one after another. 1 is the \
+                         exponential law; more phases, less spread.",
+                    );
+                    ui.add(egui::DragValue::new(shape).speed(0.1).range(1..=1000));
+                });
+            }
+            Delay::Empirical { points } => empirical_editor(ui, points),
+        }
+        if !delay.is_valid() {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                "Values and probabilities must not decrease; probabilities go from 0 to 1.",
+            );
         }
     });
+}
+
+/// The points of an empirical law: value and cumulative probability, a row each.
+fn empirical_editor(ui: &mut egui::Ui, points: &mut Vec<[f64; 2]>) {
+    let mut remove = None;
+    egui::Grid::new("empirical-points")
+        .num_columns(3)
+        .spacing([6.0, 2.0])
+        .show(ui, |ui| {
+            ui.label("value");
+            ui.label("P(d ≤ value)");
+            ui.end_row();
+            let n = points.len();
+            for (i, [x, p]) in points.iter_mut().enumerate() {
+                ui.add(
+                    egui::DragValue::new(x)
+                        .speed(0.1)
+                        .range(0.0..=f64::MAX)
+                        .max_decimals(4),
+                );
+                ui.add(
+                    egui::DragValue::new(p)
+                        .speed(0.01)
+                        .range(0.0..=1.0)
+                        .max_decimals(4),
+                );
+                if n > 2
+                    && ui
+                        .small_button("✕")
+                        .on_hover_text("Remove the point")
+                        .clicked()
+                {
+                    remove = Some(i);
+                }
+                ui.end_row();
+            }
+        });
+    if let Some(i) = remove {
+        points.remove(i);
+    }
+    if ui
+        .small_button("＋ point")
+        .on_hover_text(
+            "Puts back a missing end (probability 0 or 1), or else a point halfway across the \
+             widest step of probability",
+        )
+        .clicked()
+    {
+        add_point(points);
+    }
+}
+
+/// A new point for an empirical law: a missing end first (probability 1 at the end, 0 at the
+/// start), else the middle of the widest step of probability (the later one of equal steps).
+fn add_point(points: &mut Vec<[f64; 2]>) {
+    let (Some(&first), Some(&last)) = (points.first(), points.last()) else {
+        points.extend([[0.0, 0.0], [1.0, 1.0]]);
+        return;
+    };
+    if last[1] < 1.0 {
+        // A step on as long as the last one, or 1.
+        let step = match points.as_slice() {
+            [.., a, b] if b[0] > a[0] => b[0] - a[0],
+            _ => 1.0,
+        };
+        points.push([last[0] + step, 1.0]);
+    } else if first[1] > 0.0 {
+        points.insert(0, [first[0], 0.0]);
+    } else if points.len() == 1 {
+        points.insert(0, [0.0, 0.0]);
+    } else {
+        let mut widest = 0;
+        for i in 0..points.len() - 1 {
+            let width = |i: usize| points[i + 1][1] - points[i][1];
+            if width(i) >= width(widest) {
+                widest = i;
+            }
+        }
+        let (a, b) = (points[widest], points[widest + 1]);
+        points.insert(widest + 1, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+    }
 }
 
 /// The channels of a transition: unlimited, or a number from 1.
@@ -345,10 +457,107 @@ pub(crate) fn channels_editor(ui: &mut egui::Ui, channels: &mut Option<u32>) {
     });
 }
 
-fn law_name(delay: Delay) -> &'static str {
+fn law_name(delay: &Delay) -> &'static str {
     match delay {
         Delay::Constant { .. } => "constant",
         Delay::Uniform { .. } => "uniform",
         Delay::Exponential { .. } => "exponential",
+        Delay::Normal { .. } => "normal",
+        Delay::Erlang { .. } => "Erlang",
+        Delay::Empirical { .. } => "empirical",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(ctx: &egui::Context, events: Vec<egui::Event>, delay: &mut Delay) -> egui::FullOutput {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| delay_editor(ui, delay));
+        out.textures_delta.clear();
+        out
+    }
+
+    /// Clicks the button labelled `label`, as the user would.
+    fn click(ctx: &egui::Context, label: &str, nth: usize, delay: &mut Delay) {
+        let out = frame(ctx, Vec::new(), delay);
+        let update = out
+            .platform_output
+            .accesskit_update
+            .expect("accesskit is on");
+        let mut buttons: Vec<egui::Pos2> = update
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.label() == Some(label))
+            .filter_map(|(_, n)| n.bounds())
+            .map(|b| {
+                #[allow(clippy::cast_possible_truncation)]
+                egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+            })
+            .collect();
+        buttons.sort_by(|a, b| a.y.total_cmp(&b.y));
+        let at = buttons[nth];
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        frame(ctx, vec![egui::Event::PointerMoved(at)], delay);
+        frame(ctx, vec![press(true)], delay);
+        frame(ctx, vec![press(false)], delay);
+    }
+
+    #[test]
+    fn the_buttons_of_an_empirical_law_add_and_remove_points() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut delay = Delay::Empirical {
+            points: vec![[1.0, 0.0], [2.0, 0.5], [6.0, 1.0]],
+        };
+        frame(&ctx, Vec::new(), &mut delay);
+        click(&ctx, "＋ point", 0, &mut delay);
+        assert_eq!(
+            delay,
+            Delay::Empirical {
+                points: vec![[1.0, 0.0], [2.0, 0.5], [4.0, 0.75], [6.0, 1.0]],
+            }
+        );
+        click(&ctx, "✕", 1, &mut delay);
+        assert_eq!(
+            delay,
+            Delay::Empirical {
+                points: vec![[1.0, 0.0], [4.0, 0.75], [6.0, 1.0]],
+            }
+        );
+    }
+
+    #[test]
+    fn a_new_point_puts_back_a_missing_end_and_then_splits_the_widest_step() {
+        // The point with probability 1 was removed: it comes back first.
+        let mut points = vec![[1.0, 0.0], [2.0, 0.5]];
+        add_point(&mut points);
+        assert_eq!(points, vec![[1.0, 0.0], [2.0, 0.5], [3.0, 1.0]]);
+        // The one with probability 0 too.
+        let mut points = vec![[2.0, 0.5], [3.0, 1.0]];
+        add_point(&mut points);
+        assert_eq!(points, vec![[2.0, 0.0], [2.0, 0.5], [3.0, 1.0]]);
+        // Then the widest step is split, so repeated points spread out.
+        let mut points = vec![[0.0, 0.0], [4.0, 1.0]];
+        for _ in 0..3 {
+            add_point(&mut points);
+        }
+        let probabilities: Vec<f64> = points.iter().map(|p| p[1]).collect();
+        assert_eq!(probabilities, vec![0.0, 0.25, 0.5, 0.75, 1.0]);
+        assert!(
+            Delay::Empirical {
+                points: points.clone()
+            }
+            .is_valid()
+        );
     }
 }
