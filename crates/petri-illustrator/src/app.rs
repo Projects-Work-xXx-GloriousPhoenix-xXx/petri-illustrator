@@ -106,10 +106,20 @@ pub(crate) struct App {
     pub(crate) selection: Vec<Selection>,
     /// Nodes being dragged, with where each started.
     pub(crate) moving: Vec<(Node, egui::Pos2)>,
-    /// The net as last made consistent: instances of a template alike.
-    synced: Net,
-    /// The template instance edited last: other instances follow it.
-    focus: Option<ObjectId>,
+    /// What the canvas showed when last made consistent with the templates.
+    pub(crate) synced: Net,
+    /// The template shown on the canvas (its index), or `None` for the net.
+    pub(crate) tab: Option<usize>,
+    /// The net, while a template is shown: `net` is then the template's own net.
+    pub(crate) stash: Option<Net>,
+    /// The view of the net, while a template is shown.
+    pub(crate) net_view: Option<View>,
+    /// A change the program made to instances (a parameter value): not an edit to undo.
+    pub(crate) expected: bool,
+    /// The centre of the canvas, in diagram units, as last drawn.
+    pub(crate) canvas_center: Option<egui::Pos2>,
+    /// Templates kept between sessions, for any net.
+    pub(crate) library: Vec<petri_core::Template>,
     pub(crate) mode: Mode,
     /// Marking during the token game.
     pub(crate) marking: Marking,
@@ -150,7 +160,12 @@ impl Default for App {
             selection: Vec::new(),
             moving: Vec::new(),
             synced: Net::default(),
-            focus: None,
+            tab: None,
+            stash: None,
+            net_view: None,
+            expected: false,
+            canvas_center: None,
+            library: Vec::new(),
             mode: Mode::Edit,
             fired: 0,
             sim: crate::simulate::SimPanel::default(),
@@ -184,6 +199,8 @@ pub(crate) const RECENT_KEY: &str = "recent-files";
 /// Storage keys of view options.
 pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
 pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
+/// Storage key of the template library (JSON text).
+pub(crate) const LIBRARY_KEY: &str = "template-library";
 
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
@@ -216,7 +233,77 @@ impl App {
     }
 
     fn dirty(&self) -> bool {
-        self.net != self.saved
+        self.document() != self.saved
+    }
+
+    /// The whole net, with the template shown on the canvas, if one is, in its place.
+    pub(crate) fn document(&self) -> Net {
+        match (&self.stash, self.tab) {
+            (Some(net), Some(i)) => {
+                let mut document = net.clone();
+                if let Some(template) = document.templates.get_mut(i) {
+                    template.net = self.net.clone();
+                }
+                document
+            }
+            _ => self.net.clone(),
+        }
+    }
+
+    /// Replaces the whole net, showing the same tab if it is still there.
+    pub(crate) fn set_document(&mut self, document: Net) {
+        match self.tab {
+            Some(i) if i < document.templates.len() => {
+                self.net = document.templates[i].net.clone();
+                self.stash = Some(document);
+            }
+            _ => {
+                if self.tab.take().is_some()
+                    && let Some(view) = self.net_view.take()
+                {
+                    self.view = view;
+                }
+                self.stash = None;
+                self.net = document;
+            }
+        }
+        self.synced = self.net.clone();
+    }
+
+    /// Shows template `tab` on the canvas, or the net for `None`.
+    pub(crate) fn open_tab(&mut self, tab: Option<usize>) {
+        if tab == self.tab {
+            return;
+        }
+        let document = self.document();
+        if tab.is_some_and(|i| i >= document.templates.len()) {
+            return;
+        }
+        self.selection.clear();
+        self.moving.clear();
+        self.drag = None;
+        self.arc_from = None;
+        match (self.tab, tab) {
+            (None, Some(_)) => {
+                self.net_view = Some(self.view);
+                self.fit_requested = true;
+            }
+            (Some(_), None) => {
+                if let Some(view) = self.net_view.take() {
+                    self.view = view;
+                }
+            }
+            _ => self.fit_requested = true,
+        }
+        self.tab = tab;
+        self.set_document(document);
+    }
+
+    /// Changes the whole net with `change`.
+    pub(crate) fn change_document(&mut self, change: impl FnOnce(&mut Net)) {
+        let mut document = self.document();
+        change(&mut document);
+        self.set_document(document);
     }
 
     pub(crate) fn hint(&self) -> &'static str {
@@ -229,10 +316,14 @@ impl App {
 
     // ---- files -------------------------------------------------------------------------
 
-    fn load(&mut self, net: Net, path: Option<PathBuf>) {
+    fn load(&mut self, mut net: Net, path: Option<PathBuf>) {
+        crate::templates::adopt_linked_copies(&mut net);
+        crate::templates::derive_all(&mut net);
         self.history = History::new(&net);
         self.synced = net.clone();
-        self.focus = None;
+        self.tab = None;
+        self.stash = None;
+        self.net_view = None;
         self.saved = net.clone();
         self.marking = net.initial_marking();
         self.net = net;
@@ -310,10 +401,11 @@ impl App {
     }
 
     fn save_as(&mut self) -> bool {
-        let name = if self.net.name.trim().is_empty() {
+        let document = self.document();
+        let name = if document.name.trim().is_empty() {
             "net".to_owned()
         } else {
-            self.net.name.trim().to_owned()
+            document.name.trim().to_owned()
         };
         // The current file's format is offered first.
         let pnml = self.path.as_deref().is_some_and(is_pnml);
@@ -333,15 +425,16 @@ impl App {
     }
 
     fn write(&mut self, path: PathBuf) -> bool {
+        let document = self.document();
         let text = if is_pnml(&path) {
-            Ok(petri_io::to_pnml(&self.net))
+            Ok(petri_io::to_pnml(&document))
         } else {
-            petri_io::to_json(&self.net).map_err(|e| e.to_string())
+            petri_io::to_json(&document).map_err(|e| e.to_string())
         };
         let result = text.and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
         match result {
             Ok(()) => {
-                self.saved = self.net.clone();
+                self.saved = document;
                 self.info(format!("Saved {}.", path.display()));
                 self.remember(&path);
                 self.path = Some(path);
@@ -378,13 +471,17 @@ impl App {
     // ---- editing -------------------------------------------------------------------------
 
     fn undo(&mut self) {
-        if self.mode == Mode::Edit && self.history.undo(&mut self.net) {
+        let mut document = self.document();
+        if self.mode == Mode::Edit && self.history.undo(&mut document) {
+            self.set_document(document);
             self.drag = None;
         }
     }
 
     fn redo(&mut self) {
-        if self.mode == Mode::Edit && self.history.redo(&mut self.net) {
+        let mut document = self.document();
+        if self.mode == Mode::Edit && self.history.redo(&mut document) {
+            self.set_document(document);
             self.drag = None;
         }
     }
@@ -397,30 +494,36 @@ impl App {
         diagram::delete_all(&mut self.net, &items);
     }
 
-    /// Makes the other instances of the edited template instance like it, keeping the selection.
-    fn sync_instances(&mut self) {
-        if let Some(o) = crate::templates::instance_of(&self.net, &self.selection) {
-            self.focus = Some(o);
-        }
+    /// Keeps instances what their templates say: after an edit of a template, its instances
+    /// follow; an edit of an instance itself is undone. Keeps the selection.
+    fn keep_consistent(&mut self) {
         if self.net == self.synced {
             return;
         }
-        let source = self.focus.filter(|o| {
-            self.net
-                .objects
-                .get(o.0 as usize)
-                .is_some_and(|o| o.template.is_some())
-        });
-        if let Some(source) = source {
-            let arcs: Vec<_> = self
-                .selection
-                .iter()
-                .filter_map(|s| match *s {
-                    Selection::Arc(i) => crate::templates::arc_key(&self.net, i),
-                    _ => None,
-                })
-                .collect();
-            let removed = crate::templates::sync(&mut self.net, source);
+        let expected = std::mem::take(&mut self.expected);
+        if let Some(i) = self.tab {
+            if let Some(document) = self.stash.as_mut()
+                && let Some(template) = document.templates.get_mut(i)
+            {
+                template.net = self.net.clone();
+                crate::templates::tidy_template(template);
+                self.net = template.net.clone();
+                crate::templates::derive_all(document);
+            }
+            self.synced = self.net.clone();
+            return;
+        }
+        let before = self.net.clone();
+        let arcs: Vec<_> = self
+            .selection
+            .iter()
+            .filter_map(|s| match *s {
+                Selection::Arc(i) => crate::templates::arc_key(&self.net, i),
+                _ => None,
+            })
+            .collect();
+        let removed = crate::templates::derive_all(&mut self.net);
+        if self.net != before {
             let net = &self.net;
             let mut selection: Vec<Selection> = self
                 .selection
@@ -437,8 +540,13 @@ impl App {
                     .map(Selection::Arc)
             }));
             self.selection = selection;
-            if !removed.is_empty() {
-                self.moving.clear();
+            self.moving.clear();
+            self.drag = None;
+            if !expected {
+                self.info(
+                    "Nodes and arcs of a template instance come from its template: open the \
+                     template (Templates, on the left) to change them, or Unlink the instance.",
+                );
             }
         }
         self.synced = self.net.clone();
@@ -519,6 +627,7 @@ impl App {
             return;
         }
         if mode != Mode::Edit {
+            self.open_tab(None);
             if let Err(e) = self.net.validate(&self.registry) {
                 self.error(format!("Cannot start: {e}"));
                 return;
@@ -634,7 +743,7 @@ impl App {
                 let editing = self.mode == Mode::Edit;
                 let undo = shortcut_button_enabled(
                     ui,
-                    editing && self.history.can_undo(&self.net),
+                    editing && self.history.can_undo(&self.document()),
                     "Undo",
                     &SHORTCUT_UNDO,
                 );
@@ -818,11 +927,15 @@ impl App {
     }
 
     fn edit_properties(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Net");
-        ui.horizontal(|ui| {
-            ui.label("Name");
-            ui.text_edit_singleline(&mut self.net.name);
-        });
+        if self.tab.is_some() {
+            self.template_header(ui);
+        } else {
+            ui.heading("Net");
+            ui.horizontal(|ui| {
+                ui.label("Name");
+                ui.text_edit_singleline(&mut self.net.name);
+            });
+        }
         ui.label(format!(
             "{} places, {} transitions, {} arcs",
             self.net.places.len(),
@@ -840,6 +953,12 @@ impl App {
             }
             return;
         };
+        if self.tab.is_none()
+            && let Some(o) = self.locked_instance(selection)
+        {
+            self.instance_item(ui, selection, o);
+            return;
+        }
         let mut reverse = false;
         let delete = match selection {
             Selection::Node(Node::Place(id))
@@ -1038,6 +1157,9 @@ impl App {
                 self.info("The reversed arc already exists.");
             }
         }
+        if self.tab.is_some() {
+            self.per_instance(ui, selection);
+        }
         if delete {
             self.delete_selection();
         }
@@ -1074,75 +1196,6 @@ impl App {
     }
 
     /// The template of object `o`: its instances, and adding or leaving them.
-    fn template_section(&mut self, ui: &mut egui::Ui, o: ObjectId) {
-        ui.separator();
-        let template = self.net.objects[o.0 as usize].template.clone();
-        let Some(template) = template else {
-            ui.label(RichText::new("Not an instance of a template.").weak());
-            if ui
-                .button("Add instance")
-                .on_hover_text(
-                    "Makes this object a template and adds a linked copy: an edit of one \
-                     instance is made in all of them",
-                )
-                .clicked()
-            {
-                self.add_instance(o);
-            }
-            return;
-        };
-        let instances = crate::templates::instances(&self.net, &template);
-        let mut name = template.clone();
-        ui.horizontal(|ui| {
-            ui.label("Template").on_hover_text(
-                "Instances of one template stay alike: nodes, parameters, arcs and layout. Each \
-                 keeps its name, priority, place, and the outside places its references stand for",
-            );
-            ui.text_edit_singleline(&mut name);
-        });
-        if name != template && !name.trim().is_empty() {
-            for &i in &instances {
-                self.net.objects[i.0 as usize].template = Some(name.clone());
-            }
-        }
-        let names: Vec<&str> = instances
-            .iter()
-            .map(|i| self.net.objects[i.0 as usize].name.as_str())
-            .collect();
-        ui.label(RichText::new(format!("Instances: {}", names.join(", "))).weak());
-        ui.horizontal(|ui| {
-            if ui.button("Add instance").clicked() {
-                self.add_instance(o);
-            }
-            if ui
-                .button("Unlink")
-                .on_hover_text("Make this object independent: later edits are not shared")
-                .clicked()
-            {
-                crate::templates::unlink(&mut self.net, o);
-                self.focus = None;
-            }
-        });
-    }
-
-    /// Adds an instance of the template of `o` below the last one, and selects it.
-    fn add_instance(&mut self, o: ObjectId) {
-        if let Some(copy) =
-            crate::templates::add_instance(&mut self.net, o, egui::Vec2::new(0.0, 0.0))
-        {
-            let template = self.net.objects[o.0 as usize]
-                .template
-                .clone()
-                .unwrap_or_default();
-            let mut above = vec![o];
-            above.extend(crate::templates::instances(&self.net, &template));
-            self.place_copy_beside(&above, copy);
-            self.select(Some(Selection::Object(copy)));
-            self.focus = Some(copy);
-            self.synced = self.net.clone();
-        }
-    }
-
     /// The panel of a reference place. Returns whether to delete it.
     fn reference_properties(&mut self, ui: &mut egui::Ui, id: PlaceId) -> bool {
         ui.heading("Reference place");
@@ -1564,6 +1617,9 @@ impl eframe::App for App {
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);
+        if let Ok(json) = serde_json::to_string(&self.library) {
+            eframe::set_value(storage, LIBRARY_KEY, &json);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1592,6 +1648,13 @@ impl eframe::App for App {
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        egui::Panel::left("templates")
+            .resizable(true)
+            .default_size(180.0)
+            .show(ui, |ui| self.templates_panel(ui));
+        if self.tab.is_some() || !self.net.templates.is_empty() {
+            egui::Panel::top("tabs").show(ui, |ui| self.tabs(ui));
+        }
         egui::Panel::right("properties")
             .resizable(true)
             .default_size(270.0)
@@ -1603,14 +1666,14 @@ impl eframe::App for App {
         self.unsaved_dialog(&ctx);
 
         if self.mode == Mode::Edit {
-            self.sync_instances();
+            self.keep_consistent();
         }
 
         // One undo step per finished gesture: not while dragging or typing.
         let busy =
             self.drag.is_some() || ctx.egui_is_using_pointer() || ctx.egui_wants_keyboard_input();
         if self.mode == Mode::Edit && !busy {
-            self.history.commit(&self.net);
+            self.history.commit(&self.document());
         }
         self.update_title(&ctx);
     }

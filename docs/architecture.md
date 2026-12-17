@@ -61,11 +61,14 @@ names its object, or none). Objects share tokens only through reference places: 
 see one place. In a conflict the object priority decides first, then dynamic and static priority,
 then chance. Statistics and the trace name transitions and places `Object.Name`.
 
-Templates: objects with the same `template` are its instances, and nodes with the same `role` in
-them correspond. The editor keeps them alike (`templates::sync`): after an edit, every other
-instance gets the edited one's nodes, parameters, arcs and relative layout. Each instance keeps its
-name, priority, folding, position, and the outside places its references stand for. The firing
-rules ignore templates.
+Templates: `Net::templates` holds each `Template`, a small net of its own with its inputs (roles
+of places each instance connects outside) and parameters (`ParameterTarget`: a field of a node or
+arc, by role). An object whose `template` names one is an instance; its `values` set parameters.
+The editor derives instances from their templates (`templates::derive`) after every edit: the
+same nodes, arcs, fields and layout, then the instance's values; an edit of an instance itself is
+undone. While a template is open in a tab, `App::net` is the template's net and the whole net
+waits in `App::stash`. Older files with linked copies get a template made of the first copy. The
+firing rules ignore templates.
 
 Planned: more delay laws.
 

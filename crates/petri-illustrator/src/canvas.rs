@@ -137,6 +137,14 @@ impl App {
         };
         let pointer = response.hover_pos().map(|p| tf.to_diagram(p));
         let tolerance = PICK_DISTANCE / self.view.zoom;
+        self.canvas_center = Some(tf.to_diagram(rect.center()));
+        // A template dragged from the Templates panel and dropped here.
+        if let Some(template) = response.dnd_release_payload::<crate::templates_ui::TemplateDrag>()
+            && self.tab.is_none()
+            && let Some(at) = pointer
+        {
+            self.place_dragged(*template, at);
+        }
 
         self.keyboard(ui, rect, pointer);
         self.pointer(ui, &response, tf, tolerance);
@@ -364,10 +372,21 @@ impl App {
                         }
                     }
                     let net = &self.net;
-                    self.moving = diagram::selected_nodes(net, &self.selection)
-                        .into_iter()
-                        .map(|n| (n, n.position(net)))
+                    let mut nodes = diagram::selected_nodes(net, &self.selection);
+                    // An instance moves as a whole: its layout comes from its template.
+                    let instances: Vec<_> = nodes
+                        .iter()
+                        .filter(|&&n| crate::templates::in_instance(net, n))
+                        .filter_map(|n| n.object(net))
                         .collect();
+                    for o in instances {
+                        for n in diagram::members(net, o) {
+                            if !nodes.contains(&n) {
+                                nodes.push(n);
+                            }
+                        }
+                    }
+                    self.moving = nodes.into_iter().map(|n| (n, n.position(net))).collect();
                     Drag::Move {
                         grabbed: node,
                         origin: start,
@@ -532,6 +551,31 @@ impl App {
 
     /// A line from a place to a place: links a reference place to the other one.
     fn link(&mut self, a: PlaceId, b: PlaceId) {
+        // An input of an instance that is not connected yet is a place of its own.
+        for (input, other) in [(a, b), (b, a)] {
+            if self.unconnected_input(input)
+                && Node::Place(other).object(&self.net) != Node::Place(input).object(&self.net)
+            {
+                let place = self.net.resolve(other);
+                self.net.places[input.0 as usize].reference = Some(place);
+                self.expected = true;
+                self.select(Some(Selection::Node(Node::Place(input))));
+                let name = self.net.qualified_place_name(place);
+                self.info(format!("The input is connected to {name}."));
+                return;
+            }
+        }
+        // A place of an instance that is not an input yet: it becomes one (in the other
+        // instances it stays a place of their own). The place the line starts from first.
+        if self.tab.is_none() {
+            for (input, other) in [(a, b), (b, a)] {
+                if let Some(text) = self.make_input(input, other) {
+                    self.select(Some(Selection::Node(Node::Place(input))));
+                    self.info(text);
+                    return;
+                }
+            }
+        }
         match diagram::link(&mut self.net, a, b) {
             Link::Linked { reference, place } => {
                 self.select(Some(Selection::Node(Node::Place(reference))));
@@ -544,6 +588,43 @@ impl App {
                  select it and choose the object under Use in: a reference place appears there.",
             ),
         }
+    }
+
+    /// Makes place `p` of an instance an input of its template, connected to `other`, if `p`
+    /// is a place of its own and `other` is outside its object. Returns what to say.
+    fn make_input(&mut self, p: PlaceId, other: PlaceId) -> Option<String> {
+        let place = &self.net.places[p.0 as usize];
+        let o = place.object?;
+        let role = place.role?;
+        if place.reference.is_some() || Node::Place(other).object(&self.net) == Some(o) {
+            return None;
+        }
+        let name = self.net.objects[o.0 as usize].template.clone()?;
+        let template = self.net.templates.iter_mut().find(|t| t.name == name)?;
+        if !template.inputs.contains(&role) {
+            template.inputs.push(role);
+            template.inputs.sort_unstable();
+        }
+        let target = self.net.resolve(other);
+        self.net.places[p.0 as usize].reference = Some(target);
+        self.expected = true;
+        let place_name = self.net.places[p.0 as usize].name.clone();
+        let object = self.net.objects[o.0 as usize].name.clone();
+        Some(format!(
+            "{place_name} is now an input of template {name}: in {object} it stands for {}. \
+             Other instances keep it as a place of their own until connected.",
+            self.net.qualified_place_name(target)
+        ))
+    }
+
+    /// Whether `p` is an input of a template instance that is not connected.
+    fn unconnected_input(&self, p: PlaceId) -> bool {
+        let place = &self.net.places[p.0 as usize];
+        place.reference.is_none()
+            && place.object.is_some_and(|o| {
+                crate::templates::template_of(&self.net, o)
+                    .is_some_and(|t| place.role.is_some_and(|r| t.inputs.contains(&r)))
+            })
     }
 
     fn try_fire(&mut self, t: TransitionId) {
@@ -789,7 +870,8 @@ impl App {
             match node {
                 Node::Place(id) => {
                     let radius = tf.scale(PLACE_RADIUS);
-                    if self.net.places[id.0 as usize].reference.is_some() {
+                    // A template's inputs are reference places in its instances.
+                    if self.net.places[id.0 as usize].reference.is_some() || self.is_input(id) {
                         // A reference place: a dashed circle, with the tokens of its place.
                         painter.circle_filled(center, radius, palette.node_fill);
                         painter.extend(dashed_circle(center, radius, outline, tf.scale(5.0)));
@@ -1010,7 +1092,7 @@ fn draw_firings(
 
 /// The delay under a transition, as in the coursework figures: `d = 2`, `d = exp(2)`,
 /// `d = unif(3, 1)`.
-fn delay_text(delay: Delay) -> String {
+pub(crate) fn delay_text(delay: Delay) -> String {
     match delay {
         Delay::Constant { value } => format!("d = {value}"),
         Delay::Uniform { mean, spread: 0.0 } => format!("d = {mean}"),

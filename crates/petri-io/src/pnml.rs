@@ -134,6 +134,12 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         .or_else(|| net_node.attribute("id").map(str::to_owned))
         .unwrap_or_default();
     let mut net = Net::new(name);
+    if let Some(templates) = tool_value(net_node, OURS, "templates") {
+        match serde_json::from_str(&templates) {
+            Ok(templates) => net.templates = templates,
+            Err(e) => warnings.push(format!("The templates are skipped: {e}")),
+        }
+    }
 
     // Nodes are in the net itself or in pages, which may nest.
     let nodes: Vec<Node<'_, '_>> = net_node
@@ -170,6 +176,12 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         let o = &mut net.objects[object.0 as usize];
         o.collapsed = info.and_then(|i| i.attribute("contentVisible")) == Some("false");
         o.template = tool_value(*page, OURS, "template");
+        if let Some(values) = tool_value(*page, OURS, "values") {
+            match serde_json::from_str(&values) {
+                Ok(values) => o.values = values,
+                Err(e) => warnings.push(format!("The parameter values of a page are skipped: {e}")),
+            }
+        }
         if let Some(model) = info.and_then(|i| i.attribute("modelId")) {
             models.push((object, model.to_owned()));
         }
@@ -412,6 +424,14 @@ pub fn to_pnml(net: &Net) -> String {
     );
     let pobj = format!(r#"<toolspecific tool="{PETRI_OBJ}" version="{PETRI_OBJ_VERSION}">"#);
     let ours = format!(r#"<toolspecific tool="{OURS}" version="1">"#);
+    // Templates are this program's own: their instances are pages like any other.
+    if !net.templates.is_empty()
+        && let Ok(json) = serde_json::to_string(&net.templates)
+    {
+        line(2, &ours);
+        line(3, &format!("<templates>{}</templates>", escape(&json)));
+        line(2, "</toolspecific>");
+    }
     // One page per object, after a page of the nodes outside objects.
     let mut pages: Vec<Option<ObjectId>> = vec![None];
     pages.extend((0..net.objects.len()).map(|i| Some(ObjectId(index(i)))));
@@ -455,9 +475,16 @@ pub fn to_pnml(net: &Net) -> String {
                 ),
             );
             line(3, "</toolspecific>");
-            if let Some(template) = page.and_then(|o| net.objects[o.0 as usize].template.as_ref()) {
+            if let Some(object) = page.map(|o| &net.objects[o.0 as usize])
+                && let Some(template) = &object.template
+            {
                 line(3, &ours);
                 line(4, &format!("<template>{}</template>", escape(template)));
+                if !object.values.is_empty()
+                    && let Ok(json) = serde_json::to_string(&object.values)
+                {
+                    line(4, &format!("<values>{}</values>", escape(&json)));
+                }
                 line(3, "</toolspecific>");
             }
         }
@@ -902,5 +929,36 @@ mod tests {
         assert_eq!(templates, [Some("m1"), Some("m1"), None]);
         assert!(net.places.iter().all(|p| p.role == Some(0)));
         assert!(net.transitions.iter().all(|t| t.role == Some(0)));
+    }
+
+    #[test]
+    fn templates_and_parameter_values_survive() {
+        use petri_core::{Parameter, ParameterTarget, ParameterValue, Template};
+        let mut net = Net::new("templates");
+        let mut pattern = Net::new("Cashier");
+        let t = pattern.add_transition("Serve", 0);
+        pattern.transitions[t.0 as usize].role = Some(0);
+        net.templates.push(Template {
+            name: "Cashier".into(),
+            net: pattern,
+            inputs: Vec::new(),
+            parameters: vec![Parameter {
+                name: "Serve delay".into(),
+                target: ParameterTarget::Delay { transition: 0 },
+            }],
+        });
+        let o = net.add_object("Cashier 1", 2);
+        net.objects[o.0 as usize].template = Some("Cashier".into());
+        net.objects[o.0 as usize].values.insert(
+            "Serve delay".into(),
+            ParameterValue::Delay(Delay::Exponential { mean: 4.0 }),
+        );
+        let t = net.add_transition("Serve", 0);
+        net.transitions[t.0 as usize].object = Some(o);
+        net.transitions[t.0 as usize].role = Some(0);
+        let back = from_pnml(&to_pnml(&net)).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert_eq!(back.net.templates, net.templates);
+        assert_eq!(back.net.objects, net.objects);
     }
 }

@@ -13,6 +13,7 @@ mod numbers;
 mod simulate;
 mod speed;
 mod templates;
+mod templates_ui;
 
 use eframe::egui;
 
@@ -49,6 +50,11 @@ fn main() -> eframe::Result {
             };
             app.show_zero_parameters = flag(app::SHOW_ZERO_KEY);
             app.show_links = flag(app::SHOW_LINKS_KEY);
+            app.library = cc
+                .storage
+                .and_then(|s| eframe::get_value::<String>(s, app::LIBRARY_KEY))
+                .and_then(|json| serde_json::from_str(&json).ok())
+                .unwrap_or_default();
             Ok(Box::new(app))
         }),
     )
