@@ -646,11 +646,16 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
 
 /// Centre of the box around all nodes, if there are any.
 pub(crate) fn center(net: &Net) -> Option<Pos2> {
+    bounds(net).map(|b| b.center())
+}
+
+/// The box around the centres of all nodes, if there are any.
+pub(crate) fn bounds(net: &Net) -> Option<Rect> {
     let mut bounds = Rect::NOTHING;
     for node in nodes(net) {
         bounds.extend_with(node.position(net));
     }
-    bounds.is_finite().then(|| bounds.center())
+    bounds.is_finite().then_some(bounds)
 }
 
 /// `name`, or if it is taken, the first free name with the same prefix (`P3` → `P4`, …).

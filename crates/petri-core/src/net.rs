@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{ArcKindRegistry, Error};
@@ -26,10 +28,74 @@ pub struct PetriObject {
     /// Drawn as one box instead of its contents. Not used by the firing rules.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
-    /// The template the object is an instance of. Objects with the same template are kept alike:
-    /// an edit of one is made in the others (see [`Place::role`]). Not used by the firing rules.
+    /// The name of the [`Template`] the object is an instance of. Its nodes, arcs and parameters
+    /// come from the template (see [`Place::role`]). Not used by the firing rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// For an instance: its values of the template's parameters, by parameter name. A parameter
+    /// without a value here has the template's value.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<String, ParameterValue>,
+}
+
+/// A pattern for Petri objects: a small net of its own, and the parameters each instance may set
+/// differently. Its nodes have roles (see [`Place::role`]) that stay the same while it is edited;
+/// the nodes of its instances have the same roles.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Template {
+    pub name: String,
+    /// The pattern. It has no objects and no templates of its own.
+    pub net: Net,
+    /// Roles of the places that are inputs: each instance connects them to a place outside it
+    /// (they become reference places there), or leaves them as places of its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<Parameter>,
+}
+
+/// A value of the template that each instance may set differently.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Parameter {
+    /// Shown in an instance's panel, and the key of its value there.
+    pub name: String,
+    pub target: ParameterTarget,
+}
+
+/// The field a [`Parameter`] stands for, by the roles of the template's nodes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "field", rename_all = "kebab-case")]
+pub enum ParameterTarget {
+    Delay {
+        transition: u32,
+    },
+    Priority {
+        transition: u32,
+    },
+    Channels {
+        transition: u32,
+    },
+    Tokens {
+        place: u32,
+    },
+    /// The weight of the arc between these nodes in this direction.
+    Weight {
+        place: u32,
+        transition: u32,
+        direction: Direction,
+    },
+}
+
+/// A value of a [`Parameter`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ParameterValue {
+    Delay(Delay),
+    /// A priority or an arc weight.
+    Number(i64),
+    Tokens(u64),
+    /// Channels; `None` for no limit.
+    Channels(Option<u32>),
 }
 
 /// Where a node's name is drawn relative to the node.
@@ -233,6 +299,9 @@ pub struct Net {
     /// Petri objects, if the net is divided into them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<PetriObject>,
+    /// Templates of Petri objects. Not used by the firing rules: their instances are in the net.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<Template>,
 }
 
 impl Net {
@@ -334,6 +403,7 @@ impl Net {
             priority,
             collapsed: false,
             template: None,
+            values: BTreeMap::new(),
         });
         ObjectId(index(self.objects.len() - 1))
     }
@@ -357,6 +427,12 @@ impl Net {
             .iter_mut()
             .for_each(|t| shift(&mut t.object));
         Ok(self.objects.remove(id.0 as usize))
+    }
+
+    /// The template named `name`.
+    #[must_use]
+    pub fn template(&self, name: &str) -> Option<&Template> {
+        self.templates.iter().find(|t| t.name == name)
     }
 
     /// The place whose tokens `place` uses: the place itself, or the one a reference place

@@ -2420,6 +2420,7 @@ dependencies = [
  "petri-io",
  "petri-sim",
  "rfd",
+ "serde_json",
 ]
 
 [[package]]
