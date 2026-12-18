@@ -62,6 +62,15 @@ names its object, or none). Objects share tokens only through reference places: 
 see one place. In a conflict the object priority decides first, then dynamic and static priority,
 then chance. Statistics and the trace name transitions and places `Object.Name`.
 
+An object may lie inside another (`PetriObject::parent`); `Net::validate` refuses an object inside
+itself. A node names the innermost object it is in; the nodes of an object are its own and those
+of the objects inside it (`diagram::nodes_within`). Nesting is structure only, as in
+PetriObjModelPaint: in a conflict each transition's own object priority counts, not those of the
+objects around it. Names take the whole path, `Bank.Hall.Cashier 3.Serve`. A frame goes round the
+frames inside it; a folded object hides everything inside it, and its ports are its places, at any
+depth, linked to places outside it. Removing an object leaves its nodes and the objects inside it
+to the object around it.
+
 Templates: `Net::templates` holds each `Template`, a small net of its own with its inputs (roles
 of places each instance connects outside) and parameters (`ParameterTarget`: a field of a node or
 arc, by role). An object whose `template` names one is an instance; its `values` set parameters.
@@ -113,7 +122,9 @@ Petri objects are blocks. Each object is laid out on its own; an instance keeps 
   constant of their mean, here the whole law as JSON) is written to
   `toolspecific tool="petri-illustrator"`, which other tools skip. Pages are Petri objects (with
   the `petriObject` name, priority and folding of PetriObjModelPaint; its page of free elements is
-  no object), and `referencePlace` elements reference places. Pages that share a `modelId` are
+  no object), and `referencePlace` elements reference places. The page of an object inside another
+  lies inside the other's page; each page has a `petriObject index` in 0..pages, which
+  PetriObjModelPaint requires once pages nest, and objects are read in the order of those indices. Pages that share a `modelId` are
   instances of one template; templates and roles are written to the `petri-illustrator` element. Other distributions are read as
   constants, with a warning.
 
