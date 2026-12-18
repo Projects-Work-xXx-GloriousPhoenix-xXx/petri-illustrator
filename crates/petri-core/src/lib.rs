@@ -7,6 +7,7 @@
 mod arc_kind;
 mod error;
 mod net;
+mod symbols;
 
 pub use arc_kind::{
     ArcKind, ArcKindRegistry, DynamicPriority, Hold, Information, Inhibitor, Standard,
@@ -17,3 +18,4 @@ pub use net::{
     ParameterTarget, ParameterValue, PetriObject, Place, PlaceId, Template, Transition,
     TransitionId,
 };
+pub use symbols::{Symbol, SymbolUses, TransitionSymbols};

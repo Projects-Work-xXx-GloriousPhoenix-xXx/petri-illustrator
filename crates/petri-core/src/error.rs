@@ -27,6 +27,15 @@ pub enum Error {
     UnknownObject(ObjectId),
     /// A reference place stands for itself, for no place, or for another reference place.
     BadReference(PlaceId),
+    /// A transition's probability is not between 0 and 1.
+    InvalidProbability(TransitionId),
+    /// A field is bound to a symbol the net does not have.
+    UnknownSymbol(String),
+    /// A symbol's value does not fit a field bound to it (tokens that are not a whole number,
+    /// a probability above 1, the mean of an empirical delay…).
+    BadSymbolValue { symbol: String, field: &'static str },
+    /// A symbol has an empty or repeated name, or a value that is not a finite number.
+    BadSymbol(String),
 }
 
 impl fmt::Display for Error {
@@ -45,6 +54,20 @@ impl fmt::Display for Error {
             Self::BadReference(id) => {
                 write!(f, "reference place {} does not stand for a place", id.0)
             }
+            Self::InvalidProbability(id) => {
+                write!(f, "transition {} has a probability outside 0..1", id.0)
+            }
+            Self::UnknownSymbol(name) => write!(f, "no parameter named `{name}`"),
+            Self::BadSymbolValue { symbol, field } => {
+                write!(
+                    f,
+                    "the value of parameter `{symbol}` does not fit a {field}"
+                )
+            }
+            Self::BadSymbol(name) => write!(
+                f,
+                "parameter `{name}` has an empty or repeated name, or no finite value"
+            ),
             Self::InvalidWeight { kind, weight } => {
                 write!(f, "a `{kind}` arc cannot have weight {weight}")
             }

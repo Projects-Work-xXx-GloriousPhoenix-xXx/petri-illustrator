@@ -10,6 +10,10 @@ use crate::geometry::{self, NodeShape};
 /// Space between a node and its label, in diagram units.
 const GAP: f32 = 3.0;
 
+/// How far an arc must stay from a label not to touch its text: an arc along the edge of the
+/// label's box (a pair of arcs drawn apart, say) still runs through the letters.
+const ARC_CLEARANCE: f32 = 2.5;
+
 /// Directions tried by [`LabelPosition::Auto`], most preferred first.
 const AUTO_ORDER: [LabelPosition; 8] = [
     LabelPosition::South,
@@ -166,9 +170,10 @@ fn cost(
     segments: &[(Pos2, Pos2)],
     placed: &[Label],
 ) -> u32 {
+    let clear = rect.expand(ARC_CLEARANCE);
     let arcs = segments
         .iter()
-        .filter(|(a, b)| geometry::segment_hits_rect(*a, *b, rect))
+        .filter(|(a, b)| geometry::segment_hits_rect(*a, *b, clear))
         .count();
     let nodes = shapes
         .iter()
@@ -214,6 +219,30 @@ mod tests {
         let label = label_of(&labels, t);
         assert_eq!(label.direction, Vec2::new(0.0, -1.0));
         assert!(label.rect.max.y < 0.0);
+    }
+
+    #[test]
+    fn arcs_along_the_edge_of_a_label_count_as_covering_it() {
+        // Arcs both ways to a transition on the right run just along the top and bottom of a
+        // label there; above and below are taken by other arcs. The label goes left.
+        let mut net = Net::new("n");
+        let p = add_place(&mut net, Pos2::ZERO);
+        let right = add_transition(&mut net, Pos2::new(120.0, 0.0));
+        connect(&mut net, p, right, "standard");
+        connect(&mut net, right, p, "standard");
+        for y in [-120.0, 120.0] {
+            let t = add_transition(&mut net, Pos2::new(0.0, y));
+            connect(&mut net, p, t, "standard");
+        }
+        let paths = arc_paths(&net);
+        let pair: Vec<f32> = paths[..2].iter().map(|a| a.points[0].y.abs()).collect();
+        assert!(
+            pair.iter().all(|y| (y - SIZE.y / 2.0).abs() < 0.5),
+            "the arcs should run along the label's edges: {pair:?}"
+        );
+
+        let labels = place(&net, &paths, |_| SIZE);
+        assert_eq!(label_of(&labels, p).direction, Vec2::new(-1.0, 0.0));
     }
 
     #[test]

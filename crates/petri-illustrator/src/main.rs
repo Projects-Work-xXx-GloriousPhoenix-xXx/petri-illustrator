@@ -15,6 +15,7 @@ mod mcp_tools;
 mod numbers;
 mod simulate;
 mod speed;
+mod symbols_ui;
 mod templates;
 mod templates_ui;
 
