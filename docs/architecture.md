@@ -86,6 +86,17 @@ parameter or a value that does not fit its field (tokens that are not whole, a p
 1, the mean of an empirical law). Renaming a parameter renames its bindings; removing it frees
 them. A copied fragment carries the parameters it is bound to.
 
+## Layout
+
+`layout::arrange` lays out nodes in layers, after Sugiyama:
+
+- **Columns.** Cycles are cut: in a cycle through a place with tokens (a strongly connected part, found by Kosaraju), the arcs into that place are turned back, so the flow starts there; other cycles are cut by a depth-first walk. Each node then goes one column after the furthest node feeding it, and a node fed by nothing goes just before what it feeds. Only arcs that move tokens set columns; arcs that only read a place pull their ends near each other.
+- **Order.** Long arcs get a hidden waypoint in every column they pass. The order in each column comes from barycentre sweeps back and forth, keeping the order with the fewest crossings.
+- **Rows.** Each node moves level with its neighbours, without coming closer than one row to the node above it.
+- **Spacing.** Columns are 120 apart, rows 120, on the 20-unit grid. Parts not joined by arcs are stacked.
+
+Petri objects are blocks. Each object is laid out on its own; an instance keeps its template's shape. The blocks are then laid out the same way, by the flow between them: a block putting tokens into a shared place comes before the blocks taking them, and reading sets no direction. Each column of blocks is stacked and centred. What is arranged keeps its top-left corner. The editor's *Arrange* (`Ctrl+L`) and the MCP `arrange` operation call it.
+
 ## Files
 
 - **Native:** JSON with a format tag and version (`petri-illustrator`, version 1). Holds everything,

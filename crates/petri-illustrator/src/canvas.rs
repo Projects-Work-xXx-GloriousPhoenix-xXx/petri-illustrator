@@ -281,6 +281,9 @@ impl App {
         if command(Key::G) {
             self.make_object();
         }
+        if command(Key::L) {
+            self.arrange();
+        }
         let events = ui.input(|i| i.events.clone());
         for event in events {
             match event {

@@ -1,0 +1,856 @@
+//! Automatic layout: arranges a net, or part of it, left to right along the flow of tokens.
+//!
+//! Nodes are laid out in layers (a Sugiyama-style layered layout): cycles are broken by turning
+//! back the arcs that close them, every node goes to a column after the nodes feeding it, long
+//! arcs get hidden waypoints so that nodes keep out of their way, the order within each column
+//! is chosen to cross few arcs, and each node is moved level with its neighbours.
+//!
+//! Petri objects are laid out as blocks: the nodes of each object among themselves (an instance
+//! of a template keeps its template's shape), then the blocks in the same way along the flow
+//! between them through shared places. What is laid out keeps its top-left corner, on the grid.
+
+use std::collections::{HashMap, HashSet};
+
+use eframe::egui::{Pos2, Rect, Vec2};
+use petri_core::{Direction, Net, ObjectId, PlaceId};
+
+use crate::diagram::{self, Node};
+
+/// Space between columns, in diagram units.
+const COLUMN: f32 = 120.0;
+/// Space between nodes of a column: room for a node and the lines of its label.
+const ROW: f32 = 120.0;
+/// Space between blocks (objects, or parts not linked to each other): room for frames and
+/// their titles.
+const BLOCK_GAP: f32 = 120.0;
+/// The grid nodes are put on.
+const GRID: f32 = 20.0;
+/// Rounds of the order and position heuristics.
+const SWEEPS: usize = 12;
+
+/// A layered layout of a graph of `n` nodes: for each node its column and its row (rows may be
+/// fractional; neighbours in a column are at least 1 apart). `edges` set the columns; `soft`
+/// ones (arcs that only read a place) do not, but keep their ends near each other. `roots`
+/// start the flow: a cycle through one is cut just before it.
+fn layered(
+    n: usize,
+    edges: &[(usize, usize)],
+    soft: &[(usize, usize)],
+    roots: &[usize],
+) -> Vec<(usize, f32)> {
+    if n == 0 {
+        return Vec::new();
+    }
+    let dag = acyclic(n, edges, roots);
+    let mut columns = columns(n, &dag);
+    // A node joined only by soft arcs goes just before what it is read by.
+    let hard: HashSet<usize> = dag.iter().flat_map(|&(u, v)| [u, v]).collect();
+    for v in 0..n {
+        if hard.contains(&v) {
+            continue;
+        }
+        let read_by = soft.iter().filter(|e| e.0 == v).map(|e| columns[e.1]).min();
+        let reads = soft.iter().filter(|e| e.1 == v).map(|e| columns[e.0]).max();
+        if let Some(c) = read_by {
+            columns[v] = c.saturating_sub(1);
+        } else if let Some(c) = reads {
+            columns[v] = c + 1;
+        }
+    }
+    let mut all = dag.clone();
+    for &(u, v) in soft {
+        match columns[u].cmp(&columns[v]) {
+            std::cmp::Ordering::Less => all.push((u, v)),
+            std::cmp::Ordering::Greater => all.push((v, u)),
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+    all.sort_unstable();
+    all.dedup();
+
+    // Long arcs get a waypoint in every column they pass.
+    let mut column = columns.clone();
+    let mut links: Vec<(usize, usize)> = Vec::new();
+    for &(u, v) in &all {
+        let mut from = u;
+        for c in column[u] + 1..column[v] {
+            column.push(c);
+            let w = column.len() - 1;
+            links.push((from, w));
+            from = w;
+        }
+        links.push((from, v));
+    }
+    let total = column.len();
+    let mut ins: Vec<Vec<usize>> = vec![Vec::new(); total];
+    let mut outs: Vec<Vec<usize>> = vec![Vec::new(); total];
+    for &(u, v) in &links {
+        outs[u].push(v);
+        ins[v].push(u);
+    }
+    let width = column.iter().max().map_or(0, |m| m + 1);
+
+    // A first order: as the flow reaches the nodes, from the roots.
+    let mut order: Vec<Vec<usize>> = vec![Vec::new(); width];
+    let mut seen = vec![false; total];
+    let mut stack: Vec<usize> = Vec::new();
+    let starts: Vec<usize> = (0..total).filter(|&v| ins[v].is_empty()).collect();
+    for start in starts.into_iter().chain(0..total) {
+        stack.push(start);
+        while let Some(v) = stack.pop() {
+            if std::mem::replace(&mut seen[v], true) {
+                continue;
+            }
+            order[column[v]].push(v);
+            stack.extend(outs[v].iter().rev().copied());
+        }
+    }
+
+    // Fewer crossings: sort each column by the mean place of its neighbours, back and forth,
+    // keeping the best order found.
+    let mut best = order.clone();
+    let mut best_crossings = crossings(&order, &outs);
+    for sweep in 0..SWEEPS {
+        let down = sweep % 2 == 0;
+        let columns: Vec<usize> = if down {
+            (1..width).collect()
+        } else {
+            (0..width.saturating_sub(1)).rev().collect()
+        };
+        for c in columns {
+            let neighbours = if down { &ins } else { &outs };
+            let index = place_in_columns(&order, total);
+            let mut keyed: Vec<(f32, usize)> = order[c]
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| {
+                    let near = &neighbours[v];
+                    #[allow(clippy::cast_precision_loss)]
+                    let key = if near.is_empty() {
+                        i as f32
+                    } else {
+                        near.iter().map(|&u| index[u] as f32).sum::<f32>() / near.len() as f32
+                    };
+                    (key, v)
+                })
+                .collect();
+            keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+            order[c] = keyed.into_iter().map(|(_, v)| v).collect();
+        }
+        let now = crossings(&order, &outs);
+        if now < best_crossings {
+            best_crossings = now;
+            best.clone_from(&order);
+        }
+    }
+    let order = best;
+
+    // Rows: each node level with its neighbours, as far as the ones above it in the column
+    // allow, then the column moved as a whole to suit them best.
+    let mut row = vec![0.0_f32; total];
+    for nodes in &order {
+        for (i, &v) in nodes.iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let i = i as f32;
+            row[v] = i;
+        }
+    }
+    for sweep in 0..SWEEPS {
+        let columns: Vec<usize> = if sweep % 2 == 0 {
+            (0..width).collect()
+        } else {
+            (0..width).rev().collect()
+        };
+        for c in columns {
+            let wanted: Vec<f32> = order[c]
+                .iter()
+                .map(|&v| {
+                    let near: Vec<f32> = ins[v].iter().chain(&outs[v]).map(|&u| row[u]).collect();
+                    if near.is_empty() {
+                        row[v]
+                    } else {
+                        #[allow(clippy::cast_precision_loss)]
+                        let mean = near.iter().sum::<f32>() / near.len() as f32;
+                        mean
+                    }
+                })
+                .collect();
+            let mut placed = Vec::with_capacity(wanted.len());
+            for &w in &wanted {
+                let y = match placed.last() {
+                    Some(&last) => f32::max(w, last + 1.0),
+                    None => w,
+                };
+                placed.push(y);
+            }
+            // Pushed down by those above, the column comes back up by the mean push.
+            #[allow(clippy::cast_precision_loss)]
+            let shift = placed.iter().zip(&wanted).map(|(p, w)| p - w).sum::<f32>()
+                / placed.len().max(1) as f32;
+            for (&v, y) in order[c].iter().zip(placed) {
+                row[v] = y - shift;
+            }
+        }
+    }
+    (0..n).map(|v| (columns[v], row[v])).collect()
+}
+
+/// Edges with those closing cycles turned back. In a cycle through a root (a place with tokens),
+/// the arcs into the root are turned back, so the flow starts there; other cycles are cut by a
+/// depth-first walk from the roots, then from nodes nothing leads to, then the rest.
+fn acyclic(n: usize, edges: &[(usize, usize)], roots: &[usize]) -> Vec<(usize, usize)> {
+    let part = strong_parts(n, edges);
+    let edges: Vec<(usize, usize)> = edges
+        .iter()
+        .filter(|(u, v)| u != v)
+        .map(|&(u, v)| {
+            if roots.contains(&v) && part[u] == part[v] {
+                (v, u)
+            } else {
+                (u, v)
+            }
+        })
+        .collect();
+    let mut outs: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut fed = vec![false; n];
+    for &(u, v) in &edges {
+        outs[u].push(v);
+        fed[v] = true;
+    }
+    // 0: not reached, 1: on the walk, 2: done.
+    let mut state = vec![0_u8; n];
+    let mut back: HashSet<(usize, usize)> = HashSet::new();
+    let starts = roots
+        .iter()
+        .copied()
+        .chain((0..n).filter(|&v| !fed[v]))
+        .chain(0..n);
+    for start in starts {
+        if state[start] != 0 {
+            continue;
+        }
+        // An explicit stack of (node, next successor to look at).
+        let mut stack = vec![(start, 0)];
+        state[start] = 1;
+        while let Some(&(v, next)) = stack.last() {
+            if let Some(&w) = outs[v].get(next) {
+                if let Some(top) = stack.last_mut() {
+                    top.1 += 1;
+                }
+                match state[w] {
+                    0 => {
+                        state[w] = 1;
+                        stack.push((w, 0));
+                    }
+                    1 => {
+                        back.insert((v, w));
+                    }
+                    _ => {}
+                }
+            } else {
+                state[v] = 2;
+                stack.pop();
+            }
+        }
+    }
+    let mut dag: Vec<(usize, usize)> = edges
+        .iter()
+        .filter(|(u, v)| u != v)
+        .map(|&(u, v)| {
+            if back.contains(&(u, v)) {
+                (v, u)
+            } else {
+                (u, v)
+            }
+        })
+        .collect();
+    dag.sort_unstable();
+    dag.dedup();
+    dag
+}
+
+/// The strongly connected part of every node (nodes on a cycle together share one), by
+/// Kosaraju's two walks.
+fn strong_parts(n: usize, edges: &[(usize, usize)]) -> Vec<usize> {
+    let mut outs: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut ins: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(u, v) in edges {
+        outs[u].push(v);
+        ins[v].push(u);
+    }
+    // Nodes in the order their walk finishes.
+    let mut finished = Vec::with_capacity(n);
+    let mut seen = vec![false; n];
+    for start in 0..n {
+        if seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let mut stack = vec![(start, 0)];
+        while let Some(&(v, next)) = stack.last() {
+            if let Some(&w) = outs[v].get(next) {
+                if let Some(top) = stack.last_mut() {
+                    top.1 += 1;
+                }
+                if !seen[w] {
+                    seen[w] = true;
+                    stack.push((w, 0));
+                }
+            } else {
+                finished.push(v);
+                stack.pop();
+            }
+        }
+    }
+    let mut part = vec![usize::MAX; n];
+    let mut k = 0;
+    for &start in finished.iter().rev() {
+        if part[start] != usize::MAX {
+            continue;
+        }
+        let mut stack = vec![start];
+        part[start] = k;
+        while let Some(v) = stack.pop() {
+            for &w in &ins[v] {
+                if part[w] == usize::MAX {
+                    part[w] = k;
+                    stack.push(w);
+                }
+            }
+        }
+        k += 1;
+    }
+    part
+}
+
+/// The column of each node: one after the furthest node feeding it; a node fed by nothing goes
+/// just before the first node it feeds, rather than to the far left.
+fn columns(n: usize, dag: &[(usize, usize)]) -> Vec<usize> {
+    let mut ins: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut outs: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(u, v) in dag {
+        outs[u].push(v);
+        ins[v].push(u);
+    }
+    // Kahn's order.
+    let mut waiting: Vec<usize> = ins.iter().map(Vec::len).collect();
+    let mut ready: Vec<usize> = (0..n).filter(|&v| waiting[v] == 0).collect();
+    let mut topo = Vec::with_capacity(n);
+    while let Some(v) = ready.pop() {
+        topo.push(v);
+        for &w in &outs[v] {
+            waiting[w] -= 1;
+            if waiting[w] == 0 {
+                ready.push(w);
+            }
+        }
+    }
+    let mut column = vec![0_usize; n];
+    for &v in &topo {
+        for &w in &outs[v] {
+            column[w] = column[w].max(column[v] + 1);
+        }
+    }
+    for &v in topo.iter().rev() {
+        if ins[v].is_empty()
+            && let Some(first) = outs[v].iter().map(|&w| column[w]).min()
+        {
+            column[v] = first.saturating_sub(1).max(column[v]);
+        }
+    }
+    column
+}
+
+/// The place of every node within its column.
+fn place_in_columns(order: &[Vec<usize>], total: usize) -> Vec<usize> {
+    let mut index = vec![0; total];
+    for nodes in order {
+        for (i, &v) in nodes.iter().enumerate() {
+            index[v] = i;
+        }
+    }
+    index
+}
+
+/// How many pairs of arcs between neighbouring columns cross.
+fn crossings(order: &[Vec<usize>], outs: &[Vec<usize>]) -> usize {
+    let index = place_in_columns(order, outs.len());
+    let index = &index;
+    let mut count = 0;
+    for nodes in order {
+        let arcs: Vec<(usize, usize)> = nodes
+            .iter()
+            .flat_map(|&v| outs[v].iter().map(move |&w| (index[v], index[w])))
+            .collect();
+        for (i, a) in arcs.iter().enumerate() {
+            for b in &arcs[i + 1..] {
+                if (a.0 < b.0 && a.1 > b.1) || (a.0 > b.0 && a.1 < b.1) {
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
+/// Connected parts of a graph, each a list of its nodes in order.
+fn components(n: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
+    let mut near: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(u, v) in edges {
+        near[u].push(v);
+        near[v].push(u);
+    }
+    let mut part = vec![usize::MAX; n];
+    let mut parts: Vec<Vec<usize>> = Vec::new();
+    for start in 0..n {
+        if part[start] != usize::MAX {
+            continue;
+        }
+        let k = parts.len();
+        let mut nodes = Vec::new();
+        let mut stack = vec![start];
+        part[start] = k;
+        while let Some(v) = stack.pop() {
+            nodes.push(v);
+            for &w in &near[v] {
+                if part[w] == usize::MAX {
+                    part[w] = k;
+                    stack.push(w);
+                }
+            }
+        }
+        nodes.sort_unstable();
+        parts.push(nodes);
+    }
+    parts
+}
+
+fn snap(x: f32) -> f32 {
+    (x / GRID).round() * GRID
+}
+
+/// Positions for `nodes` (relative, top-left near 0), laid out by the arcs among them; parts
+/// not joined by arcs are stacked one under another.
+fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
+    let index: HashMap<Node, usize> = nodes.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+    // Arcs that move tokens set the flow; the others only read a place.
+    let mut edges = Vec::new();
+    let mut soft = Vec::new();
+    for arc in &net.arcs {
+        let (p, t) = (Node::Place(arc.place), Node::Transition(arc.transition));
+        if let (Some(&p), Some(&t)) = (index.get(&p), index.get(&t)) {
+            match arc.direction {
+                Direction::Input if arc.kind == "standard" => edges.push((p, t)),
+                Direction::Input => soft.push((p, t)),
+                Direction::Output => edges.push((t, p)),
+            }
+        }
+    }
+    // The flow starts where the tokens are.
+    let roots: Vec<usize> = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| match n {
+            Node::Place(p) => net.places[p.0 as usize].initial_tokens > 0,
+            Node::Transition(_) => false,
+        })
+        .map(|(i, _)| i)
+        .collect();
+
+    let mut out = HashMap::new();
+    let mut top = 0.0_f32;
+    let joined: Vec<(usize, usize)> = edges.iter().chain(&soft).copied().collect();
+    for part in components(nodes.len(), &joined) {
+        let local: HashMap<usize, usize> = part.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+        let within = |list: &[(usize, usize)]| -> Vec<(usize, usize)> {
+            list.iter()
+                .filter_map(|(u, v)| Some((*local.get(u)?, *local.get(v)?)))
+                .collect()
+        };
+        let part_roots: Vec<usize> = roots.iter().filter_map(|r| local.get(r).copied()).collect();
+        let placed = layered(part.len(), &within(&edges), &within(&soft), &part_roots);
+        let lowest = placed.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
+        let highest = placed.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
+        for (&v, &(column, row)) in part.iter().zip(&placed) {
+            #[allow(clippy::cast_precision_loss)]
+            let x = column as f32 * COLUMN;
+            out.insert(nodes[v], Pos2::new(x, snap(top + (row - lowest) * ROW)));
+        }
+        top = snap(top + (highest - lowest) * ROW + ROW);
+    }
+    out
+}
+
+/// A part laid out as a whole: an object, or nodes outside objects joined by arcs.
+struct Block {
+    nodes: Vec<Node>,
+    /// Positions relative to the block's top-left node centre.
+    at: HashMap<Node, Pos2>,
+    /// The space it takes around those positions.
+    rect: Rect,
+}
+
+impl Block {
+    fn new(net: &Net, nodes: Vec<Node>, rigid: bool, framed: bool) -> Self {
+        let at = if rigid {
+            nodes.iter().map(|&n| (n, n.position(net))).collect()
+        } else {
+            arrange_nodes(net, &nodes)
+        };
+        let mut rect = Rect::NOTHING;
+        for (&n, &p) in &at {
+            let mut shape = n.shape(net).bounds();
+            shape = shape.translate(p - n.position(net));
+            rect = rect.union(shape);
+        }
+        // Room for labels below, and for an object's frame and title.
+        rect.max.y += 30.0;
+        if framed {
+            rect = rect.expand(30.0);
+            rect.min.y -= 20.0;
+        }
+        let origin = rect.min;
+        let at = at
+            .into_iter()
+            .map(|(n, p)| (n, p - origin.to_vec2()))
+            .collect();
+        Self {
+            nodes,
+            at,
+            rect: rect.translate(-origin.to_vec2()),
+        }
+    }
+}
+
+/// Arranges `nodes` (all of the net when empty), and returns whether anything moved. Objects
+/// with a member among them are arranged whole.
+pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
+    let all: Vec<Node> = diagram::nodes(net).collect();
+    let chosen: HashSet<Node> = if nodes.is_empty() {
+        all.iter().copied().collect()
+    } else {
+        let objects: HashSet<ObjectId> = nodes.iter().filter_map(|n| n.object(net)).collect();
+        all.iter()
+            .copied()
+            .filter(|n| nodes.contains(n) || n.object(net).is_some_and(|o| objects.contains(&o)))
+            .collect()
+    };
+    if chosen.is_empty() {
+        return false;
+    }
+    let mut before = Rect::NOTHING;
+    for &n in &chosen {
+        before.extend_with(n.position(net));
+    }
+
+    // Blocks: every object, then the free nodes in parts joined by arcs.
+    let mut blocks: Vec<Block> = Vec::new();
+    for i in 0..net.objects.len() {
+        let o = ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
+        let members: Vec<Node> = diagram::members(net, o)
+            .into_iter()
+            .filter(|n| chosen.contains(n))
+            .collect();
+        if !members.is_empty() {
+            let rigid = net.objects[i].template.is_some();
+            blocks.push(Block::new(net, members, rigid, true));
+        }
+    }
+    let free: Vec<Node> = all
+        .iter()
+        .copied()
+        .filter(|n| chosen.contains(n) && n.object(net).is_none())
+        .collect();
+    if !free.is_empty() {
+        if blocks.is_empty() {
+            blocks.push(Block::new(net, free, false, false));
+        } else {
+            // Beside objects, free nodes in parts of their own, so that the parts take their
+            // places along the flow.
+            let index: HashMap<Node, usize> =
+                free.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+            let edges: Vec<(usize, usize)> = net
+                .arcs
+                .iter()
+                .filter_map(|a| {
+                    Some((
+                        *index.get(&Node::Place(a.place))?,
+                        *index.get(&Node::Transition(a.transition))?,
+                    ))
+                })
+                .collect();
+            for part in components(free.len(), &edges) {
+                let nodes = part.into_iter().map(|i| free[i]).collect();
+                blocks.push(Block::new(net, nodes, false, false));
+            }
+        }
+    }
+
+    let placed = arrange_blocks(net, &blocks);
+    let mut after = Rect::NOTHING;
+    for (block, offset) in blocks.iter().zip(&placed) {
+        for p in block.at.values() {
+            after.extend_with(*p + *offset);
+        }
+    }
+    // Keep the top-left corner where it was, on the grid.
+    let shift = Vec2::new(
+        snap(before.min.x - after.min.x),
+        snap(before.min.y - after.min.y),
+    );
+    let mut moved = false;
+    for (block, offset) in blocks.iter().zip(&placed) {
+        for &n in &block.nodes {
+            let p = block.at[&n] + *offset + shift;
+            let p = Pos2::new(snap(p.x), snap(p.y));
+            if p != n.position(net) {
+                n.set_position(net, p);
+                moved = true;
+            }
+        }
+    }
+    moved
+}
+
+/// Offsets of the blocks: laid out in columns along the flow through shared places.
+fn arrange_blocks(net: &Net, blocks: &[Block]) -> Vec<Vec2> {
+    if blocks.len() == 1 {
+        return vec![Vec2::ZERO];
+    }
+    let block_of: HashMap<Node, usize> = blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(b, block)| block.nodes.iter().map(move |&n| (n, b)))
+        .collect();
+    // For every place (a reference counts as the place it stands for): the blocks putting
+    // tokens there and those taking them. Reading a place sets no direction.
+    let mut producers: HashMap<PlaceId, HashSet<usize>> = HashMap::new();
+    let mut consumers: HashMap<PlaceId, HashSet<usize>> = HashMap::new();
+    for arc in &net.arcs {
+        let Some(&b) = block_of.get(&Node::Place(arc.place)) else {
+            continue;
+        };
+        let place = net.resolve(arc.place);
+        let side = match arc.direction {
+            Direction::Output => &mut producers,
+            Direction::Input if arc.kind == "standard" => &mut consumers,
+            Direction::Input => continue,
+        };
+        side.entry(place).or_default().insert(b);
+    }
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    for (place, from) in &producers {
+        for &a in from {
+            for &b in consumers.get(place).into_iter().flatten() {
+                if a != b {
+                    edges.push((a, b));
+                }
+            }
+        }
+    }
+    // A place shared without a flow either way still keeps its blocks together: the owner first.
+    for (r, target) in diagram::links(net) {
+        if let (Some(&a), Some(&b)) = (
+            block_of.get(&Node::Place(target)),
+            block_of.get(&Node::Place(r)),
+        ) && a != b
+            && !edges.contains(&(a, b))
+            && !edges.contains(&(b, a))
+        {
+            edges.push((a, b));
+        }
+    }
+    edges.sort_unstable();
+    edges.dedup();
+
+    // Columns and their order from the layered layout of the blocks; then packed by size.
+    let roots: Vec<usize> = (0..blocks.len())
+        .filter(|&b| {
+            blocks[b].nodes.iter().any(|n| match n {
+                Node::Place(p) => net.places[p.0 as usize].initial_tokens > 0,
+                Node::Transition(_) => false,
+            })
+        })
+        .collect();
+    let mut offsets = vec![Vec2::ZERO; blocks.len()];
+    let mut top = 0.0_f32;
+    for part in components(blocks.len(), &edges) {
+        let local: HashMap<usize, usize> = part.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+        let part_edges: Vec<(usize, usize)> = edges
+            .iter()
+            .filter_map(|(u, v)| Some((*local.get(u)?, *local.get(v)?)))
+            .collect();
+        let part_roots: Vec<usize> = roots.iter().filter_map(|r| local.get(r).copied()).collect();
+        let placed = layered(part.len(), &part_edges, &[], &part_roots);
+        let width = placed.iter().map(|p| p.0).max().unwrap_or(0) + 1;
+        let mut x = vec![0.0_f32; width + 1];
+        for c in 0..width {
+            let widest = part
+                .iter()
+                .zip(&placed)
+                .filter(|(_, p)| p.0 == c)
+                .map(|(&b, _)| blocks[b].rect.width())
+                .fold(0.0, f32::max);
+            x[c + 1] = x[c] + widest + BLOCK_GAP;
+        }
+        // Each column stacked in its order, centred on the middle of the tallest.
+        let mut heights = vec![0.0_f32; width];
+        let mut in_column: Vec<Vec<(f32, usize)>> = vec![Vec::new(); width];
+        for (&b, &(c, row)) in part.iter().zip(&placed) {
+            in_column[c].push((row, b));
+            heights[c] += blocks[b].rect.height() + BLOCK_GAP;
+        }
+        let tallest = heights.iter().copied().fold(0.0, f32::max);
+        for (c, column) in in_column.iter_mut().enumerate() {
+            column.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut y = top + (tallest - heights[c]) / 2.0;
+            for &(_, b) in column.iter() {
+                offsets[b] = Vec2::new(snap(x[c]), snap(y));
+                y += blocks[b].rect.height() + BLOCK_GAP;
+            }
+        }
+        top = snap(top + tallest);
+    }
+    offsets
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagram::{add_place, add_transition, connect, make_object};
+
+    fn at(net: &Net, n: Node) -> Pos2 {
+        n.position(net)
+    }
+
+    /// A line P0 → T0 → P1 → T1 → P2, drawn in a heap.
+    fn chain() -> (Net, Vec<Node>) {
+        let mut net = Net::new("n");
+        let p0 = add_place(&mut net, Pos2::new(37.0, 11.0));
+        let t0 = add_transition(&mut net, Pos2::new(-200.0, 300.0));
+        let p1 = add_place(&mut net, Pos2::new(5.0, -50.0));
+        let t1 = add_transition(&mut net, Pos2::new(400.0, 4.0));
+        let p2 = add_place(&mut net, Pos2::new(-90.0, 90.0));
+        for (a, b) in [(p0, t0), (t0, p1), (p1, t1), (t1, p2)] {
+            connect(&mut net, a, b, "standard");
+        }
+        (net, vec![p0, t0, p1, t1, p2])
+    }
+
+    #[test]
+    fn a_chain_goes_left_to_right_in_one_row_on_the_grid() {
+        let (mut net, nodes) = chain();
+        assert!(arrange(&mut net, &[]));
+        let xs: Vec<f32> = nodes.iter().map(|&n| at(&net, n).x).collect();
+        assert!(xs.windows(2).all(|w| w[1] > w[0]), "{xs:?}");
+        let y = at(&net, nodes[0]).y;
+        assert!(nodes.iter().all(|&n| at(&net, n).y == y));
+        for &n in &nodes {
+            let p = at(&net, n);
+            assert_eq!((p.x % GRID, p.y % GRID), (0.0, 0.0), "{p:?}");
+        }
+        // The top-left corner stays where it was, on the grid.
+        assert_eq!(xs[0], snap(-200.0));
+        // Arranging again moves nothing.
+        assert!(!arrange(&mut net, &[]));
+    }
+
+    #[test]
+    fn a_cycle_is_cut_where_the_tokens_are() {
+        // Free → Seize → Busy → Release → Free: the flow starts at Free, which has the token.
+        let mut net = Net::new("n");
+        let busy = add_place(&mut net, Pos2::ZERO);
+        let release = add_transition(&mut net, Pos2::ZERO);
+        let free = add_place(&mut net, Pos2::ZERO);
+        let seize = add_transition(&mut net, Pos2::ZERO);
+        net.places[1].initial_tokens = 1;
+        for (a, b) in [
+            (free, seize),
+            (seize, busy),
+            (busy, release),
+            (release, free),
+        ] {
+            connect(&mut net, a, b, "standard");
+        }
+        arrange(&mut net, &[]);
+        let x = |n| at(&net, n).x;
+        assert!(x(free) < x(seize) && x(seize) < x(busy) && x(busy) < x(release));
+    }
+
+    #[test]
+    fn branches_share_a_column_without_overlapping() {
+        // P → T1, T2 → Q1, Q2: the two branches side by side in their columns.
+        let mut net = Net::new("n");
+        let p = add_place(&mut net, Pos2::ZERO);
+        let mut ends = Vec::new();
+        for _ in 0..2 {
+            let t = add_transition(&mut net, Pos2::ZERO);
+            let q = add_place(&mut net, Pos2::ZERO);
+            connect(&mut net, p, t, "standard");
+            connect(&mut net, t, q, "standard");
+            ends.push((t, q));
+        }
+        arrange(&mut net, &[]);
+        let (t1, t2) = (at(&net, ends[0].0), at(&net, ends[1].0));
+        assert_eq!(t1.x, t2.x);
+        assert!((t1.y - t2.y).abs() >= ROW - GRID);
+        // P sits level between them.
+        let py = at(&net, p).y;
+        assert!(py > t1.y.min(t2.y) && py < t1.y.max(t2.y));
+    }
+
+    #[test]
+    fn crossings_are_undone() {
+        // Two parallel lines A0→A1→A2 and B0→B1→B2 whose middle nodes start swapped.
+        let edges = [(0, 1), (1, 2), (3, 4), (4, 5)];
+        let placed = layered(6, &edges, &[], &[]);
+        let row = |v: usize| placed[v].1;
+        assert_eq!(row(0) < row(3), row(1) < row(4));
+        assert_eq!(row(1) < row(4), row(2) < row(5));
+        // An arc over two columns keeps nodes out of its way.
+        let placed = layered(4, &[(0, 1), (1, 2), (0, 2), (3, 1)], &[], &[]);
+        assert!(placed.iter().all(|p| p.1.is_finite()));
+    }
+
+    #[test]
+    fn objects_are_laid_out_as_blocks_along_the_flow() {
+        // Generator → (shared queue) → Server, drawn the wrong way round.
+        let mut net = Net::new("n");
+        let queue = add_place(&mut net, Pos2::new(0.0, 0.0));
+        let serve = add_transition(&mut net, Pos2::new(60.0, 0.0));
+        let done = add_place(&mut net, Pos2::new(120.0, 0.0));
+        connect(&mut net, queue, serve, "standard");
+        connect(&mut net, serve, done, "standard");
+        let server = make_object(&mut net, &[queue, serve, done]);
+        let ready = add_place(&mut net, Pos2::new(500.0, 0.0));
+        let emit = add_transition(&mut net, Pos2::new(560.0, 0.0));
+        let Node::Place(r) = ready else {
+            unreachable!()
+        };
+        net.places[r.0 as usize].initial_tokens = 1;
+        connect(&mut net, ready, emit, "standard");
+        connect(&mut net, emit, ready, "standard");
+        let generator = make_object(&mut net, &[ready, emit]);
+        let Node::Place(q) = queue else {
+            unreachable!()
+        };
+        let out = diagram::add_reference(&mut net, q, Some(generator));
+        connect(&mut net, emit, Node::Place(out), "standard");
+
+        arrange(&mut net, &[]);
+        let frames = diagram::frames(&net);
+        let rect = |o| frames.iter().find(|f| f.object == o).unwrap().rect;
+        // The generator comes first, and the frames do not overlap.
+        assert!(rect(generator).max.x < rect(server).min.x);
+        assert!(!rect(generator).intersects(rect(server)));
+    }
+
+    #[test]
+    fn only_the_chosen_nodes_move() {
+        let (mut net, nodes) = chain();
+        let other = add_place(&mut net, Pos2::new(999.0, 999.0));
+        arrange(&mut net, &nodes[..3]);
+        assert_eq!(at(&net, other), Pos2::new(999.0, 999.0));
+        assert_eq!(at(&net, nodes[3]), Pos2::new(400.0, 4.0));
+    }
+}

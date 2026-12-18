@@ -1,7 +1,7 @@
 //! Editing symbolic parameters: the table of the net's parameters, and the picker beside a field
 //! that binds it to one.
 
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, Pos2, RichText, Sense, Shape, Stroke, StrokeKind, Vec2};
 use petri_core::{Net, Symbol};
 
 /// The table of the net's parameters: name, value, how many fields use it, remove.
@@ -17,9 +17,9 @@ pub(crate) fn parameters_section(ui: &mut egui::Ui, net: &mut Net) {
         .show(ui, |ui| {
             ui.label(
                 RichText::new(
-                    "Named numbers of the model. Bind a field to one (the ⚙ beside tokens, \
-                     delay, priority, probability, channels or weight) and it takes the \
-                     parameter's value.",
+                    "Named numbers of the model. Bind a field to one (the gear beside \
+                     tokens, delay, priority, probability, channels or weight) and it takes \
+                     the parameter's value.",
                 )
                 .weak(),
             );
@@ -89,7 +89,7 @@ fn free_name(net: &Net) -> String {
 }
 
 /// A field with its binding: `editor` draws the field (disabled while bound, unless
-/// `editable_when_bound`), then a ⚙ picker binds it to one of `names` or frees it. With no
+/// `editable_when_bound`), then a gear picker binds it to one of `names` or frees it. With no
 /// parameters and nothing bound, just the field.
 pub(crate) fn bound_field(
     ui: &mut egui::Ui,
@@ -106,14 +106,10 @@ pub(crate) fn bound_field(
     // Aligned at the top: a field of several lines (a delay) grows downwards, beside the picker.
     ui.horizontal_top(|ui| {
         ui.add_enabled_ui(binding.is_none() || editable_when_bound, editor);
-        let text = match binding {
-            Some(name) => RichText::new(format!("⚙ {name}")).strong(),
-            None => RichText::new("⚙").weak(),
-        };
-        egui::ComboBox::from_id_salt(id)
-            .selected_text(text)
-            .width(30.0)
-            .show_ui(ui, |ui| {
+        ui.push_id(id, |ui| {
+            let response = gear_button(ui, binding.as_deref())
+                .on_hover_text("Bind to a parameter of the model: the field takes its value");
+            egui::Popup::menu(&response).show(|ui| {
                 if ui
                     .selectable_label(binding.is_none(), "Own value")
                     .clicked()
@@ -128,10 +124,80 @@ pub(crate) fn bound_field(
                         *binding = Some(name.clone());
                     }
                 }
-            })
-            .response
-            .on_hover_text("Bind to a parameter of the model: the field takes its value");
+            });
+        });
     });
+}
+
+/// A button with a gear, and the name of the parameter bound, if any.
+fn gear_button(ui: &mut egui::Ui, bound: Option<&str>) -> egui::Response {
+    const ICON: f32 = 14.0;
+    let padding = ui.spacing().button_padding;
+    let galley = bound.map(|name| {
+        ui.painter().layout_no_wrap(
+            name.to_owned(),
+            egui::TextStyle::Button.resolve(ui.style()),
+            ui.visuals().strong_text_color(),
+        )
+    });
+    let text = galley.as_ref().map_or(0.0, |g| g.size().x + padding.x);
+    let size = Vec2::new(2.0 * padding.x + ICON + text, ui.spacing().interact_size.y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact_selectable(&response, bound.is_some());
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            visuals.corner_radius,
+            visuals.weak_bg_fill,
+            visuals.bg_stroke,
+            StrokeKind::Inside,
+        );
+        let center = Pos2::new(rect.left() + padding.x + ICON / 2.0, rect.center().y);
+        let color = if bound.is_some() {
+            visuals.fg_stroke.color
+        } else {
+            ui.visuals().weak_text_color()
+        };
+        paint_gear(painter, center, ICON / 2.0, Stroke::new(1.2, color));
+        if let Some(galley) = galley {
+            let at = Pos2::new(
+                rect.left() + 2.0 * padding.x + ICON,
+                rect.center().y - galley.size().y / 2.0,
+            );
+            painter.galley(at, galley, color);
+        }
+    }
+    response
+}
+
+/// An outline gear: eight flat teeth around a ring with a hole, of radius `radius`.
+fn paint_gear(painter: &egui::Painter, center: Pos2, radius: f32, stroke: Stroke) {
+    const TEETH: usize = 8;
+    let (outer, inner) = (radius, radius * 0.72);
+    let at = |turn: f32, r: f32| {
+        let a = turn * std::f32::consts::TAU;
+        center + Vec2::new(a.cos(), a.sin()) * r
+    };
+    let mut points = Vec::with_capacity(TEETH * 6);
+    for k in 0..TEETH {
+        #[allow(clippy::cast_precision_loss)]
+        let k = k as f32;
+        let step = 1.0 / TEETH as f32;
+        // A valley along the ring, then a tooth with a flat top.
+        for (f, r) in [
+            (0.0, inner),
+            (0.25, inner),
+            (0.42, inner),
+            (0.52, outer),
+            (0.80, outer),
+            (0.90, inner),
+        ] {
+            points.push(at((k + f) * step, r));
+        }
+    }
+    painter.add(Shape::closed_line(points, stroke));
+    painter.circle_stroke(center, radius * 0.32, stroke);
 }
 
 #[cfg(test)]

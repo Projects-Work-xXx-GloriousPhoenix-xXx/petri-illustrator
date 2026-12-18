@@ -630,6 +630,26 @@ impl App {
     }
 
     /// Puts the selected nodes into a new Petri object and selects it.
+    /// Lays out the selected nodes and objects, or the whole net with nothing selected.
+    pub(crate) fn arrange(&mut self) {
+        if self.mode != Mode::Edit {
+            return;
+        }
+        let nodes = diagram::selected_nodes(&self.net, &self.selection);
+        if crate::layout::arrange(&mut self.net, &nodes) {
+            self.info(if nodes.is_empty() {
+                "Net arranged (Ctrl+Z puts it back)."
+            } else {
+                "Selection arranged (Ctrl+Z puts it back)."
+            });
+            if nodes.is_empty() {
+                self.fit_requested = true;
+            }
+        } else {
+            self.info("Already arranged.");
+        }
+    }
+
     pub(crate) fn make_object(&mut self) {
         if self.mode != Mode::Edit {
             return;
@@ -867,6 +887,25 @@ impl App {
                     .on_hover_text("Put the selected nodes into a new Petri object");
                 if group.clicked() {
                     self.make_object();
+                    ui.close();
+                }
+                let arrange = ui
+                    .add_enabled(
+                        editing,
+                        egui::Button::new(if self.selection.is_empty() {
+                            "Arrange net"
+                        } else {
+                            "Arrange selection"
+                        })
+                        .shortcut_text("Ctrl+L"),
+                    )
+                    .on_hover_text(
+                        "Lay the nodes out left to right along the flow, on the grid; Petri \
+                         objects as whole blocks. With a selection, only the selected nodes \
+                         and objects. Undo puts them back.",
+                    );
+                if arrange.clicked() {
+                    self.arrange();
                     ui.close();
                 }
             });

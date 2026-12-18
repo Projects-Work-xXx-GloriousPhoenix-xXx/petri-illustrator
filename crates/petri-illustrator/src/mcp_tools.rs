@@ -79,7 +79,8 @@ and each element's `bind`. Prefer them when the user's task names quantities (N 
 μ) or asks to try several values.
 
 Lay nodes out on a 20-unit grid, about 80-120 apart, left to right along the flow; names go \
-under the nodes. Check your work with validate_model, simulate_model (statistics of a timed \
+under the nodes. Or place them roughly and end the batch with {\"op\":\"arrange\"}, which lays the \
+net out by its arcs (check with render_model); give `items` to arrange only part of it. Check your work with validate_model, simulate_model (statistics of a timed \
 run) and render_model (a picture you can look at).";
 
 struct Tool {
@@ -125,6 +126,7 @@ fn tools() -> Vec<Tool> {
 - link {reference, place}: makes a reference place stand for another place.\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
 - rename_model {name}\n\
+- arrange {items?}: lays out the nodes (all of the net without items; objects count with all their members) left to right along the flow, on the grid; Petri objects as whole blocks, instances keeping their template's shape. Moves nothing else.\n\
 - with `template`, also: set_input {place, input}, set_parameter {item, field (delay, priority, channels, tokens, weight), on, name?}.",
             schema: || {
                 json!({
@@ -1340,6 +1342,24 @@ fn apply(
         "rename_model" => {
             required(op, "name")?.clone_into(&mut net.name);
         }
+        "arrange" => {
+            let mut nodes = Vec::new();
+            if op.get("items").is_some() {
+                for name in names(op, "items")? {
+                    match batch.item(net, &name)? {
+                        Item::Object(o) => {
+                            nodes.extend(diagram::members(net, ObjectId(index(o))));
+                        }
+                        Item::Arc(_) => return Err(format!("`{name}` is an arc, not a node")),
+                        item => nodes.extend(item.node()),
+                    }
+                }
+                if nodes.is_empty() {
+                    return Err("`items` names no nodes".to_owned());
+                }
+            }
+            crate::layout::arrange(net, &nodes);
+        }
         "set_model_parameter" | "remove_model_parameter" if batch.template => {
             return Err(format!(
                 "`{kind}` is for the model itself: leave out `template` (a template's fields \
@@ -2269,6 +2289,47 @@ mod tests {
         let net = app.document();
         assert!(net.places[0].tokens_symbol.is_none());
         assert_eq!(net.places[0].initial_tokens, 5);
+    }
+
+    #[test]
+    fn arrange_lays_out_the_net_along_the_flow() {
+        let mut app = built();
+        let r = rev(&app);
+        // Heap the server's nodes on one point, then arrange.
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "expected_revision": r,
+                "operations": [
+                    { "op": "move", "items": ["p2"], "dx": -600, "dy": 300 },
+                    { "op": "arrange" },
+                ],
+            }),
+        )
+        .unwrap();
+        let net = app.document();
+        let x = |i: usize| net.places[i].position[0];
+        // Queue, Serve, Done left to right; the generator before the server.
+        assert!(x(1) < net.transitions[1].position[0]);
+        assert!(net.transitions[1].position[0] < x(2));
+        assert!(net.transitions[0].position[0] < x(1));
+        for p in &net.places {
+            assert_eq!(p.position[0] % 20.0, 0.0);
+            assert_eq!(p.position[1] % 20.0, 0.0);
+        }
+        // An arc is not a node.
+        let r = rev(&app);
+        let err = call(
+            &mut app,
+            "edit_model",
+            json!({
+                "expected_revision": r,
+                "operations": [{ "op": "arrange", "items": ["a0"] }],
+            }),
+        )
+        .unwrap_err();
+        assert!(err.contains("an arc"), "{err}");
     }
 
     #[test]

@@ -10,6 +10,7 @@ mod export;
 mod geometry;
 mod history;
 mod labels;
+mod layout;
 mod mcp;
 mod mcp_tools;
 mod numbers;
