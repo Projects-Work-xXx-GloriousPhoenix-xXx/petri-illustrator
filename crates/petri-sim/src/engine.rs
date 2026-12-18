@@ -7,7 +7,8 @@
 //! - at every moment, after the firings that end then have put their tokens, the engine starts
 //!   firings while any transition is enabled and idle: the most preferred one first (the
 //!   priority of its Petri object, then dynamic priority, then static priority), chosen at
-//!   random among equals; firings of zero delay
+//!   random among equals by their probabilities (as in PetriObjModelPaint: a probability of 1
+//!   is an equal share, and probabilities are taken in proportion); firings of zero delay
 //!   started then end in the next round at the same moment;
 //! - after a firing starts, a firing in progress whose hold arc no longer allows it is
 //!   interrupted and its tokens go back.
@@ -451,14 +452,37 @@ impl Simulation {
         firings.len() < limit && firings.first().is_none_or(|f| !f.taken.is_empty())
     }
 
-    /// The idle enabled transition to start now: the most preferred, at random among equals.
+    /// The idle enabled transition to start now: the most preferred, at random among equals by
+    /// their probabilities.
     fn choose(&mut self, registry: &ArcKindRegistry) -> Result<Option<TransitionId>, SimError> {
         let best = self.candidates(registry)?;
-        Ok(match best.len() {
-            0 => None,
-            1 => Some(best[0]),
-            n => Some(best[self.rng.below(n)]),
-        })
+        let n = best.len();
+        if n < 2 {
+            return Ok(best.first().copied());
+        }
+        // A probability of 1 is an equal share of the choice.
+        #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+        let weights: Vec<f64> = best
+            .iter()
+            .map(|&t| match self.net.transitions[t.0 as usize].probability {
+                1.0 => 1.0 / n as f64,
+                p => p,
+            })
+            .collect();
+        let total: f64 = weights.iter().sum();
+        #[allow(clippy::float_cmp)]
+        let all_equal = weights.iter().all(|&w| w == weights[0]);
+        if all_equal || total <= 0.0 {
+            return Ok(Some(best[self.rng.below(n)]));
+        }
+        let mut at = self.rng.unit() * total;
+        for (&t, w) in best.iter().zip(&weights) {
+            if at < *w {
+                return Ok(Some(t));
+            }
+            at -= w;
+        }
+        Ok(best.last().copied())
     }
 
     /// Interrupts the firings in progress whose hold arcs no longer allow them.
@@ -666,6 +690,34 @@ mod tests {
         assert!((400..=600).contains(&na), "{na} of 1000");
         assert_eq!(run(5), stats);
         assert_ne!(run(6), stats);
+    }
+
+    #[test]
+    fn equals_are_chosen_by_their_probabilities() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (mut net, a, b) = conflict(0, 0);
+        net.transitions[a.0 as usize].probability = 0.2;
+        net.transitions[b.0 as usize].probability = 0.8;
+        let mut sim = Simulation::new(&net, &registry, 11).unwrap();
+        sim.run_until(5000.0, &registry).unwrap();
+        let stats = sim.statistics();
+        let na = stats.transitions[a.0 as usize].ends;
+        assert_eq!(na + stats.transitions[b.0 as usize].ends, 5000);
+        assert!((900..=1100).contains(&na), "{na} of 5000");
+
+        // Probabilities that do not add up to 1 count in proportion: 0.1 against 0.3.
+        net.transitions[a.0 as usize].probability = 0.1;
+        net.transitions[b.0 as usize].probability = 0.3;
+        let mut sim = Simulation::new(&net, &registry, 12).unwrap();
+        sim.run_until(4000.0, &registry).unwrap();
+        let na = sim.statistics().transitions[a.0 as usize].ends;
+        assert!((900..=1100).contains(&na), "{na} of 4000");
+
+        // A higher priority still wins whatever the probabilities.
+        net.transitions[a.0 as usize].priority = 1;
+        let mut sim = Simulation::new(&net, &registry, 13).unwrap();
+        sim.run_until(100.0, &registry).unwrap();
+        assert_eq!(sim.statistics().transitions[a.0 as usize].ends, 100);
     }
 
     #[test]

@@ -12,6 +12,7 @@ use crate::canvas::{Drag, View};
 use crate::diagram::{self, Node, Selection};
 use crate::history::History;
 use crate::labels;
+use crate::symbols_ui::bound_field;
 
 const SHORTCUT_NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const SHORTCUT_OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -547,6 +548,16 @@ impl App {
     }
 
     /// Makes the current net one undo step of its own (before and after a change from outside).
+    /// The names of the parameters fields may be bound to: the net's, or while a template is
+    /// edited, those of the net it belongs to.
+    fn symbol_names(&self) -> Vec<String> {
+        let net = match (&self.tab, &self.stash) {
+            (Some(_), Some(document)) => document,
+            _ => &self.net,
+        };
+        net.symbols.iter().map(|s| s.name.clone()).collect()
+    }
+
     pub(crate) fn commit_history(&mut self) {
         let document = self.document();
         self.history.commit(&document);
@@ -1016,6 +1027,7 @@ impl App {
                 ui.label("Name");
                 ui.text_edit_singleline(&mut self.net.name);
             });
+            crate::symbols_ui::parameters_section(ui, &mut self.net);
         }
         ui.label(format!(
             "{} places, {} transitions, {} arcs",
@@ -1050,6 +1062,7 @@ impl App {
             Selection::Node(Node::Place(id)) => {
                 ui.heading("Place");
                 let objects = object_names(&self.net);
+                let names = self.symbol_names();
                 let place = &mut self.net.places[id.0 as usize];
                 egui::Grid::new("place").num_columns(2).show(ui, |ui| {
                     ui.label("Name");
@@ -1059,15 +1072,25 @@ impl App {
                     object_picker(ui, "place-object", &objects, &mut place.object);
                     ui.end_row();
                     ui.label("Initial tokens");
-                    ui.add(
-                        egui::DragValue::new(&mut place.initial_tokens)
-                            .speed(0.1)
-                            .range(0..=u64::MAX)
-                            .custom_parser(crate::numbers::parse_count),
-                    )
-                    .on_hover_text(
-                        "Any count; you can type 250k or 1.5M. On the canvas large counts \
-                         are shown short: 1.5k, 100M.",
+                    let tokens = &mut place.initial_tokens;
+                    bound_field(
+                        ui,
+                        "place-tokens",
+                        &names,
+                        &mut place.tokens_symbol,
+                        false,
+                        |ui| {
+                            ui.add(
+                                egui::DragValue::new(tokens)
+                                    .speed(0.1)
+                                    .range(0..=u64::MAX)
+                                    .custom_parser(crate::numbers::parse_count),
+                            )
+                            .on_hover_text(
+                                "Any count; you can type 250k or 1.5M. On the canvas large counts \
+                             are shown short: 1.5k, 100M.",
+                            );
+                        },
                     );
                     ui.end_row();
                     ui.label("Label")
@@ -1084,7 +1107,9 @@ impl App {
             Selection::Node(Node::Transition(id)) => {
                 ui.heading("Transition");
                 let objects = object_names(&self.net);
+                let names = self.symbol_names();
                 let transition = &mut self.net.transitions[id.0 as usize];
+                let symbols = &mut transition.symbols;
                 egui::Grid::new("transition").num_columns(2).show(ui, |ui| {
                     ui.label("Name");
                     ui.text_edit_singleline(&mut transition.name);
@@ -1094,16 +1119,62 @@ impl App {
                     ui.end_row();
                     ui.label("Priority")
                         .on_hover_text("Static priority: higher fires first in a conflict");
-                    ui.add(egui::DragValue::new(&mut transition.priority).speed(0.1));
+                    let priority = &mut transition.priority;
+                    bound_field(
+                        ui,
+                        "t-priority",
+                        &names,
+                        &mut symbols.priority,
+                        false,
+                        |ui| {
+                            ui.add(egui::DragValue::new(priority).speed(0.1));
+                        },
+                    );
+                    ui.end_row();
+                    ui.label("Probability").on_hover_text(
+                        "Chance of being chosen among enabled transitions of the same \
+                         priority, as in PetriObjModelPaint. 1 is an equal share; others are \
+                         taken in proportion.",
+                    );
+                    let probability = &mut transition.probability;
+                    bound_field(
+                        ui,
+                        "t-probability",
+                        &names,
+                        &mut symbols.probability,
+                        false,
+                        |ui| {
+                            ui.add(
+                                egui::DragValue::new(probability)
+                                    .speed(0.01)
+                                    .range(0.0..=1.0)
+                                    .max_decimals(4),
+                            );
+                        },
+                    );
                     ui.end_row();
                     ui.label("Delay")
                         .on_hover_text("How long a firing takes in the timed simulation");
-                    crate::simulate::delay_editor(ui, &mut transition.delay);
+                    let delay = &mut transition.delay;
+                    // Bound, the delay keeps its law and takes the parameter as its mean.
+                    bound_field(ui, "t-delay", &names, &mut symbols.delay, true, |ui| {
+                        crate::simulate::delay_editor(ui, delay);
+                    });
                     ui.end_row();
                     ui.label("Channels").on_hover_text(
                         "How many firings may be in progress at once in the timed simulation",
                     );
-                    crate::simulate::channels_editor(ui, &mut transition.channels);
+                    let channels = &mut transition.channels;
+                    bound_field(
+                        ui,
+                        "t-channels",
+                        &names,
+                        &mut symbols.channels,
+                        false,
+                        |ui| {
+                            crate::simulate::channels_editor(ui, channels);
+                        },
+                    );
                     ui.end_row();
                     ui.label("Label")
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
@@ -1137,6 +1208,7 @@ impl App {
                     .name(&self.net)
                     .to_owned();
                 let kinds: Vec<&'static str> = self.registry.ids().collect();
+                let names = self.symbol_names();
                 let signed = self.net.arcs[index].direction == Direction::Input
                     && self
                         .registry
@@ -1161,17 +1233,23 @@ impl App {
                     } else {
                         1..=i64::MAX
                     };
-                    ui.add(
-                        egui::DragValue::new(&mut arc.weight)
-                            .speed(0.1)
-                            .range(range),
-                    )
-                    .on_hover_text(if signed {
-                        "Adds weight × tokens to the transition's priority; \
-                             negative lowers it. Zero is skipped."
-                    } else {
-                        "Tokens needed (and, for a standard arc, taken)."
-                    });
+                    let weight = &mut arc.weight;
+                    bound_field(
+                        ui,
+                        "arc-weight",
+                        &names,
+                        &mut arc.weight_symbol,
+                        false,
+                        |ui| {
+                            ui.add(egui::DragValue::new(weight).speed(0.1).range(range))
+                                .on_hover_text(if signed {
+                                    "Adds weight × tokens to the transition's priority; \
+                                 negative lowers it. Zero is skipped."
+                                } else {
+                                    "Tokens needed (and, for a standard arc, taken)."
+                                });
+                        },
+                    );
                     // Zero means nothing for a dynamic-priority arc: step over it.
                     if arc.weight == 0 {
                         arc.weight = if before > 0 { -1 } else { 1 };

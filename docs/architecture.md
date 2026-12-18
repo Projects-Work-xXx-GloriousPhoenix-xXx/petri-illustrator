@@ -44,13 +44,14 @@ hooks that the simulation engine calls; those hooks belong to the arc kind, not 
   as in PetriObjModelPaint; set 1 for the coursework engine's behaviour); a transition that takes
   no tokens has one at a time, or it would start without end;
 - at each moment the firings due then end first; then, while some idle transition is enabled, the
-  most preferred one starts (dynamic priority, then static priority, at random among equals);
+  most preferred one starts (dynamic priority, then static priority), chosen among equals at
+  random by their probabilities as in PetriObjModelPaint (`Transition::probability`; 1 is an
+  equal share, and probabilities that do not add up to 1 are taken in proportion);
 - a firing of zero delay ends in the next round at the same moment; a cycle of zero delays that
   never lets time move on is reported as an error;
 - after each start, firings in progress whose hold arcs (`ArcKind::holds`) no longer allow them
   are interrupted and their tokens go back;
 - `step` does one thing at a time (one firing starts or ends), in the same order as a full run;
-- delays: constant, uniform `mean ± spread`, exponential;
 - a seeded xoshiro256** generator, so a run with the same seed is repeated exactly;
 - statistics after an optional warm-up: time-weighted mean and max tokens per place; busy share,
   ended and interrupted firings per transition; a trace of events.
@@ -75,14 +76,28 @@ count as 0), Erlang (the sum of `shape` exponential phases with the mean in all)
 (points of the distribution function, linear between them, sampled by its inverse). `sample`
 draws as many uniform numbers as its law needs from the engine's generator.
 
+Symbolic parameters (`Net::symbols`, `petri_core::Symbol`): named numbers of the model. A place's
+initial tokens, a transition's delay mean, priority, probability and channels, and an arc's weight
+can be bound to one by name (`Place::tokens_symbol`, `Transition::symbols`, `Arc::weight_symbol`).
+`Net::apply_symbols` writes the values into the bound fields, so the simulation, the files and
+everything else read plain fields; the editor runs it after every edit with the templates
+(`templates::derive_all`), after the instances' own values. `validate` reports a missing
+parameter or a value that does not fit its field (tokens that are not whole, a probability above
+1, the mean of an empirical law). Renaming a parameter renames its bindings; removing it frees
+them. A copied fragment carries the parameters it is bound to.
+
 ## Files
 
 - **Native:** JSON with a format tag and version (`petri-illustrator`, version 1). Holds everything,
   including layout and extension arcs.
 - **PNML:** place/transition nets (ISO/IEC 15909-2) with the `toolspecific` elements of
   PetriObjModelPaint (`tool="PetriObjModel"`): `timeDelay`, `delayMeanValue`,
-  `standardDeviation`, `distribution` (`exp`, `unif`, `norm`), `priority`; arcs with `informational`,
-  `hold` and `dynamicPriority`. What PetriObjModelPaint has no element for (inhibitor arcs and
+  `standardDeviation`, `distribution` (`exp`, `unif`, `norm`), `priority`, `probability`;
+  arcs with `informational`, `hold` and `dynamicPriority`; parameters by name:
+  `initialMarkingParameter`, `timeDelayParameter`, `priorityParameter`,
+  `probabilityParameter`, `multiplicityParameter`. PetriObjModelPaint keeps no values of
+  parameters: ours go to the `petri-illustrator` element of the net, and a parameter without one
+  starts at the value of its first field, with a warning. What PetriObjModelPaint has no element for (inhibitor arcs and
   other kinds, channels, label positions, orientation, Erlang and empirical delays: there a
   constant of their mean, here the whole law as JSON) is written to
   `toolspecific tool="petri-illustrator"`, which other tools skip. Pages are Petri objects (with

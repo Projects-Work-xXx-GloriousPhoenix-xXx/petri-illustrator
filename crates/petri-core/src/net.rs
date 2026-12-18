@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArcKindRegistry, Error};
+use crate::{ArcKindRegistry, Error, Symbol, TransitionSymbols};
 
 /// Index of a place in its [`Net`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -148,6 +148,9 @@ pub struct Place {
     /// role in instances of one template correspond.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<u32>,
+    /// The symbol its initial tokens are bound to (see [`Net::apply_symbols`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_symbol: Option<String>,
 }
 
 /// How long a transition takes to fire, in model time. Used by the timed simulation; the token
@@ -288,6 +291,24 @@ pub struct Transition {
     /// In an instance of a template: which node of the template this is (see [`Place::role`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<u32>,
+    /// How likely it is chosen when it competes for tokens with transitions of the same
+    /// priority, as in PetriObjModelPaint: among those, it is chosen with this probability; 1
+    /// (the default) means an equal share. Probabilities that do not add up to 1 are taken in
+    /// proportion.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub probability: f64,
+    /// Fields bound to symbols (see [`Net::apply_symbols`]).
+    #[serde(default, skip_serializing_if = "TransitionSymbols::is_empty")]
+    pub symbols: TransitionSymbols,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+#[allow(clippy::float_cmp, clippy::trivially_copy_pass_by_ref)]
+fn is_one(x: &f64) -> bool {
+    *x == 1.0
 }
 
 /// Which way an arc points.
@@ -310,6 +331,9 @@ pub struct Arc {
     /// Tokens needed or taken; for a dynamic-priority arc, the factor (may be negative).
     pub weight: i64,
     pub kind: String,
+    /// The symbol its weight is bound to (see [`Net::apply_symbols`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_symbol: Option<String>,
 }
 
 /// Number of tokens in each place, indexed by [`PlaceId`].
@@ -359,6 +383,9 @@ pub struct Net {
     /// Templates of Petri objects. Not used by the firing rules: their instances are in the net.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub templates: Vec<Template>,
+    /// Symbolic parameters: named numbers that fields are bound to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbols: Vec<Symbol>,
 }
 
 impl Net {
@@ -381,6 +408,7 @@ impl Net {
             object: None,
             reference: None,
             role: None,
+            tokens_symbol: None,
         });
         PlaceId(index(self.places.len() - 1))
     }
@@ -397,6 +425,8 @@ impl Net {
             channels: None,
             object: None,
             role: None,
+            probability: 1.0,
+            symbols: TransitionSymbols::default(),
         });
         TransitionId(index(self.transitions.len() - 1))
     }
@@ -569,6 +599,7 @@ impl Net {
             direction: Direction::Input,
             weight,
             kind: kind.to_owned(),
+            weight_symbol: None,
         });
     }
 
@@ -580,6 +611,7 @@ impl Net {
             direction: Direction::Output,
             weight,
             kind: "standard".to_owned(),
+            weight_symbol: None,
         });
     }
 
@@ -613,7 +645,11 @@ impl Net {
             if transition.channels == Some(0) {
                 return Err(Error::NoChannels(TransitionId(index(i))));
             }
+            if !(0.0..=1.0).contains(&transition.probability) {
+                return Err(Error::InvalidProbability(TransitionId(index(i))));
+            }
         }
+        self.validate_symbols()?;
         for (i, place) in self.places.iter().enumerate() {
             let id = PlaceId(index(i));
             if let Some(o) = place.object
@@ -815,7 +851,7 @@ fn kind_of<'r>(registry: &'r ArcKindRegistry, arc: &Arc) -> Result<&'r dyn crate
         .ok_or_else(|| Error::UnknownArcKind(arc.kind.clone()))
 }
 
-fn index(i: usize) -> u32 {
+pub(crate) fn index(i: usize) -> u32 {
     u32::try_from(i).expect("more than u32::MAX nodes in a net")
 }
 
@@ -1021,6 +1057,7 @@ mod tests {
             direction: Direction::Output,
             weight: 1,
             kind: "inhibitor".into(),
+            weight_symbol: None,
         });
         assert_eq!(
             net.validate(&registry),

@@ -279,6 +279,9 @@ pub(crate) fn derive_all(net: &mut Net) -> Removed {
         }
         removed.extend(derive(net, object, None));
     }
+    // Fields bound to symbols take their values last, over the instances' own values. A
+    // problem (a missing symbol) leaves the field as it is; validation reports it.
+    let _ = net.apply_symbols();
     removed
 }
 
@@ -363,6 +366,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 let place = &mut net.places[t.0 as usize];
                 place.name.clone_from(&from.name);
                 place.initial_tokens = from.initial_tokens;
+                place.tokens_symbol.clone_from(&from.tokens_symbol);
                 place.label = from.label;
                 place.reference = reference;
                 place.position = [at.x, at.y];
@@ -376,6 +380,8 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 transition.orientation = from.orientation;
                 transition.delay = from.delay.clone();
                 transition.channels = from.channels;
+                transition.probability = from.probability;
+                transition.symbols.clone_from(&from.symbols);
                 transition.position = [at.x, at.y];
             }
             _ => {}
@@ -444,6 +450,7 @@ fn derive_arcs(net: &mut Net, pattern: &Net, mine: &[Node], counterpart: &HashMa
             Some(w) => {
                 if let Some(w) = w.take() {
                     arc.weight = w.weight;
+                    arc.weight_symbol = w.weight_symbol;
                 }
                 keep.push(true);
             }
@@ -955,6 +962,37 @@ mod tests {
         derive_all(&mut net);
         assert_eq!(net, before);
         net.validate(&ArcKindRegistry::with_builtins()).unwrap();
+    }
+
+    #[test]
+    fn instances_take_probabilities_and_bindings_of_their_template() {
+        let (mut net, cashier, _, _) = bank();
+        let (index, _) = from_object(&mut net, cashier).unwrap();
+        let second = place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+        net.symbols.push(petri_core::Symbol {
+            name: "service".into(),
+            value: 7.0,
+        });
+        let template = &mut net.templates[index];
+        let serve = &mut template.net.transitions[0];
+        serve.probability = 0.5;
+        serve.delay = Delay::Exponential { mean: 1.0 };
+        serve.symbols.delay = Some("service".into());
+        tidy_template(template);
+        derive_all(&mut net);
+        for o in [cashier, second] {
+            let serve = &net.transitions[serve_of(&net, o).0 as usize];
+            assert_eq!(serve.delay, Delay::Exponential { mean: 7.0 });
+            assert!((serve.probability - 0.5).abs() < 1e-12);
+        }
+
+        // A new value of the parameter reaches every instance.
+        net.symbols[0].value = 2.0;
+        derive_all(&mut net);
+        for o in [cashier, second] {
+            let serve = &net.transitions[serve_of(&net, o).0 as usize];
+            assert_eq!(serve.delay, Delay::Exponential { mean: 2.0 });
+        }
     }
 
     #[test]

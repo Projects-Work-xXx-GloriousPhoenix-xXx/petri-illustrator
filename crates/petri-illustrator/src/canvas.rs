@@ -1113,6 +1113,10 @@ impl App {
             if all || transition.priority != 0 {
                 lines.push((format!("p = {}", transition.priority), true));
             }
+            #[allow(clippy::float_cmp)]
+            if all || transition.probability != 1.0 {
+                lines.push((format!("r = {}", transition.probability), true));
+            }
             if let Some(dynamic) = self.dynamic_priority(id) {
                 lines.push((format!("D = {}", signed(dynamic)), true));
             }

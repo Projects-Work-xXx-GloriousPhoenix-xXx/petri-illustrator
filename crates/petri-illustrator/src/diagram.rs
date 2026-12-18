@@ -802,6 +802,13 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
             );
         }
     }
+    // The parameters its fields are bound to go with it, for pasting into another net.
+    fragment.symbols = net
+        .symbols
+        .iter()
+        .filter(|s| fragment.uses_of_symbol(&s.name).count() > 0)
+        .cloned()
+        .collect();
     fragment
 }
 
@@ -841,6 +848,13 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
             theirs.is_some() && theirs == ours
         })
     };
+    // Parameters the fragment's fields are bound to and this net lacks come with it; this
+    // net's own keep their values.
+    for symbol in &fragment.symbols {
+        if net.symbol(&symbol.name).is_none() {
+            net.symbols.push(symbol.clone());
+        }
+    }
     let mut added = Vec::new();
     for place in &fragment.places {
         let reference = place.reference.and_then(|r| {
@@ -1085,6 +1099,38 @@ mod tests {
         assert_eq!(copy.kind, "inhibitor");
         net.validate(&petri_core::ArcKindRegistry::with_builtins())
             .unwrap();
+    }
+
+    #[test]
+    fn pasting_brings_the_parameters_the_copy_is_bound_to() {
+        let mut net = Net::new("a");
+        let p = add_place(&mut net, Pos2::ZERO);
+        net.symbols = vec![
+            petri_core::Symbol {
+                name: "N".into(),
+                value: 3.0,
+            },
+            petri_core::Symbol {
+                name: "unused".into(),
+                value: 1.0,
+            },
+        ];
+        net.places[0].tokens_symbol = Some("N".into());
+        let fragment = extract(&net, &[Selection::Node(p)]);
+        assert_eq!(fragment.symbols.len(), 1);
+
+        let mut other = Net::new("b");
+        merge(&mut other, &fragment, Vec2::ZERO);
+        assert_eq!(other.symbol("N").map(|s| s.value), Some(3.0));
+        // A parameter of the same name already there keeps its value.
+        let mut third = Net::new("c");
+        third.symbols.push(petri_core::Symbol {
+            name: "N".into(),
+            value: 9.0,
+        });
+        merge(&mut third, &fragment, Vec2::ZERO);
+        assert_eq!(third.symbols.len(), 1);
+        assert_eq!(third.symbol("N").map(|s| s.value), Some(9.0));
     }
 
     #[test]

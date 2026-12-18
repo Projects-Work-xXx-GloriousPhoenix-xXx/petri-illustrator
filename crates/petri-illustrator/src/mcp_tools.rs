@@ -66,6 +66,18 @@ Delays (a number is a constant): {\"law\":\"constant\",\"value\":v}, \
 points; x and F do not decrease, F from 0 to 1). PetriObjModelPaint knows constant, uniform, \
 exponential and normal; the others are kept in PNML for this program only.
 
+Probability (of a transition, 0 to 1, default 1): among enabled transitions of the same \
+priority, one is chosen at random with these probabilities, as in PetriObjModelPaint (1 is an \
+equal share; others are taken in proportion). For a branch: a place followed by transitions \
+with probabilities 0.3 and 0.7.
+
+Model parameters are named numbers (an arrival rate, a number of machines): \
+set_model_parameter adds one, and `bind` ties a field to it, so one change of the value changes \
+the model everywhere. Bound fields: tokens of a place, the delay's mean, priority, probability \
+and channels of a transition, the weight of an arc. get_model lists them under `parameters` \
+and each element's `bind`. Prefer them when the user's task names quantities (N clients, λ, \
+μ) or asks to try several values.
+
 Lay nodes out on a 20-unit grid, about 80-120 apart, left to right along the flow; names go \
 under the nodes. Check your work with validate_model, simulate_model (statistics of a timed \
 run) and render_model (a picture you can look at).";
@@ -102,9 +114,10 @@ fn tools() -> Vec<Tool> {
             title: "Edit the net",
             description: "Applies a batch of operations at once, as one undo step; if any fails, nothing changes. Operations (field `op`):\n\
 - add_place {key?, name?, tokens?, x, y, object?}\n\
-- add_transition {key?, name?, x, y, delay?, priority?, channels?, object?}\n\
+- add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, x?, y?, delay?, priority?, channels? (null: no limit), weight?, kind?, folded?, values?}: values of an instance's parameters, by parameter name (null: the template's own).\n\
+- update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, values?, bind?}: values of an instance's parameters, by parameter name (null: the template's own). bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
+- set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members, priority?}; set_owner {items, object (null: none)}\n\
@@ -363,6 +376,9 @@ fn describe(net: &Net) -> Value {
             } else if unconnected_input(net, i) {
                 v["unconnected_input"] = json!(true);
             }
+            if let Some(name) = &p.tokens_symbol {
+                v["bind"] = json!({ "tokens": name });
+            }
             v
         })
         .collect();
@@ -371,7 +387,7 @@ fn describe(net: &Net) -> Value {
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            json!({
+            let mut v = json!({
                 "id": format!("t{i}"),
                 "name": t.name,
                 "qualified": transition_name(net, i),
@@ -379,9 +395,14 @@ fn describe(net: &Net) -> Value {
                 "y": t.position[1],
                 "delay": t.delay,
                 "priority": t.priority,
+                "probability": t.probability,
                 "channels": t.channels,
                 "object": object_id(t.object),
-            })
+            });
+            if !t.symbols.is_empty() {
+                v["bind"] = json!(t.symbols);
+            }
+            v
         })
         .collect();
     let arcs: Vec<Value> = net
@@ -394,7 +415,11 @@ fn describe(net: &Net) -> Value {
                 Direction::Input => (p, t),
                 Direction::Output => (t, p),
             };
-            json!({ "id": format!("a{i}"), "from": from, "to": to, "weight": a.weight, "kind": a.kind })
+            let mut v = json!({ "id": format!("a{i}"), "from": from, "to": to, "weight": a.weight, "kind": a.kind });
+            if let Some(name) = &a.weight_symbol {
+                v["bind"] = json!({ "weight": name });
+            }
+            v
         })
         .collect();
     let objects: Vec<Value> = net
@@ -419,6 +444,7 @@ fn describe(net: &Net) -> Value {
         .collect();
     json!({
         "name": net.name,
+        "parameters": net.symbols,
         "places": places,
         "transitions": transitions,
         "arcs": arcs,
@@ -797,6 +823,65 @@ fn channels(v: &Value) -> Result<Option<u32>, String> {
     }
 }
 
+fn probability(op: &Value) -> Result<Option<f64>, String> {
+    match number(op, "probability")? {
+        Some(p) if !(0.0..=1.0).contains(&p) => {
+            Err("`probability` must be from 0 to 1 (1: an equal share)".to_owned())
+        }
+        p => Ok(p),
+    }
+}
+
+/// The bindings `op` asks for in `bind` ({field: parameter name, or null}), each field one of
+/// `fields`; the parameters must be `known`.
+fn bindings(
+    op: &Value,
+    fields: &[&str],
+    known: &[String],
+) -> Result<Vec<(String, Option<String>)>, String> {
+    let Some(bind) = op.get("bind") else {
+        return Ok(Vec::new());
+    };
+    let bind = bind
+        .as_object()
+        .ok_or("`bind` must be an object: {field: parameter name or null}")?;
+    let mut out = Vec::new();
+    for (field, name) in bind {
+        if !fields.contains(&field.as_str()) {
+            return Err(format!(
+                "`bind` has no field `{field}` here; fields: {}",
+                fields.join(", ")
+            ));
+        }
+        let name = match name {
+            Value::Null => None,
+            Value::String(name) if known.contains(name) => Some(name.clone()),
+            Value::String(name) => {
+                return Err(format!(
+                    "no model parameter `{name}`: add it with set_model_parameter first"
+                ));
+            }
+            _ => return Err(format!("`bind.{field}` must be a parameter name or null")),
+        };
+        out.push((field.clone(), name));
+    }
+    Ok(out)
+}
+
+fn bind_transition(t: &mut petri_core::Transition, binds: Vec<(String, Option<String>)>) {
+    for (field, name) in binds {
+        let slot = match field.as_str() {
+            "delay" => &mut t.symbols.delay,
+            "priority" => &mut t.symbols.priority,
+            "probability" => &mut t.symbols.probability,
+            _ => &mut t.symbols.channels,
+        };
+        *slot = name;
+    }
+}
+
+const TRANSITION_BINDS: [&str; 4] = ["delay", "priority", "probability", "channels"];
+
 fn tokens(v: &Value) -> Result<u64, String> {
     v.as_u64()
         .ok_or_else(|| "`tokens` must be a whole number from 0".to_owned())
@@ -832,6 +917,14 @@ fn apply(
     whole: &Net,
 ) -> Result<(), String> {
     let kind = required(op, "op")?;
+    // Model parameters fields may be bound to: those of the model, and those added in this batch.
+    let known: Vec<String> = whole
+        .symbols
+        .iter()
+        .chain(&net.symbols)
+        .map(|s| s.name.clone())
+        .collect();
+    let known = known.as_slice();
     // Nodes of instances come from their templates.
     let in_template = batch.template;
     let guard = |net: &Net, item: Item| -> Result<(), String> {
@@ -884,6 +977,9 @@ fn apply(
             if let Some(v) = op.get("tokens") {
                 place.initial_tokens = tokens(v)?;
             }
+            for (_, name) in bindings(op, &["tokens"], known)? {
+                place.tokens_symbol = name;
+            }
             place.object = object;
             batch.remember(op, Item::Place(p.0 as usize))?;
         }
@@ -906,6 +1002,10 @@ fn apply(
             if let Some(v) = op.get("channels") {
                 transition.channels = channels(v)?;
             }
+            if let Some(p) = probability(op)? {
+                transition.probability = p;
+            }
+            bind_transition(transition, bindings(op, &TRANSITION_BINDS, known)?);
             transition.object = object;
             batch.remember(op, Item::Transition(t.0 as usize))?;
         }
@@ -959,9 +1059,15 @@ fn apply(
                     to.id()
                 ));
             }
+            let binds = bindings(op, &["weight"], known)?;
             match direction {
                 Direction::Input => net.add_input(p, t, weight, kind),
                 Direction::Output => net.add_output(t, p, weight),
+            }
+            if let Some(arc) = net.arcs.last_mut() {
+                for (_, name) in binds {
+                    arc.weight_symbol = name;
+                }
             }
             batch.remember(op, Item::Arc(net.arcs.len() - 1))?;
         }
@@ -990,6 +1096,16 @@ fn apply(
                         }
                         place.initial_tokens = tokens(v)?;
                     }
+                    for (_, name) in bindings(op, &["tokens"], known)? {
+                        if place.reference.is_some() && name.is_some() {
+                            return Err(format!(
+                                "{} is a reference place: bind the tokens of the place it \
+                                 stands for",
+                                item.id()
+                            ));
+                        }
+                        place.tokens_symbol = name;
+                    }
                     if let Some(x) = number(op, "x")? {
                         #[allow(clippy::cast_possible_truncation)]
                         let x = x as f32;
@@ -1015,6 +1131,10 @@ fn apply(
                     if let Some(v) = op.get("channels") {
                         transition.channels = channels(v)?;
                     }
+                    if let Some(p) = probability(op)? {
+                        transition.probability = p;
+                    }
+                    bind_transition(transition, bindings(op, &TRANSITION_BINDS, known)?);
                     if let Some(x) = number(op, "x")? {
                         #[allow(clippy::cast_possible_truncation)]
                         let x = x as f32;
@@ -1029,6 +1149,9 @@ fn apply(
                 Item::Arc(i) => {
                     if let Some(w) = integer(op, "weight")? {
                         net.arcs[i].weight = w;
+                    }
+                    for (_, name) in bindings(op, &["weight"], known)? {
+                        net.arcs[i].weight_symbol = name;
                     }
                     if let Some(kind) = text(op, "kind") {
                         if registry.get(kind).is_none() {
@@ -1216,6 +1339,40 @@ fn apply(
         }
         "rename_model" => {
             required(op, "name")?.clone_into(&mut net.name);
+        }
+        "set_model_parameter" | "remove_model_parameter" if batch.template => {
+            return Err(format!(
+                "`{kind}` is for the model itself: leave out `template` (a template's fields \
+                 may still be bound to the model's parameters)"
+            ));
+        }
+        "set_model_parameter" => {
+            let name = required(op, "name")?;
+            let value = number(op, "value")?;
+            if value.is_some_and(|v| !v.is_finite()) {
+                return Err("`value` must be a finite number".to_owned());
+            }
+            if net.symbol(name).is_none() {
+                net.symbols.push(petri_core::Symbol {
+                    name: name.to_owned(),
+                    value: value.ok_or("`value` is required for a new parameter")?,
+                });
+            } else if let Some(value) = value
+                && let Some(s) = net.symbols.iter_mut().find(|s| s.name == name)
+            {
+                s.value = value;
+            }
+            if let Some(new) = text(op, "rename") {
+                if new.trim().is_empty() || (new != name && net.symbol(new).is_some()) {
+                    return Err(format!("`{new}` is empty or taken"));
+                }
+                net.rename_symbol(name, new);
+            }
+        }
+        "remove_model_parameter" => {
+            let name = required(op, "name")?;
+            net.remove_symbol(name)
+                .ok_or_else(|| format!("no model parameter `{name}`"))?;
         }
         "set_input" | "set_parameter" => {
             let Some(template) = template else {
@@ -2043,6 +2200,75 @@ mod tests {
             .unwrap();
         assert_eq!(net.place_name(diagram::place_id(out)), "Queue");
         assert!(net.validate(&app.registry).is_ok());
+    }
+
+    #[test]
+    fn model_parameters_and_probabilities_are_set_bound_and_followed() {
+        let mut app = built();
+        let r = rev(&app);
+        call(&mut app, "edit_model", json!({
+            "expected_revision": r,
+            "operations": [
+                { "op": "set_model_parameter", "name": "mu", "value": 4.0 },
+                { "op": "set_model_parameter", "name": "N", "value": 3 },
+                { "op": "update", "item": "t1", "probability": 0.4, "bind": { "delay": "mu", "channels": "N" } },
+                { "op": "update", "item": "p0", "bind": { "tokens": "N" } },
+            ],
+        }))
+        .unwrap();
+        let net = app.document();
+        assert_eq!(
+            net.transitions[1].delay,
+            petri_core::Delay::Constant { value: 4.0 }
+        );
+        assert_eq!(net.transitions[1].channels, Some(3));
+        assert!((net.transitions[1].probability - 0.4).abs() < 1e-12);
+        assert_eq!(net.places[0].initial_tokens, 3);
+
+        // A new value reaches every bound field; a rename keeps the bindings.
+        let r = rev(&app);
+        call(&mut app, "edit_model", json!({
+            "expected_revision": r,
+            "operations": [{ "op": "set_model_parameter", "name": "N", "value": 5, "rename": "machines" }],
+        }))
+        .unwrap();
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(model["parameters"][1]["name"], "machines");
+        assert_eq!(model["places"][0]["tokens"], 5);
+        assert_eq!(model["places"][0]["bind"]["tokens"], "machines");
+        assert_eq!(model["transitions"][1]["channels"], 5);
+        assert_eq!(model["transitions"][1]["bind"]["delay"], "mu");
+
+        // Refused: an unknown parameter, a value that does not fit, a probability above 1.
+        for op in [
+            json!({ "op": "update", "item": "t0", "bind": { "priority": "nope" } }),
+            json!({ "op": "set_model_parameter", "name": "machines", "value": 2.5 }),
+            json!({ "op": "update", "item": "t0", "probability": 1.5 }),
+        ] {
+            let r = rev(&app);
+            let err = call(
+                &mut app,
+                "edit_model",
+                json!({ "expected_revision": r, "operations": [op] }),
+            )
+            .unwrap_err();
+            assert!(err.contains("Nothing was changed"), "{err}");
+        }
+
+        // Removing a parameter frees its fields, which keep the value.
+        let r = rev(&app);
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "expected_revision": r,
+                "operations": [{ "op": "remove_model_parameter", "name": "machines" }],
+            }),
+        )
+        .unwrap();
+        let net = app.document();
+        assert!(net.places[0].tokens_symbol.is_none());
+        assert_eq!(net.places[0].initial_tokens, 5);
     }
 
     #[test]

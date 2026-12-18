@@ -14,7 +14,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use petri_core::{
-    Delay, Direction, LabelPosition, Net, ObjectId, Orientation, PlaceId, TransitionId,
+    Delay, Direction, LabelPosition, Net, ObjectId, Orientation, PlaceId, Symbol, TransitionId,
+    TransitionSymbols,
 };
 
 const NAMESPACE: &str = "http://www.pnml.org/version-2009/grammar/pnml";
@@ -140,6 +141,12 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             Err(e) => warnings.push(format!("The templates are skipped: {e}")),
         }
     }
+    if let Some(symbols) = tool_value(net_node, OURS, "symbols") {
+        match serde_json::from_str(&symbols) {
+            Ok(symbols) => net.symbols = symbols,
+            Err(e) => warnings.push(format!("The parameter values are skipped: {e}")),
+        }
+    }
 
     // Nodes are in the net itself or in pages, which may nest.
     let nodes: Vec<Node<'_, '_>> = net_node
@@ -221,6 +228,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         }
         p.object = object_of(*node);
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
+        p.tokens_symbol = symbol_name(*node, "initialMarkingParameter");
         place_ids.insert(id, place);
     }
 
@@ -288,6 +296,16 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             t.orientation = orientation;
         }
         t.channels = tool_value(*node, OURS, "channels").and_then(|v| v.parse().ok());
+        t.probability = tool_value(*node, PETRI_OBJ, "probability")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|p| (0.0..=1.0).contains(p))
+            .unwrap_or(1.0);
+        t.symbols = TransitionSymbols {
+            delay: symbol_name(*node, "timeDelayParameter"),
+            priority: symbol_name(*node, "priorityParameter"),
+            probability: symbol_name(*node, "probabilityParameter"),
+            channels: tool_value(*node, OURS, "channelsParameter").filter(|v| !v.is_empty()),
+        };
         t.object = object_of(*node);
         t.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         transition_ids.insert(id, transition);
@@ -298,7 +316,56 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
     }
 
     give_missing_roles(&mut net);
+    add_missing_symbols(&mut net, &mut warnings);
     Ok(Imported { net, warnings })
+}
+
+/// The name of the PetriObjModelPaint parameter `tag` of a node, if it has one.
+fn symbol_name(node: Node<'_, '_>, tag: &str) -> Option<String> {
+    tool_value(node, PETRI_OBJ, tag)
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// PetriObjModelPaint names parameters without values (it asks for them before a run): each
+/// one the file names but does not give a value of gets the value its first field has.
+fn add_missing_symbols(net: &mut Net, warnings: &mut Vec<String>) {
+    let mut found: Vec<(String, f64)> = Vec::new();
+    for place in &net.places {
+        if let Some(name) = &place.tokens_symbol {
+            #[allow(clippy::cast_precision_loss)]
+            found.push((name.clone(), place.initial_tokens as f64));
+        }
+    }
+    for t in &net.transitions {
+        let s = &t.symbols;
+        #[allow(clippy::cast_precision_loss)]
+        let fields = [
+            (&s.delay, t.delay.mean()),
+            (&s.priority, t.priority as f64),
+            (&s.probability, t.probability),
+            (&s.channels, f64::from(t.channels.unwrap_or(1))),
+        ];
+        for (name, value) in fields {
+            if let Some(name) = name {
+                found.push((name.clone(), value));
+            }
+        }
+    }
+    for arc in &net.arcs {
+        if let Some(name) = &arc.weight_symbol {
+            #[allow(clippy::cast_precision_loss)]
+            found.push((name.clone(), arc.weight as f64));
+        }
+    }
+    for (name, value) in found {
+        if net.symbol(&name).is_none() {
+            warnings.push(format!(
+                "Parameter {name} has no value in the file; it starts at {value}."
+            ));
+            net.symbols.push(Symbol { name, value });
+        }
+    }
 }
 
 /// The delay of a PetriObjModelPaint transition.
@@ -348,6 +415,10 @@ fn read_arc(
     let dynamic =
         tool_value(node, PETRI_OBJ, "dynamicPriority").and_then(|v| v.parse::<i64>().ok());
     let ours = tool_value(node, OURS, "kind");
+    // The weight's parameter: of a dynamic-priority arc it is the factor's, kept in our element.
+    let weight_symbol = tool_value(node, OURS, "weightParameter")
+        .filter(|v| !v.is_empty())
+        .or_else(|| symbol_name(node, "multiplicityParameter"));
 
     match (
         places.get(source),
@@ -364,6 +435,9 @@ fn read_arc(
                 (None, _) => ("standard".to_owned(), weight),
             };
             net.add_input(place, transition, weight, &kind);
+            if let Some(arc) = net.arcs.last_mut() {
+                arc.weight_symbol = weight_symbol;
+            }
         }
         (_, _, Some(&transition), Some(&place)) => {
             if flag("informational") || dynamic.is_some() || ours.is_some() {
@@ -373,6 +447,9 @@ fn read_arc(
                 ));
             }
             net.add_output(transition, place, weight.max(1));
+            if let Some(arc) = net.arcs.last_mut() {
+                arc.weight_symbol = weight_symbol;
+            }
         }
         _ => {
             if places.contains_key(source) == places.contains_key(target) {
@@ -438,6 +515,14 @@ pub fn to_pnml(net: &Net) -> String {
     {
         line(2, &ours);
         line(3, &format!("<templates>{}</templates>", escape(&json)));
+        line(2, "</toolspecific>");
+    }
+    // PetriObjModelPaint names parameters at their fields but keeps no values.
+    if !net.symbols.is_empty()
+        && let Ok(json) = serde_json::to_string(&net.symbols)
+    {
+        line(2, &ours);
+        line(3, &format!("<symbols>{}</symbols>", escape(&json)));
         line(2, "</toolspecific>");
     }
     // One page per object, after a page of the nodes outside objects.
@@ -559,6 +644,17 @@ fn write_page(
                 ),
             );
         }
+        if let Some(name) = &place.tokens_symbol {
+            line(4, pobj);
+            line(
+                5,
+                &format!(
+                    "<initialMarkingParameter>{}</initialMarkingParameter>",
+                    escape(name)
+                ),
+            );
+            line(4, "</toolspecific>");
+        }
         place_extras(place, line, ours);
         line(4, &position(place.position));
         line(3, "</place>");
@@ -598,6 +694,22 @@ fn write_page(
         if let Some(law) = law {
             line(5, &format!("<distribution>{law}</distribution>"));
         }
+        #[allow(clippy::float_cmp)]
+        if t.probability != 1.0 {
+            line(
+                5,
+                &format!("<probability>{:?}</probability>", t.probability),
+            );
+        }
+        for (tag, name) in [
+            ("timeDelayParameter", &t.symbols.delay),
+            ("priorityParameter", &t.symbols.priority),
+            ("probabilityParameter", &t.symbols.probability),
+        ] {
+            if let Some(name) = name {
+                line(5, &format!("<{tag}>{}</{tag}>", escape(name)));
+            }
+        }
         line(4, "</toolspecific>");
         let extras = [
             (t.label != LabelPosition::Auto)
@@ -606,6 +718,10 @@ fn write_page(
                 .then(|| format!("<orientation>{}</orientation>", kebab_name(&t.orientation))),
             t.channels.map(|c| format!("<channels>{c}</channels>")),
             t.role.map(|r| format!("<role>{r}</role>")),
+            t.symbols
+                .channels
+                .as_ref()
+                .map(|n| format!("<channelsParameter>{}</channelsParameter>", escape(n))),
             full_law,
         ];
         if extras.iter().any(Option::is_some) {
@@ -648,34 +764,43 @@ fn write_page(
             4,
             &format!("<inscription><text>{inscription}</text></inscription>"),
         );
+        let mut paint: Vec<String> = Vec::new();
+        let mut own: Vec<String> = Vec::new();
         if arc.direction == Direction::Input {
             match arc.kind.as_str() {
                 "standard" => {}
-                "information" => {
-                    line(4, pobj);
-                    line(5, "<informational>true</informational>");
-                    line(4, "</toolspecific>");
-                }
+                "information" => paint.push("<informational>true</informational>".into()),
                 "hold" => {
-                    line(4, pobj);
-                    line(5, "<informational>true</informational>");
-                    line(5, "<hold>true</hold>");
-                    line(4, "</toolspecific>");
+                    paint.push("<informational>true</informational>".into());
+                    paint.push("<hold>true</hold>".into());
                 }
                 "dynamic-priority" => {
-                    line(4, pobj);
-                    line(5, "<informational>true</informational>");
-                    line(
-                        5,
-                        &format!("<dynamicPriority>{}</dynamicPriority>", arc.weight),
-                    );
-                    line(4, "</toolspecific>");
+                    paint.push("<informational>true</informational>".into());
+                    paint.push(format!("<dynamicPriority>{}</dynamicPriority>", arc.weight));
                 }
-                other => {
-                    line(4, ours);
-                    line(5, &format!("<kind>{}</kind>", escape(other)));
-                    line(4, "</toolspecific>");
+                other => own.push(format!("<kind>{}</kind>", escape(other))),
+            }
+        }
+        if let Some(name) = &arc.weight_symbol {
+            if dynamic {
+                own.push(format!(
+                    "<weightParameter>{}</weightParameter>",
+                    escape(name)
+                ));
+            } else {
+                paint.push(format!(
+                    "<multiplicityParameter>{}</multiplicityParameter>",
+                    escape(name)
+                ));
+            }
+        }
+        for (header, lines) in [(pobj, paint), (ours, own)] {
+            if !lines.is_empty() {
+                line(4, header);
+                for l in &lines {
+                    line(5, l);
                 }
+                line(4, "</toolspecific>");
             }
         }
         line(3, "</arc>");
@@ -933,6 +1058,85 @@ mod tests {
         let arc = &back.net.arcs[0];
         assert_eq!(back.net.place_name(arc.place), "Queue");
         assert!(back.net.places[arc.place.0 as usize].reference.is_some());
+    }
+
+    #[test]
+    fn probabilities_and_parameters_of_petri_obj_model_paint_are_read() {
+        let text = r#"<pnml><net id="n"><name><text>n</text></name>
+            <place id="p"><name><text>queue</text></name>
+              <initialMarking><text>2</text></initialMarking>
+              <toolspecific tool="PetriObjModel" version="2.8.1">
+                <initialMarkingParameter>N</initialMarkingParameter>
+              </toolspecific></place>
+            <transition id="a"><name><text>A</text></name>
+              <toolspecific tool="PetriObjModel" version="2.8.1">
+                <timeDelay>3.0</timeDelay><distribution>exp</distribution>
+                <probability>0.3</probability>
+                <timeDelayParameter>mean</timeDelayParameter>
+                <probabilityParameter>share</probabilityParameter>
+              </toolspecific></transition>
+            <transition id="b"><name><text>B</text></name></transition>
+            <arc id="x" source="p" target="a"><inscription><text>1</text></inscription>
+              <toolspecific tool="PetriObjModel" version="2.8.1">
+                <multiplicityParameter>N</multiplicityParameter>
+              </toolspecific></arc>
+            </net></pnml>"#;
+        let imported = from_pnml(text).unwrap();
+        let net = &imported.net;
+        assert_eq!(net.places[0].tokens_symbol.as_deref(), Some("N"));
+        let a = &net.transitions[0];
+        assert!((a.probability - 0.3).abs() < 1e-12);
+        assert_eq!(a.symbols.delay.as_deref(), Some("mean"));
+        assert_eq!(a.symbols.probability.as_deref(), Some("share"));
+        assert!((net.transitions[1].probability - 1.0).abs() < 1e-12);
+        assert_eq!(net.arcs[0].weight_symbol.as_deref(), Some("N"));
+        // PetriObjModelPaint keeps no values: they start at the fields' own.
+        let value = |name: &str| net.symbol(name).unwrap().value;
+        assert!((value("N") - 2.0).abs() < 1e-12);
+        assert!((value("mean") - 3.0).abs() < 1e-12);
+        assert!((value("share") - 0.3).abs() < 1e-12);
+        assert_eq!(imported.warnings.len(), 3, "{:?}", imported.warnings);
+    }
+
+    #[test]
+    fn round_trip_keeps_probabilities_and_parameters() {
+        let mut net = Net::new("n");
+        let p = net.add_place("queue", 2);
+        let t = net.add_transition("serve", 0);
+        let u = net.add_transition("other", 0);
+        net.add_input(p, t, 2, "standard");
+        net.add_input(p, u, -1, "dynamic-priority");
+        net.add_output(t, p, 1);
+        net.symbols = vec![
+            Symbol {
+                name: "N".into(),
+                value: 2.0,
+            },
+            Symbol {
+                name: "c".into(),
+                value: 3.0,
+            },
+            Symbol {
+                name: "f".into(),
+                value: -1.0,
+            },
+        ];
+        net.places[p.0 as usize].tokens_symbol = Some("N".into());
+        let serve = &mut net.transitions[t.0 as usize];
+        serve.probability = 0.75;
+        serve.channels = Some(3);
+        serve.symbols.channels = Some("c".into());
+        serve.symbols.priority = Some("N".into());
+        net.arcs[0].weight_symbol = Some("N".into());
+        net.arcs[1].weight_symbol = Some("f".into());
+        net.arcs[2].weight_symbol = Some("N".into());
+
+        let text = to_pnml(&net);
+        assert!(text.contains("<multiplicityParameter>N</multiplicityParameter>"));
+        assert!(text.contains("<probability>0.75</probability>"));
+        let back = from_pnml(&text).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert_eq!(back.net, net);
     }
 
     #[test]
