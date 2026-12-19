@@ -654,17 +654,49 @@ impl App {
         if self.mode != Mode::Edit {
             return;
         }
-        let nodes = diagram::selected_nodes(&self.net, &self.selection);
-        if nodes.is_empty() {
-            self.info("Select the nodes of the object first.");
+        // Selected objects go inside the new one whole (not those inside another selected one);
+        // selected nodes outside them become its own.
+        let net = &self.net;
+        let picked: Vec<ObjectId> = self
+            .selection
+            .iter()
+            .filter_map(|s| match *s {
+                Selection::Object(o) if o.0 as usize >= net.objects.len() => None,
+                Selection::Object(o) => Some(o),
+                _ => None,
+            })
+            .collect();
+        let objects: Vec<ObjectId> = picked
+            .iter()
+            .copied()
+            .filter(|&o| !picked.iter().any(|&p| p != o && net.within(o, p)))
+            .collect();
+        let nodes: Vec<Node> = self
+            .selection
+            .iter()
+            .filter_map(|s| match *s {
+                Selection::Node(n) if n.exists(net) => Some(n),
+                _ => None,
+            })
+            .filter(|n| {
+                !n.object(net)
+                    .is_some_and(|m| objects.iter().any(|&o| net.within(m, o)))
+            })
+            .collect();
+        if nodes.is_empty() && objects.is_empty() {
+            self.info("Select the nodes or objects of the object first.");
             return;
         }
-        let object = diagram::make_object(&mut self.net, &nodes);
+        let object = diagram::group(&mut self.net, &objects, &nodes);
         self.select(Some(Selection::Object(object)));
-        let name = self.net.objects[object.0 as usize].name.clone();
+        let path = self.net.object_path(object);
+        let parts = match (objects.len(), nodes.len()) {
+            (0, n) => format!("{n} nodes"),
+            (o, 0) => format!("{o} objects"),
+            (o, n) => format!("{o} objects and {n} nodes"),
+        };
         self.info(format!(
-            "{name} made of {} nodes. Drag its name to move it; double-click the name to fold it.",
-            nodes.len()
+            "{path} made of {parts}. Drag its name to move it; double-click the name to fold it."
         ));
     }
 
@@ -1488,10 +1520,25 @@ impl App {
     fn object_properties(&mut self, ui: &mut egui::Ui, o: ObjectId) -> bool {
         ui.heading("Petri object");
         let members = diagram::members(&self.net, o);
+        let inner = self.net.children(Some(o)).len();
+        let mut parent = self.net.objects[o.0 as usize].parent;
+        // It may lie in any object not inside it.
+        let choices: Vec<(ObjectId, String)> = object_names(&self.net)
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| (ObjectId(u32::try_from(i).unwrap_or(u32::MAX)), name))
+            .filter(|&(id, _)| !self.net.within(id, o))
+            .collect();
         let object = &mut self.net.objects[o.0 as usize];
         egui::Grid::new("object").num_columns(2).show(ui, |ui| {
             ui.label("Name");
             ui.text_edit_singleline(&mut object.name);
+            ui.end_row();
+            ui.label("Inside").on_hover_text(
+                "The object it lies in. Nesting groups objects; it does not change the firing \
+                 rules: each object keeps its own priority",
+            );
+            parent_picker(ui, &choices, &mut parent);
             ui.end_row();
             ui.label("Priority").on_hover_text(
                 "When transitions of different objects compete for a token, the object with the \
@@ -1504,14 +1551,20 @@ impl App {
             ui.checkbox(&mut object.collapsed, "");
             ui.end_row();
         });
+        self.net.objects[o.0 as usize].parent = parent;
         self.template_section(ui, o);
         let places = members
             .iter()
             .filter(|n| matches!(n, Node::Place(_)))
             .count();
+        let inner = match inner {
+            0 => String::new(),
+            1 => ", 1 object inside".to_owned(),
+            n => format!(", {n} objects inside"),
+        };
         ui.label(
             RichText::new(format!(
-                "{places} places, {} transitions",
+                "{places} places, {} transitions{inner}",
                 members.len() - places
             ))
             .weak(),
@@ -1530,7 +1583,10 @@ impl App {
             }
             if ui
                 .button("Ungroup")
-                .on_hover_text("Remove the object but keep its nodes")
+                .on_hover_text(
+                    "Remove the object but keep its nodes and the objects inside it, now in the \
+                     object around it",
+                )
                 .clicked()
             {
                 let _ = self.net.remove_object(o);
@@ -1538,7 +1594,7 @@ impl App {
             }
             delete = ui
                 .button("Delete")
-                .on_hover_text("Delete the object with its nodes")
+                .on_hover_text("Delete the object with its nodes and the objects inside it")
                 .clicked();
         });
         delete
@@ -1717,8 +1773,27 @@ fn arc_kind_option(ui: &mut egui::Ui, selected: bool, kind: &str) -> bool {
 
 /// A 3×3 grid of arrows with `auto` in the middle, as in diagram editors.
 /// Names of the net's objects, by id.
+/// The objects' names with the objects around them: `Bank.Cashier 3`.
 fn object_names(net: &Net) -> Vec<String> {
-    net.objects.iter().map(|o| o.name.clone()).collect()
+    (0..net.objects.len())
+        .map(|i| net.object_path(ObjectId(u32::try_from(i).unwrap_or(u32::MAX))))
+        .collect()
+}
+
+/// Choice of the object an object lies in: none, or one of `choices`.
+fn parent_picker(ui: &mut egui::Ui, choices: &[(ObjectId, String)], value: &mut Option<ObjectId>) {
+    const TOP: &str = "none (top level)";
+    let current = value
+        .and_then(|p| choices.iter().find(|(id, _)| *id == p))
+        .map_or(TOP, |(_, name)| name.as_str());
+    egui::ComboBox::from_id_salt("object-parent")
+        .selected_text(current)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(value, None, TOP);
+            for (id, name) in choices {
+                ui.selectable_value(value, Some(*id), name);
+            }
+        });
 }
 
 /// Choice of the object a node belongs to.
