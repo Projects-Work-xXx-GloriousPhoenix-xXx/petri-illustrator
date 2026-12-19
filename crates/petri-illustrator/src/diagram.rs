@@ -488,8 +488,8 @@ pub(crate) fn add_reference(net: &mut Net, place: PlaceId, object: Option<Object
         Some(bounds) => Pos2::new(bounds.max.x + 60.0, bounds.center().y),
         None => Node::Place(place).position(net) + Vec2::new(60.0, 60.0),
     };
-    let name = net.places[place.0 as usize].name.clone();
-    let reference = net.add_place(name, 0);
+    // No name of its own: it is called as the place it stands for.
+    let reference = net.add_place(String::new(), 0);
     let r = &mut net.places[reference.0 as usize];
     r.reference = Some(place);
     r.object = object;
@@ -498,24 +498,67 @@ pub(crate) fn add_reference(net: &mut Net, place: PlaceId, object: Option<Object
     reference
 }
 
+/// Makes `from`, a place of its own, a reference place standing for `to`, a place of its own in
+/// another object: one place, called in each object as before. Its tokens go to `to`, and the
+/// reference places that stood for it stand for `to`.
+fn join(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
+    let (a, b) = (&net.places[from.0 as usize], &net.places[to.0 as usize]);
+    if from == to || a.object == b.object {
+        return Link::BothReal;
+    }
+    let marked = |p: &petri_core::Place| p.initial_tokens > 0 || p.tokens_symbol.is_some();
+    if marked(a) && marked(b) {
+        return Link::BothMarked;
+    }
+    if marked(a) {
+        let (tokens, symbol) = (a.initial_tokens, a.tokens_symbol.clone());
+        let b = &mut net.places[to.0 as usize];
+        b.initial_tokens = tokens;
+        b.tokens_symbol = symbol;
+    }
+    for place in &mut net.places {
+        if place.reference == Some(from) {
+            place.reference = Some(to);
+        }
+    }
+    let same_name = net.places[to.0 as usize].name == net.places[from.0 as usize].name;
+    let a = &mut net.places[from.0 as usize];
+    a.reference = Some(to);
+    a.initial_tokens = 0;
+    a.tokens_symbol = None;
+    if same_name {
+        a.name.clear();
+    }
+    Link::Joined {
+        reference: from,
+        place: to,
+    }
+}
+
 /// What drawing a line from one place to another did. Places are linked through reference
 /// places, not arcs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Link {
     /// `reference` now stands for `place`.
     Linked { reference: PlaceId, place: PlaceId },
-    /// Neither is a reference place: nothing changed.
+    /// Two places of their own in different objects: the first became a reference place
+    /// standing for the second, keeping its name (and giving it its tokens).
+    Joined { reference: PlaceId, place: PlaceId },
+    /// Two places of their own in one object, or both outside objects: nothing changed.
     BothReal,
+    /// Two places of their own that both have tokens: nothing changed.
+    BothMarked,
     /// The same place, or a reference to it already.
     Already,
 }
 
 /// Links two places by making the reference place among them stand for the other one (for
-/// the other's place, if both are references).
+/// the other's place, if both are references). Two places of their own in different objects
+/// become one: `from` a reference place standing for `to`.
 pub(crate) fn link(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
     let is_reference = |p: PlaceId| net.places[p.0 as usize].reference.is_some();
     let (reference, target) = match (is_reference(from), is_reference(to)) {
-        (false, false) => return Link::BothReal,
+        (false, false) => return join(net, from, to),
         (true, _) => (from, net.resolve(to)),
         (false, true) => (to, from),
     };
@@ -900,6 +943,11 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
     }
     for place in &mut fragment.places {
         if let Some(target) = place.reference {
+            if !places.contains_key(&target) && place.name.trim().is_empty() {
+                // Standing for a place outside the copy: named after it, so that pasting can
+                // tell whether that place is still there.
+                place.name = net.place_name(target).to_owned();
+            }
             place.reference = Some(
                 places
                     .get(&target)
@@ -975,8 +1023,17 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
                     .then_some(outside)
             }
         });
-        let name = if reference.is_some() {
-            place.name.clone()
+        let name = if let Some(r) = reference {
+            // No name of its own where it is the name of its place.
+            if net
+                .places
+                .get(r.0 as usize)
+                .is_some_and(|p| p.name == place.name)
+            {
+                String::new()
+            } else {
+                place.name.clone()
+            }
         } else {
             free_name(&place.name, net.places.iter().map(|p| p.name.as_str()))
         };
@@ -1511,6 +1568,7 @@ mod tests {
         let Node::Place(b) = add_place(&mut net, Pos2::ZERO) else {
             unreachable!()
         };
+        // Both outside objects: not joined.
         assert_eq!(link(&mut net, a, b), Link::BothReal);
         let r = add_reference(&mut net, a, None);
         assert_eq!(link(&mut net, r, a), Link::Already);
@@ -1531,6 +1589,44 @@ mod tests {
                 place: b
             }
         );
+    }
+
+    #[test]
+    fn a_line_between_places_of_different_objects_joins_them() {
+        let mut net = Net::new("join");
+        let one = net.add_object("Object1", 0);
+        let two = net.add_object("Object2", 0);
+        let place = |net: &mut Net, name: &str, object, tokens| {
+            let p = net.add_place(name, tokens);
+            net.places[p.0 as usize].object = Some(object);
+            p
+        };
+        let income = place(&mut net, "Income", one, 2);
+        let position = place(&mut net, "Position 1", two, 0);
+        let elsewhere = add_reference(&mut net, income, Some(two));
+        assert_eq!(
+            link(&mut net, income, position),
+            Link::Joined {
+                reference: income,
+                place: position
+            }
+        );
+        // One place, called in each object as before, with the tokens.
+        assert_eq!(net.resolve(income), position);
+        assert_eq!(net.place_name(income), "Income");
+        assert_eq!(net.place_name(position), "Position 1");
+        assert_eq!(net.places[position.0 as usize].initial_tokens, 2);
+        assert_eq!(net.places[income.0 as usize].initial_tokens, 0);
+        // What stood for it stands for the joined place.
+        assert_eq!(net.resolve(elsewhere), position);
+
+        // Both with tokens: refused; in one object: refused.
+        let a = place(&mut net, "A", one, 1);
+        let b = place(&mut net, "B", two, 1);
+        assert_eq!(link(&mut net, a, b), Link::BothMarked);
+        let c = place(&mut net, "C", one, 0);
+        assert_eq!(link(&mut net, a, c), Link::BothReal);
+        assert_eq!(net.places[a.0 as usize].reference, None);
     }
 }
 

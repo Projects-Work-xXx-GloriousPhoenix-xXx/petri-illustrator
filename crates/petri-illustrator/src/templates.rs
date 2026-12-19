@@ -716,8 +716,15 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                             Node::Transition(_) => None,
                         })
                 };
+                // An input is called as in the template; without a name of its own where that is
+                // the name of the place it stands for.
+                let same = reference.is_some_and(|r| net.place_name(r) == from.name);
                 let place = &mut net.places[t.0 as usize];
-                place.name.clone_from(&from.name);
+                if same {
+                    place.name.clear();
+                } else {
+                    place.name.clone_from(&from.name);
+                }
                 place.initial_tokens = from.initial_tokens;
                 place.tokens_symbol.clone_from(&from.tokens_symbol);
                 place.label = from.label;
