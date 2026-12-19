@@ -3121,6 +3121,7 @@ mod tests {
         assert!(err.contains("line 3"), "{err}");
         assert!(err.contains("Nothing was changed"), "{err}");
         assert!(err.contains("It printed: one"), "{err}");
+        assert_eq!(err.matches("Nothing was changed").count(), 1, "{err}");
         assert_eq!(app.document(), before);
         // The step before the script is still the last one.
         let undone = call(&mut app, "undo_model", json!({})).unwrap();
