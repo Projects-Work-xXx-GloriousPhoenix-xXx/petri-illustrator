@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pnml xmlns="http://www.pnml.org/version-2009/grammar/pnml">
+  <net id="net" type="http://www.pnml.org/version-2009/grammar/ptnet">
+    <name><text>Untitled</text></name>
+    <page id="object0">
+      <place id="p0">
+        <name><text>Generator</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <graphics><position x="0" y="0"/></graphics>
+      </place>
+      <place id="p1">
+        <name><text>Queue</text></name>
+        <graphics><position x="240" y="0"/></graphics>
+      </place>
+      <place id="p2">
+        <name><text>Free</text></name>
+        <initialMarking><text>2</text></initialMarking>
+        <graphics><position x="360" y="-120"/></graphics>
+      </place>
+      <place id="p3">
+        <name><text>Served</text></name>
+        <graphics><position x="480" y="0"/></graphics>
+      </place>
+      <transition id="t0">
+        <name><text>Arrival</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>2.0</timeDelay>
+          <delayMeanValue>2.0</delayMeanValue>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <graphics><position x="120" y="0"/></graphics>
+      </transition>
+      <transition id="t1">
+        <name><text>Service</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>3.0</timeDelay>
+          <delayMeanValue>3.0</delayMeanValue>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <graphics><position x="360" y="0"/></graphics>
+      </transition>
+      <arc id="a0" source="p0" target="t0">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a1" source="t0" target="p0">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a2" source="t0" target="p1">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a3" source="p1" target="t1">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a4" source="p2" target="t1">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a5" source="t1" target="p2">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a6" source="t1" target="p3">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+  </net>
+</pnml>

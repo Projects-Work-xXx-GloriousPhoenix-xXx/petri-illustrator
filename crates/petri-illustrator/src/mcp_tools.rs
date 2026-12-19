@@ -2301,6 +2301,35 @@ impl App {
     }
 }
 
+/// `--export <model> <folder>`: the pictures of a saved net (the net, and the Petri-object
+/// model when it has objects) drawn as SVG files into `folder`, without a window. Returns the
+/// files written.
+pub(crate) fn export_files(model: &str, folder: &str) -> Result<Vec<String>, String> {
+    let folder = std::path::absolute(folder).map_err(|e| format!("{folder}: {e}"))?;
+    let mut app = App::default();
+    let warnings = app.open_file(PathBuf::from(model))?;
+    for warning in warnings {
+        eprintln!("{model}: {warning}");
+    }
+    let ctx = egui::Context::default();
+    let mut result = None;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let args = json!({ "folder": folder, "format": "svg", "items": ["net", "model"] });
+        result = Some(app.run_tool(ui.ctx(), "export_pictures", &args));
+    });
+    output.textures_delta.clear();
+    match result.ok_or("nothing was drawn")?? {
+        Output::Json(v) => Ok(v["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()),
+        Output::Image { .. } => Err("unexpected picture".to_owned()),
+    }
+}
+
 /// Text to copy, with a button that copies it.
 /// This program's path, as a client starts it.
 fn executable() -> String {
@@ -3199,5 +3228,33 @@ mod tests {
         let answer = call(&mut app, "run_script", json!({ "script": example })).unwrap();
         assert!(answer["result"].is_array(), "{answer}");
         assert_eq!(app.document().transitions.len(), 3);
+    }
+
+    #[test]
+    fn export_files_draws_a_saved_net_without_a_window() {
+        let folder = std::env::temp_dir().join(format!("petri-export-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let model = folder.join("model.pnml");
+        let mut app = App::default();
+        call(
+            &mut app,
+            "edit_model",
+            json!({ "operations": [
+            { "op": "add_place", "key": "$p", "name": "P", "tokens": 1, "x": 0, "y": 0 },
+            { "op": "add_transition", "key": "$t", "name": "T", "x": 120, "y": 0 },
+            { "op": "add_arc", "from": "$p", "to": "$t" }
+        ] }),
+        )
+        .unwrap();
+        call(&mut app, "save_model", json!({ "path": model })).unwrap();
+        let files = export_files(model.to_str().unwrap(), folder.to_str().unwrap()).unwrap();
+        assert_eq!(files.len(), 1, "{files:?}");
+        let svg = std::fs::read_to_string(&files[0]).unwrap();
+        assert!(
+            files[0].ends_with("petri-net.svg") && svg.starts_with("<svg"),
+            "{files:?}"
+        );
+        assert!(export_files("no-such-file.pnml", folder.to_str().unwrap()).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

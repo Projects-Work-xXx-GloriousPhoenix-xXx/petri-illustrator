@@ -30,6 +30,24 @@ mod tools_ui;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--export") {
+        // Pictures of a saved net, drawn without a window (for the library of solutions).
+        match (args.get(i + 1), args.get(i + 2)) {
+            (Some(model), Some(folder)) => match mcp_tools::export_files(model, folder) {
+                Ok(files) => files.iter().for_each(|f| println!("{f}")),
+                Err(e) => {
+                    eprintln!("petri-illustrator --export: {e}");
+                    std::process::exit(1);
+                }
+            },
+            _ => {
+                eprintln!("usage: petri-illustrator --export <model.pnml> <folder>");
+                std::process::exit(2);
+            }
+        }
+        return Ok(());
+    }
     if std::env::args().any(|a| a == "--mcp-stdio") {
         // A bridge for AI assistants that talk over standard input and output; no window.
         if let Err(e) = mcp::bridge() {
