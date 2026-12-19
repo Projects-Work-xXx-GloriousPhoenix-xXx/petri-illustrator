@@ -9,6 +9,7 @@ mod canvas;
 mod diagram;
 mod export;
 mod geometry;
+mod help_ui;
 mod history;
 mod icons;
 mod labels;

@@ -69,6 +69,7 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Export pictures | *File → Export picture…*: tick what to export — the Petri net (references fused into their places, without objects), the Petri-object model (objects in frames, dashed links from references to their places; folded objects unfolded if asked), each template, each Petri object, and a scheme of links (a card per object with the places it shares as ports, right-angled lines between ports of one place). Two styles: *figure*, as in a report (black on white, shared places shaded, parameters in italics, DejaVu Sans, titles instead of frames), or as on the canvas. SVG, or PNG at 1–4×; white or transparent background. One picture asks for a file name. Several go into a folder named after the net: `petri-net`, `petri-object-model`, `object-links`, `templates/…`, `objects/…`. Files are written in the background, with a progress window |
 | Shared places | Select a place, then *Use in* another object; a node drawn inside an object's frame joins the object: a reference place (dashed circle) in that object shares the place's tokens, and the place itself gets a double outline. Draw its arcs like any place's. Selecting or hovering a reference place or its place shows the link as a dashed line (*View → Show links between Petri objects* shows all of them, remembered); drawing a line (Arc tool) from a reference place to another place, or back, makes it stand for that place. Deleting a place deletes its references |
 | Light / dark theme | *View → Theme* (remembered) |
+| Help | *Help*: the keyboard and mouse shortcuts, a short guide, the documentation and the issue tracker on GitHub, and *About* (version, license) |
 | Delete | `Del` or the button in the panel; deletes everything selected |
 | Pan / zoom | Scroll, or drag with the right or middle button (with the Place, Transition and Arc tools also the left one); `Ctrl` + scroll to zoom; `F` fits the net to the window. The origin of the grid is marked by a small sight, with its two axes a little stronger than the grid; `H`, the house at the canvas's top right or *View → Go to the origin* puts it in the middle of the canvas |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Y` |
@@ -90,7 +91,10 @@ check it, run simulations and read their statistics, look at a picture of it, op
 files, export pictures. Every change shows at once and is one step of *Undo*. The same rules hold as
 in the window: arcs only within an object, and a Petri object made only of a finished net.
 
-*File → Connect an AI assistant…* shows what to add to the client, with this program's path.
+MCP is on for as long as the program is open; a client set up once connects by itself when
+you use it, and opens the program if it is closed. The *MCP* menu in the menu bar says whether the window serves MCP and copies the command for
+Claude Code or the entry for Claude Desktop; *MCP → Connect an AI assistant…* shows what to add
+to the client, with this program's path.
 For Claude Desktop, in `claude_desktop_config.json`:
 
 ```json

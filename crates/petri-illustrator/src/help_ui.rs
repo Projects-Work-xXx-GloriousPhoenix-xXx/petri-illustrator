@@ -1,0 +1,255 @@
+//! The Help menu: keyboard shortcuts, a short guide, links to the project and About.
+
+use eframe::egui;
+
+use crate::app::App;
+
+/// The repository, from the package.
+pub(crate) const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+
+/// A window of the Help menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Help {
+    Shortcuts,
+    Guide,
+    About,
+}
+
+impl Help {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Shortcuts => "Keyboard and mouse",
+            Self::Guide => "How to work",
+            Self::About => "About Petri Illustrator",
+        }
+    }
+}
+
+/// The keys and gestures, by section: what to press, what it does.
+pub(crate) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Tools (Edit mode)",
+        &[
+            ("V", "Select"),
+            ("P", "Place: click on empty space to add one"),
+            ("T", "Transition"),
+            ("A", "Arc: drag from a place to a transition or back"),
+            ("Hold A", "Wheel of arc kinds: release over one to take it"),
+            ("Esc", "Drop the arc being drawn and the selection"),
+        ],
+    ),
+    (
+        "Selection",
+        &[
+            ("Click, Shift+click", "Select one; add or remove one"),
+            ("Drag on empty space", "Selection box (Shift adds)"),
+            ("Ctrl+A", "Select everything"),
+            ("Del, Backspace", "Delete the selection"),
+            ("R", "Turn the selected transitions"),
+            ("Alt while dragging", "Move off the grid"),
+        ],
+    ),
+    (
+        "Editing",
+        &[
+            (
+                "Ctrl+C, Ctrl+X, Ctrl+V",
+                "Copy, cut, paste under the pointer",
+            ),
+            ("Ctrl+D", "Duplicate"),
+            ("Ctrl+G", "Make a Petri object of the selection"),
+            ("Ctrl+L", "Arrange the net"),
+            ("Ctrl+Z", "Undo"),
+            ("Ctrl+Y, Ctrl+Shift+Z", "Redo"),
+        ],
+    ),
+    (
+        "View",
+        &[
+            ("Scroll", "Pan"),
+            ("Ctrl+scroll", "Zoom"),
+            ("Right or middle drag", "Pan"),
+            ("F", "Fit the net to the window"),
+            ("H", "The origin of the grid to the middle"),
+        ],
+    ),
+    (
+        "Files",
+        &[
+            ("Ctrl+N", "New net"),
+            ("Ctrl+O", "Open"),
+            ("Ctrl+S", "Save"),
+            ("Ctrl+Shift+S", "Save as"),
+        ],
+    ),
+];
+
+/// The guide: a title and a paragraph per topic.
+pub(crate) const GUIDE: &[(&str, &str)] = &[
+    (
+        "Modes",
+        "The switch at the top: Edit builds the net, Token game fires transitions by hand \
+         (enabled ones are green; click one, or Step), Simulation runs the net in time and \
+         gathers statistics.",
+    ),
+    (
+        "Places, transitions, arcs",
+        "Pick a tool on the rail left of the canvas (or press its key) and click on empty space. \
+         An arc goes from a place to a transition or back. The selected item's properties are \
+         in the panel on the right: name, tokens, delay, priority, probability, channels, weight.",
+    ),
+    (
+        "Arc kinds",
+        "Standard arcs take tokens; information arcs only read a place. The special kinds: \
+         inhibitor (fires only below the weight), hold (interrupts a firing when the place \
+         drops), dynamic priority (adds weight × tokens to the priority). Choose the kind in the \
+         Arc tool's corner or by holding A. Output arcs are always standard.",
+    ),
+    (
+        "Petri objects",
+        "Select a finished net (every transition takes and puts tokens, every place has an arc) \
+         and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn \
+         dashed, that stands for a place of another object.",
+    ),
+    (
+        "Templates",
+        "The Templates panel makes a template of an object; its instances follow it, and \
+         parameters marked Per instance take values of each instance. The Library keeps \
+         templates for every net.",
+    ),
+    (
+        "Simulation",
+        "Set the end time, warm-up and seed, then Run. Statistics show per place and \
+         transition; the Speed slider shows the run in model time, or Max for at once.",
+    ),
+    (
+        "AI assistants",
+        "The MCP menu shows whether the window serves MCP and how to connect Claude or another \
+         client, which can then read, edit and simulate the net you see.",
+    ),
+];
+
+impl App {
+    /// The Help menu of the menu bar.
+    pub(crate) fn help_menu(&mut self, ui: &mut egui::Ui) {
+        for help in [Help::Shortcuts, Help::Guide] {
+            if ui.button(format!("{}…", help.title())).clicked() {
+                self.help = Some(help);
+            }
+        }
+        ui.separator();
+        for (text, path) in [
+            ("Documentation on GitHub", "#readme"),
+            ("Report a problem", "/issues/new"),
+        ] {
+            if ui
+                .button(text)
+                .on_hover_text(format!("{REPOSITORY}{path}"))
+                .clicked()
+            {
+                ui.ctx()
+                    .open_url(egui::OpenUrl::new_tab(format!("{REPOSITORY}{path}")));
+            }
+        }
+        ui.separator();
+        if ui.button(format!("{}…", Help::About.title())).clicked() {
+            self.help = Some(Help::About);
+        }
+    }
+
+    /// The help window open, if any.
+    pub(crate) fn help_window(&mut self, ctx: &egui::Context) {
+        let Some(help) = self.help else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new(help.title())
+            .id(egui::Id::unique("help-window"))
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(460.0)
+            .max_height(ctx.content_rect().height() * 0.8)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| match help {
+                    Help::Shortcuts => shortcuts(ui),
+                    Help::Guide => guide(ui),
+                    Help::About => about(ui),
+                });
+            });
+        if !open {
+            self.help = None;
+        }
+    }
+}
+
+fn shortcuts(ui: &mut egui::Ui) {
+    for (section, keys) in SHORTCUTS {
+        ui.strong(*section);
+        egui::Grid::new(("help-keys", *section))
+            .num_columns(2)
+            .min_col_width(150.0)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                for (key, what) in *keys {
+                    ui.label(egui::RichText::new(*key).monospace());
+                    ui.label(*what);
+                    ui.end_row();
+                }
+            });
+        ui.add_space(8.0);
+    }
+}
+
+fn guide(ui: &mut egui::Ui) {
+    for (title, text) in GUIDE {
+        ui.strong(*title);
+        ui.label(*text);
+        ui.add_space(8.0);
+    }
+    ui.hyperlink_to(
+        "More in the README on GitHub",
+        format!("{REPOSITORY}#readme"),
+    );
+}
+
+fn about(ui: &mut egui::Ui) {
+    ui.heading("Petri Illustrator");
+    ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+    ui.add_space(4.0);
+    ui.label("An editor and simulator of Petri nets and Petri-object models.");
+    ui.add_space(4.0);
+    ui.label(format!("License: {}", env!("CARGO_PKG_LICENSE")));
+    ui.hyperlink_to(REPOSITORY, REPOSITORY);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_help_window_opens_and_closes() {
+        let ctx = egui::Context::default();
+        let mut app = App::default();
+        for help in [Help::Shortcuts, Help::Guide, Help::About] {
+            app.help = Some(help);
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.help_window(ui.ctx());
+            });
+            output.textures_delta.clear();
+            assert_eq!(app.help, Some(help));
+        }
+    }
+
+    #[test]
+    fn the_shortcuts_name_every_tool_key() {
+        let keys: Vec<&str> = SHORTCUTS
+            .iter()
+            .flat_map(|(_, rows)| rows.iter().map(|(k, _)| *k))
+            .collect();
+        for tool in crate::app::Tool::ALL {
+            let name = format!("{:?}", tool.key());
+            assert!(keys.contains(&name.as_str()), "{name} is missing");
+        }
+        assert!(REPOSITORY.starts_with("https://github.com/"));
+    }
+}
