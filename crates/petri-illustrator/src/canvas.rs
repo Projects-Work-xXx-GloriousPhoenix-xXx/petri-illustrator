@@ -1416,14 +1416,42 @@ fn draw_firings(
             );
         }
     } else {
-        painter.text(
-            bar.center(),
-            Align2::CENTER_CENTER,
-            firings.to_string(),
-            FontId::proportional(tf.scale(10.0).clamp(6.0, 24.0)),
-            palette.background,
-        );
+        let size = tf.scale(10.0).clamp(6.0, 24.0);
+        let count = crate::numbers::compact(firings);
+        painter.add(firings_label(painter, bar, count, size, palette.background));
     }
+}
+
+/// The number of firings in progress inside a transition's bar: short (`456`, `1.2k`), along the
+/// bar (read upwards in an upright one), and smaller than `size` if it would not fit.
+fn firings_label(
+    painter: &egui::Painter,
+    bar: Rect,
+    text: String,
+    size: f32,
+    color: Color32,
+) -> egui::epaint::TextShape {
+    let upright = bar.height() > bar.width();
+    let (long, short) = if upright {
+        (bar.height(), bar.width())
+    } else {
+        (bar.width(), bar.height())
+    };
+    // Glyphs a little smaller than the font's line keep clear of the bar's sides.
+    let mut size = size.min(short * 0.9);
+    let mut galley = painter.layout_no_wrap(text.clone(), FontId::proportional(size), color);
+    let room = long * 0.85;
+    if galley.size().x > room {
+        size *= room / galley.size().x;
+        galley = painter.layout_no_wrap(text, FontId::proportional(size), color);
+    }
+    let angle = if upright {
+        -std::f32::consts::FRAC_PI_2
+    } else {
+        0.0
+    };
+    egui::epaint::TextShape::new(bar.center() - galley.size() / 2.0, galley, color)
+        .with_angle_and_anchor(angle, Align2::CENTER_CENTER)
 }
 
 /// The delay under a transition, as in the coursework figures: `d = 2`, `d = exp(2)`,
@@ -1701,5 +1729,56 @@ fn signed(n: i64) -> String {
         format!("\u{2212}{}", n.unsigned_abs())
     } else {
         n.to_string()
+    }
+}
+
+#[cfg(test)]
+mod firings_tests {
+    use super::*;
+
+    /// The rectangles of the label of `text` in bars of these sizes.
+    fn labels(text: &str, bars: &[Vec2]) -> Vec<(Rect, Rect)> {
+        let ctx = egui::Context::default();
+        let mut found = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for &size in bars {
+                let bar = Rect::from_center_size(Pos2::new(200.0, 200.0), size);
+                let label = firings_label(ui.painter(), bar, text.into(), 24.0, Color32::BLACK);
+                found.push((bar, label.visual_bounding_rect()));
+            }
+        });
+        output.textures_delta.clear();
+        found
+    }
+
+    #[test]
+    fn the_count_of_firings_stays_inside_the_bar() {
+        // Upright and lying bars, from the usual size to a small one, and a short count.
+        let bars = [
+            Vec2::new(15.0, 50.0),
+            Vec2::new(8.0, 30.0),
+            Vec2::new(50.0, 15.0),
+            Vec2::new(30.0, 8.0),
+        ];
+        for text in ["456", "1.2k", "999E", "8"] {
+            for (bar, label) in labels(text, &bars) {
+                assert!(
+                    label.width() > 0.0 && label.height() > 0.0,
+                    "{text} not drawn"
+                );
+                assert!(
+                    bar.contains_rect(label),
+                    "{text}: {label:?} outside {bar:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_count_runs_along_an_upright_bar() {
+        let [(_, label)] = labels("456", &[Vec2::new(15.0, 50.0)])[..] else {
+            unreachable!()
+        };
+        assert!(label.height() > label.width(), "{label:?}");
     }
 }
