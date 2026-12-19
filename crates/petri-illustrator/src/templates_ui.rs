@@ -509,19 +509,34 @@ impl App {
         };
         let mut targets: Vec<(&str, ParameterTarget)> = Vec::new();
         let mut input = None;
-        // Parameters and inputs are the template's own nodes, not those of objects in it.
-        let in_object = match selection {
-            Selection::Node(n) => n.object(&self.net).is_some(),
+        // A node of an object in the template: its parameter reaches that object, and every
+        // other instance of the same template in it; inputs are the template's own places.
+        let home = match selection {
+            Selection::Node(n) => n.object(&self.net),
             Selection::Arc(i) => self
                 .net
                 .arcs
                 .get(i)
-                .is_some_and(|a| Node::Transition(a.transition).object(&self.net).is_some()),
-            Selection::Object(_) => false,
+                .and_then(|a| Node::Transition(a.transition).object(&self.net)),
+            Selection::Object(_) => None,
         };
-        if in_object {
-            return;
-        }
+        let objects = match home {
+            Some(o) => {
+                let kin = templates::kin(&self.net, o);
+                if kin.is_empty() {
+                    return;
+                }
+                kin
+            }
+            None => Vec::new(),
+        };
+        let reach = home.map(|o| {
+            let object = &self.net.objects[o.0 as usize];
+            match &object.template {
+                Some(t) if objects.len() > 1 => format!("every {t} in it"),
+                _ => object.name.clone(),
+            }
+        });
         match selection {
             Selection::Node(node @ Node::Transition(_)) => {
                 let Some(r) = role(node) else { return };
@@ -533,7 +548,9 @@ impl App {
                 let Some(r) = role(node) else { return };
                 if self.net.places[p.0 as usize].reference.is_none() {
                     targets.push(("Initial tokens", ParameterTarget::Tokens { place: r }));
-                    input = Some(r);
+                    if home.is_none() {
+                        input = Some(r);
+                    }
                 }
             }
             Selection::Arc(i) => {
@@ -568,11 +585,20 @@ impl App {
                 "A parameter: each instance may set its own value (in the instance's panel); the \
              value here is the default",
             );
+        if let Some(reach) = &reach {
+            ui.label(
+                RichText::new(format!(
+                    "A value of {} that sets this in {reach}",
+                    template.name
+                ))
+                .weak(),
+            );
+        }
         let mut changed = false;
         for (label, target) in targets {
-            let mut on = templates::parameter_for(template, target).is_some();
+            let mut on = templates::parameter_for(template, target, &objects).is_some();
             if ui.checkbox(&mut on, label).changed() {
-                templates::set_parameter(template, target, on);
+                templates::set_parameter(template, target, &objects, on);
                 changed = true;
             }
         }

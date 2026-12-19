@@ -59,9 +59,12 @@ Template parameters (delay, priority, channels, tokens, arc weight) take values 
 reference places. insert_template places an instance; make_template turns an object into one. \
 An object with objects inside (instances of other templates among them) makes a composite \
 template: its instances hold such objects too, made by it (change the template, not them), and a \
-change of an inner template reaches them. Its parameters and inputs are its own nodes, not those \
-of the objects in it; a place of an inner object that stood for a place outside becomes an input \
-of the template.
+change of an inner template reaches them. Build one with make_template, or put instances into a \
+template's net (insert_template into: <template>) and objects there (edit_model with template: \
+add_object, nodes with object). Its inputs are its own places; a place of an inner object that \
+stood for a place outside becomes an input of the template. A parameter set on a node of an \
+object inside it (set_parameter) reaches that object and every other instance of the same \
+template there: one value of the whole, say the delay of every cashier of a hall.
 
 Delays (a number is a constant): {\"law\":\"constant\",\"value\":v}, \
 {\"law\":\"uniform\",\"mean\":m,\"spread\":s} (m ± s), {\"law\":\"exponential\",\"mean\":m}, \
@@ -132,7 +135,7 @@ fn tools() -> Vec<Tool> {
 - duplicate_object {object, key?, dx?, dy?}\n\
 - rename_model {name}\n\
 - arrange {items?}: lays out the nodes (all of the net without items; objects count with all their members) left to right along the flow, on the grid; Petri objects as whole blocks, instances keeping their template's shape. Moves nothing else.\n\
-- with `template`, also: set_input {place, input}, set_parameter {item, field (delay, priority, channels, tokens, weight), on, name?}.",
+- with `template`, also: set_input {place, input}, set_parameter {item, field (delay, priority, channels, tokens, weight), on, name?} (an item in an object of the template: the value reaches every instance of that object's template there).",
             schema: || {
                 json!({
                     "type": "object",
@@ -199,6 +202,7 @@ fn tools() -> Vec<Tool> {
                         "y": { "type": "number" },
                         "name": { "type": "string" },
                         "values": { "type": "object", "description": "Parameter values by parameter name." },
+                        "into": { "type": "string", "description": "A template of the net to place the instance in, making it a composite template; without it, the net." },
                         "expected_revision": { "type": "string" },
                     },
                     "required": ["template", "x", "y"],
@@ -462,27 +466,12 @@ fn describe(net: &Net) -> Value {
 
 fn describe_template(template: &Template, net: &Net) -> Value {
     let mut v = describe(&template.net);
-    let by_role = |role: u32| -> Option<String> {
-        template
-            .net
-            .places
-            .iter()
-            .position(|p| p.role == Some(role))
-            .map(|i| format!("p{i}"))
-            .or_else(|| {
-                template
-                    .net
-                    .transitions
-                    .iter()
-                    .position(|t| t.role == Some(role))
-                    .map(|i| format!("t{i}"))
-            })
-    };
     v["inputs"] = json!(
         template
             .inputs
             .iter()
-            .filter_map(|&r| by_role(r))
+            .filter_map(|&r| crate::templates::own_place(template, r))
+            .map(|p| format!("p{}", p.0))
             .collect::<Vec<_>>()
     );
     v["parameters"] = json!(
@@ -490,31 +479,26 @@ fn describe_template(template: &Template, net: &Net) -> Value {
             .parameters
             .iter()
             .map(|p| {
-                let (field, node) = match p.target {
-                    ParameterTarget::Delay { transition } => ("delay", by_role(transition)),
-                    ParameterTarget::Priority { transition } => ("priority", by_role(transition)),
-                    ParameterTarget::Channels { transition } => ("channels", by_role(transition)),
-                    ParameterTarget::Tokens { place } => ("tokens", by_role(place)),
-                    ParameterTarget::Weight {
-                        place,
-                        transition,
-                        direction,
-                    } => {
-                        let arc = template.net.arcs.iter().position(|a| {
-                            template.net.places[a.place.0 as usize].role == Some(place)
-                                && template.net.transitions[a.transition.0 as usize].role
-                                    == Some(transition)
-                                && a.direction == direction
-                        });
-                        ("weight", arc.map(|i| format!("a{i}")))
-                    }
+                let field = match p.target {
+                    ParameterTarget::Delay { .. } => "delay",
+                    ParameterTarget::Priority { .. } => "priority",
+                    ParameterTarget::Channels { .. } => "channels",
+                    ParameterTarget::Tokens { .. } => "tokens",
+                    ParameterTarget::Weight { .. } => "weight",
                 };
-                json!({
+                let mut items = crate::templates::parameter_items(template, p);
+                let mut d = json!({
                     "name": p.name,
                     "field": field,
-                    "item": node,
                     "default": crate::templates::template_value(template, p),
-                })
+                });
+                // One item, or one in each object it reaches.
+                if p.objects.is_empty() {
+                    d["item"] = json!(items.pop());
+                } else {
+                    d["items"] = json!(items);
+                }
+                d
             })
             .collect::<Vec<_>>()
     );
@@ -579,7 +563,7 @@ struct Batch {
     objects: Vec<Option<usize>>,
     /// New elements by the keys given them.
     keys: Vec<(String, Item)>,
-    /// Editing a template's net, which has no objects.
+    /// Editing a template's net.
     template: bool,
 }
 
@@ -934,11 +918,7 @@ fn apply(
         .collect();
     let known = known.as_slice();
     // Nodes of instances come from their templates.
-    let in_template = batch.template;
     let guard = |net: &Net, item: Item| -> Result<(), String> {
-        if in_template {
-            return Ok(());
-        }
         let node = match item {
             Item::Arc(i) => Some(Node::Transition(net.arcs[i].transition)),
             other => other.node(),
@@ -961,7 +941,6 @@ fn apply(
     let owner = |batch: &Batch, net: &Net| -> Result<Option<ObjectId>, String> {
         match text(op, "object") {
             None => Ok(None),
-            Some(_) if batch.template => Err("a template's net has no objects".to_owned()),
             Some(name) => {
                 let o = batch.object(net, name)?;
                 if net.objects[o].template.is_some() {
@@ -1278,9 +1257,6 @@ fn apply(
             }
         }
         "add_object" => {
-            if batch.template {
-                return Err("a template's net has no objects".to_owned());
-            }
             let mut nodes = Vec::new();
             let members = match op.get("members") {
                 None => Vec::new(),
@@ -1435,6 +1411,11 @@ fn apply(
                 .unwrap_or(true);
             if kind == "set_input" {
                 let p = batch.place(net, required(op, "place")?)?;
+                if net.places[p].object.is_some() {
+                    return Err(format!(
+                        "p{p} is in an object: inputs are the template's own places"
+                    ));
+                }
                 let role = net.places[p].role.ok_or("the place has no role")?;
                 if on && !template.inputs.contains(&role) {
                     template.inputs.push(role);
@@ -1474,10 +1455,26 @@ fn apply(
                         ));
                     }
                 };
-                crate::templates::set_parameter(template, target, on);
+                // A node of an object in the template: the value reaches that object and every
+                // other instance of its template there.
+                let home = match item {
+                    Item::Arc(i) => Node::Transition(net.arcs[i].transition).object(net),
+                    other => other.node().and_then(|n| n.object(net)),
+                };
+                let objects = match home {
+                    Some(o) => {
+                        let kin = crate::templates::kin(net, o);
+                        if kin.is_empty() {
+                            return Err(format!("{} is in an object without a role", item.id()));
+                        }
+                        kin
+                    }
+                    None => Vec::new(),
+                };
+                crate::templates::set_parameter(template, target, &objects, on);
                 if on
                     && let Some(name) = text(op, "name")
-                    && let Some(k) = crate::templates::parameter_for(template, target)
+                    && let Some(k) = crate::templates::parameter_for(template, target, &objects)
                 {
                     name.clone_into(&mut template.parameters[k].name);
                 }
@@ -1915,6 +1912,9 @@ impl App {
             .iter()
             .position(|t| t.name == name)
             .ok_or("the template is missing")?;
+        if let Some(into) = text(args, "into") {
+            return self.insert_into(document, index, into, args);
+        }
         let object = crate::templates::place_instance(&mut document, index, at(args)?)
             .ok_or("the instance could not be placed")?;
         let o = object.0 as usize;
@@ -1951,6 +1951,49 @@ impl App {
             "unconnected_inputs": inputs,
             "inputs_note": "connect each input to a place outside the object with edit_model link {reference: <input>, place: <place>}",
             "revision": revision(&document),
+        })))
+    }
+
+    /// Places an instance of template `index` in the net of template `into`.
+    fn insert_into(
+        &mut self,
+        mut document: Net,
+        index: usize,
+        into: &str,
+        args: &Value,
+    ) -> Result<Output, String> {
+        let name = document.templates[index].name.clone();
+        let outer = document
+            .templates
+            .iter()
+            .position(|t| t.name == into)
+            .ok_or_else(|| format!("the net has no template `{into}`"))?;
+        if crate::templates::depends_on(&document, &name, into) {
+            return Err(format!(
+                "{name} cannot go into {into}: a template would lie inside itself"
+            ));
+        }
+        let mut net = std::mem::take(&mut document.templates[outer].net);
+        net.templates = document.templates.clone();
+        let placed = crate::templates::place_instance(&mut net, index, at(args)?);
+        net.templates.clear();
+        let object = placed.ok_or("the instance could not be placed")?;
+        if let Some(new_name) = text(args, "name") {
+            new_name.clone_into(&mut net.objects[object.0 as usize].name);
+        }
+        let object_name = net.objects[object.0 as usize].name.clone();
+        let template = &mut document.templates[outer];
+        template.net = net;
+        crate::templates::tidy_template(template);
+        crate::templates::derive_all(&mut document);
+        document
+            .validate(&self.registry)
+            .map_err(|e| e.to_string())?;
+        self.replace_document(document);
+        Ok(Output::Json(json!({
+            "template": into,
+            "object": object_name,
+            "note": "Instances of the template now hold it too. See it with get_model template.",
         })))
     }
 
@@ -2579,6 +2622,103 @@ mod tests {
             .filter(|o| o["template"] == "Server" && !o["parent"].is_null())
             .count();
         assert_eq!(parents, 4);
+    }
+
+    #[test]
+    fn a_composite_template_is_built_and_parameterized_over_mcp() {
+        let mut app = built();
+        call(&mut app, "make_template", json!({ "object": "Server" })).unwrap();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [
+                    { "op": "add_object", "key": "$hall", "name": "Hall" },
+                    { "op": "update", "item": "o1", "parent": "$hall" },
+                ],
+            }),
+        )
+        .unwrap();
+        call(&mut app, "make_template", json!({ "object": "Hall" })).unwrap();
+        // A second server goes into the hall's template, and every hall gets it.
+        call(
+            &mut app,
+            "insert_template",
+            json!({ "template": "Server", "into": "Hall", "x": 0, "y": 300 }),
+        )
+        .unwrap();
+        let err = call(
+            &mut app,
+            "insert_template",
+            json!({ "template": "Hall", "into": "Server", "x": 0, "y": 0 }),
+        )
+        .unwrap_err();
+        assert!(err.contains("inside itself"), "{err}");
+        // An object of the template's own, with a place in it.
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "template": "Hall",
+                "operations": [
+                    { "op": "add_object", "key": "$desk", "name": "Desk" },
+                    { "op": "add_place", "name": "Forms", "object": "$desk", "x": 0, "y": 600 },
+                ],
+            }),
+        )
+        .unwrap();
+        let model = call(&mut app, "get_model", json!({ "template": "Hall" })).unwrap();
+        let serves: Vec<String> = model["transitions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["name"] == "Serve")
+            .map(|t| t["id"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(serves.len(), 2);
+        // The nodes of a server inside the template come from the server's template.
+        let err = call(
+            &mut app,
+            "edit_model",
+            json!({
+                "template": "Hall",
+                "operations": [{ "op": "update", "item": serves[0], "name": "Other" }],
+            }),
+        )
+        .unwrap_err();
+        assert!(err.contains("edit the template instead"), "{err}");
+        call(&mut app, "edit_model", json!({
+            "template": "Hall",
+            "operations": [{ "op": "set_parameter", "item": serves[0], "field": "delay", "on": true, "name": "service" }],
+        }))
+        .unwrap();
+        let hall = app.document().template("Hall").unwrap().clone();
+        assert_eq!(hall.parameters.len(), 1);
+        assert_eq!(hall.parameters[0].objects.len(), 2);
+        let model = call(&mut app, "get_model", json!({ "template": "Hall" })).unwrap();
+        let mut items: Vec<String> =
+            serde_json::from_value(model["parameters"][0]["items"].clone()).unwrap();
+        items.sort();
+        let mut expected = serves.clone();
+        expected.sort();
+        assert_eq!(items, expected);
+        assert!(hall.net.objects.iter().any(|o| o.name == "Desk"));
+        call(&mut app, "edit_model", json!({
+            "operations": [{ "op": "update", "item": "Hall", "values": { "service": { "law": "constant", "value": 8.0 } } }],
+        }))
+        .unwrap();
+        let net = app.document();
+        let serves: Vec<_> = net
+            .transitions
+            .iter()
+            .filter(|t| t.name == "Serve")
+            .collect();
+        assert_eq!(serves.len(), 2);
+        assert!(
+            serves
+                .iter()
+                .all(|t| t.delay == petri_core::Delay::Constant { value: 8.0 })
+        );
     }
 
     #[test]

@@ -74,6 +74,11 @@ pub struct Parameter {
     /// Shown in an instance's panel, and the key of its value there.
     pub name: String,
     pub target: ParameterTarget,
+    /// The roles of the template's objects whose nodes it sets (the target's roles are those of
+    /// nodes in each of them): a value of the whole reaching the objects inside, say the delay of
+    /// every cashier of a hall. Empty for the template's own nodes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<u32>,
 }
 
 /// The field a [`Parameter`] stands for, by the roles of the template's nodes.
