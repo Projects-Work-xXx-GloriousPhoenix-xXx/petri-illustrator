@@ -61,6 +61,27 @@ impl History {
         true
     }
 
+    /// Where the steps are now, to [`squash`](Self::squash) or [`roll_back`](Self::roll_back)
+    /// to later.
+    pub(crate) fn mark(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Makes the steps since `mark` one step from `before` to `net`.
+    pub(crate) fn squash(&mut self, mark: usize, before: &Net, net: &Net) {
+        self.commit(net);
+        self.undo.truncate(mark);
+        if *before != self.committed {
+            self.undo.push(before.clone());
+        }
+    }
+
+    /// Forgets the steps since `mark`, going back to `before`.
+    pub(crate) fn roll_back(&mut self, mark: usize, before: &Net) {
+        self.undo.truncate(mark);
+        self.committed = before.clone();
+    }
+
     pub(crate) fn can_undo(&self, net: &Net) -> bool {
         !self.undo.is_empty() || *net != self.committed
     }

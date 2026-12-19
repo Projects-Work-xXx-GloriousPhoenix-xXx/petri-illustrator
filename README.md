@@ -87,8 +87,9 @@ The open window serves the [Model Context Protocol](https://modelcontextprotocol
 another MCP client can work on the net you see: read it, edit it in batches (places,
 transitions, arcs, Petri objects, shared places, layout), make templates and place instances,
 check it, run simulations and read their statistics, look at a picture of it, open and save
-files, export pictures. Every change shows at once and is one step of *Undo*. The same rules hold as
-in the window: arcs only within an object, and a Petri object made only of a finished net.
+files, export pictures. Every change shows at once and is one step of *Undo*. Many calls can go as one:
+`run_script` runs a short [Rhai](https://rhai.rs) script that calls the tools, returns only
+what it picks, and is one step of *Undo*, all or nothing. The same rules hold as in the window: arcs only within an object, and a Petri object made only of a finished net.
 
 *File → Connect an AI assistant…* shows what to add to the client, with this program's path.
 For Claude Desktop, in `claude_desktop_config.json`:
