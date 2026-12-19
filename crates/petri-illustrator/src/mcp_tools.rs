@@ -129,7 +129,7 @@ fn tools() -> Vec<Tool> {
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
-- add_object {key?, name?, members?, priority?, parent?}: without parent it lies in the innermost object around all its members; set_owner {items, object (null: none)}\n\
+- add_object {key?, name?, members?, priority?, parent?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, x?, y?}: a reference place in `object` standing for `place`.\n\
 - link {reference, place}: makes a reference place stand for another place.\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
@@ -565,6 +565,9 @@ struct Batch {
     keys: Vec<(String, Item)>,
     /// Editing a template's net.
     template: bool,
+    /// The objects this batch made, where they are now (`None` once removed). Each must be a
+    /// finished Petri object when the batch ends, as an object made in the window must be.
+    made: Vec<Option<usize>>,
 }
 
 impl Batch {
@@ -577,6 +580,7 @@ impl Batch {
             objects: all(net.objects.len()),
             keys: Vec::new(),
             template,
+            made: Vec::new(),
         }
     }
 
@@ -671,6 +675,9 @@ impl Batch {
             Item::Object(i) => (&mut self.objects, i),
         };
         map.iter_mut().for_each(|slot| shift(slot, i));
+        if matches!(removed, Item::Object(_)) {
+            self.made.iter_mut().for_each(|slot| shift(slot, i));
+        }
         self.keys.retain_mut(|(_, item)| {
             let (same, x) = match item {
                 Item::Place(x) => (matches!(removed, Item::Place(_)), x),
@@ -740,6 +747,29 @@ impl Batch {
         }
         Ok(())
     }
+}
+
+/// Refuses a batch that leaves an object it made unfinished: only a finished net becomes a Petri
+/// object, as in the window (it may be changed freely after, by later batches).
+fn unfinished_objects(
+    net: &Net,
+    batch: &Batch,
+    registry: &petri_core::ArcKindRegistry,
+) -> Result<(), String> {
+    for o in batch.made.iter().flatten() {
+        let nodes = diagram::object_nodes(net, ObjectId(index(*o)));
+        let problems = diagram::unfinished(net, registry, &nodes);
+        if !problems.is_empty() {
+            return Err(format!(
+                "{} (made by add_object) is not a finished Petri object: {}. Every transition \
+                 needs an input arc that consumes tokens and an output arc; every place needs an \
+                 arc. Give it its nodes and arcs in the same batch. Nothing was changed.",
+                net.objects[*o].name,
+                problems.join("; ")
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn number(op: &Value, field: &str) -> Result<Option<f64>, String> {
@@ -1280,6 +1310,7 @@ fn apply(
             if let Some(name) = text(op, "parent") {
                 net.objects[o.0 as usize].parent = Some(ObjectId(index(batch.object(net, name)?)));
             }
+            batch.made.push(Some(o.0 as usize));
             batch.remember(op, Item::Object(o.0 as usize))?;
         }
         "set_owner" => {
@@ -1772,6 +1803,7 @@ impl App {
                 )
             })?;
         }
+        unfinished_objects(&net, &batch, &self.registry)?;
         match (&mut template, scope) {
             (Some(template), Some(name)) => {
                 template.net = net;
@@ -2399,7 +2431,13 @@ mod tests {
                 "operations": [
                     { "op": "add_object", "name": "Bank", "key": "$bank" },
                     { "op": "update", "item": "o0", "parent": "$bank" },
-                    { "op": "add_object", "name": "Hall", "parent": "$bank" },
+                    // An object is finished in the batch that makes it.
+                    { "op": "add_object", "key": "$hall", "name": "Hall", "parent": "$bank" },
+                    { "op": "add_place", "key": "$in", "name": "In", "object": "$hall", "x": 0, "y": 500 },
+                    { "op": "add_transition", "key": "$go", "name": "Go", "object": "$hall", "x": 100, "y": 500 },
+                    { "op": "add_place", "key": "$out", "name": "Out", "object": "$hall", "x": 200, "y": 500 },
+                    { "op": "add_arc", "from": "$in", "to": "$go" },
+                    { "op": "add_arc", "from": "$go", "to": "$out" },
                 ],
             }),
         )
@@ -2575,17 +2613,77 @@ mod tests {
     }
 
     #[test]
+    fn add_object_refuses_an_unfinished_object_and_changes_nothing() {
+        let mut app = built();
+        let before = app.document();
+        let half = json!([
+            { "op": "add_place", "key": "$a", "name": "A", "x": 0, "y": 300 },
+            { "op": "add_transition", "key": "$t", "name": "T", "x": 100, "y": 300 },
+            { "op": "add_arc", "from": "$a", "to": "$t", "kind": "information" },
+            { "op": "add_object", "name": "Half", "members": ["$a", "$t"] },
+        ]);
+        let err = call(&mut app, "edit_model", json!({ "operations": half })).unwrap_err();
+        assert!(
+            err.contains("Half (made by add_object) is not a finished"),
+            "{err}"
+        );
+        assert!(err.contains("T takes no tokens"), "{err}");
+        assert!(err.contains("T puts no tokens out"), "{err}");
+        assert_eq!(app.document(), before);
+        let err = call(
+            &mut app,
+            "edit_model",
+            json!({ "operations": [{ "op": "add_object", "name": "Empty" }] }),
+        )
+        .unwrap_err();
+        assert!(err.contains("no places or transitions"), "{err}");
+        // An object made and removed in one batch is not checked.
+        call(
+            &mut app,
+            "edit_model",
+            json!({ "operations": [
+                { "op": "add_object", "key": "$o", "name": "Gone" },
+                { "op": "remove", "items": ["$o"] },
+            ] }),
+        )
+        .unwrap();
+        assert_eq!(app.document().objects, before.objects);
+    }
+
+    #[test]
     fn an_unfinished_object_makes_no_template() {
         let mut app = built();
-        call(
+        // Finished when made, then unfinished by a later batch.
+        let made = call(
             &mut app,
             "edit_model",
             json!({
                 "operations": [
                     { "op": "add_place", "key": "$a", "name": "A", "x": 0, "y": 300 },
                     { "op": "add_transition", "key": "$t", "name": "T", "x": 100, "y": 300 },
-                    { "op": "add_arc", "from": "$a", "to": "$t", "kind": "information" },
-                    { "op": "add_object", "name": "Half", "members": ["$a", "$t"] },
+                    { "op": "add_place", "key": "$b", "name": "B", "x": 200, "y": 300 },
+                    { "op": "add_arc", "key": "$in", "from": "$a", "to": "$t" },
+                    { "op": "add_arc", "key": "$out", "from": "$t", "to": "$b" },
+                    { "op": "add_object", "name": "Half", "members": ["$a", "$t", "$b"] },
+                ],
+            }),
+        )
+        .unwrap();
+        let (a, t, arcs) = (
+            made["created"]["$a"].clone(),
+            made["created"]["$t"].clone(),
+            [
+                made["created"]["$in"].clone(),
+                made["created"]["$out"].clone(),
+            ],
+        );
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [
+                    { "op": "remove", "items": arcs },
+                    { "op": "add_arc", "from": a, "to": t, "kind": "information" },
                 ],
             }),
         )
@@ -2693,7 +2791,11 @@ mod tests {
                 "template": "Hall",
                 "operations": [
                     { "op": "add_object", "key": "$desk", "name": "Desk" },
-                    { "op": "add_place", "name": "Forms", "object": "$desk", "x": 0, "y": 600 },
+                    { "op": "add_place", "key": "$forms", "name": "Forms", "object": "$desk", "x": 0, "y": 600 },
+                    { "op": "add_transition", "key": "$fill", "name": "Fill", "object": "$desk", "x": 100, "y": 600 },
+                    { "op": "add_place", "key": "$filled", "name": "Filled", "object": "$desk", "x": 200, "y": 600 },
+                    { "op": "add_arc", "from": "$forms", "to": "$fill" },
+                    { "op": "add_arc", "from": "$fill", "to": "$filled" },
                 ],
             }),
         )
