@@ -117,7 +117,9 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
         "Petri objects",
         "Select a finished net (every transition takes and puts tokens, every place has an arc) \
          and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn \
-         dashed, that stands for a place of another object.",
+         dashed, that stands for a place of another object, and so does a line (Arc tool) drawn \
+         from a place of one object to a place of another; give it a Name of its own to call \
+         it otherwise in its object.",
     ),
     (
         "Templates",

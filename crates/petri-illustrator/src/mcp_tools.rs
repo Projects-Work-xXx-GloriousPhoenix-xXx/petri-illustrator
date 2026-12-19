@@ -48,7 +48,9 @@ any error leaves the net as it was and says which operation failed.
 Petri objects group nodes (members). Objects are joined only through states, that is, \
 shared places, never by an arc from a transition of one object to a place of another (that \
 is not a Petri-object model). A reference place in one object stands for a place of another, \
-and both are one place with one marking (the reference holds no tokens of its own). Arcs \
+and both are one place with one marking (the reference holds no tokens of its own). A \
+reference may have a name of its own, what it is called in its object (an empty name: it is \
+called as its place). Arcs \
 connect a place and a transition of the same object; to use another object's place, add a \
 reference place to the object (add_reference) and draw the arc from it.
 
@@ -144,7 +146,7 @@ fn tools() -> Vec<Tool> {
 - move {items, dx, dy}: nodes or whole objects.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
-- add_reference {key?, place, object, x?, y?}: a reference place in `object` standing for `place`.\n\
+- add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
 - link {reference, place}: makes a reference place stand for another place.\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
 - rename_model {name}\n\
@@ -393,7 +395,7 @@ fn describe(net: &Net) -> Value {
         .map(|(i, p)| {
             let mut v = json!({
                 "id": format!("p{i}"),
-                "name": p.name,
+                "name": net.place_name(diagram::place_id(i)),
                 "tokens": p.initial_tokens,
                 "x": p.position[0],
                 "y": p.position[1],
@@ -1350,6 +1352,9 @@ fn apply(
             let place = batch.place(net, required(op, "place")?)?;
             let object = owner(batch, net)?;
             let r = diagram::add_reference(net, diagram::place_id(place), object);
+            if let Some(name) = text(op, "name") {
+                name.trim().clone_into(&mut net.places[r.0 as usize].name);
+            }
             if let (Some(_), Some(_)) = (number(op, "x")?, number(op, "y")?) {
                 Node::Place(r).set_position(net, at(op)?);
             }
@@ -1377,10 +1382,12 @@ fn apply(
                 ));
             }
             match diagram::link(net, diagram::place_id(reference), diagram::place_id(place)) {
-                diagram::Link::BothReal => {
+                diagram::Link::BothReal | diagram::Link::BothMarked => {
                     return Err("neither place is a reference place".to_owned());
                 }
-                diagram::Link::Linked { .. } | diagram::Link::Already => {}
+                diagram::Link::Linked { .. }
+                | diagram::Link::Joined { .. }
+                | diagram::Link::Already => {}
             }
         }
         "duplicate_object" => {
@@ -2447,6 +2454,42 @@ mod tests {
     }
 
     #[test]
+    fn a_reference_can_be_called_otherwise_than_its_place() {
+        let mut app = built();
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        let out = model["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["reference_to"].is_string())
+            .unwrap()
+            .clone();
+        // Without a name of its own it is called as its place.
+        assert_eq!(out["name"], "Queue");
+        let id = out["id"].as_str().unwrap().to_owned();
+        let r = rev(&app);
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "expected_revision": r,
+                "operations": [
+                    { "op": "update", "item": id, "name": "Income" },
+                    { "op": "update", "item": "Queue", "name": "Position 1" },
+                ],
+            }),
+        )
+        .unwrap();
+        let net = app.document();
+        let i = id.trim_start_matches('p').parse::<usize>().unwrap();
+        let reference = diagram::place_id(i);
+        assert_eq!(net.place_name(reference), "Income");
+        assert_eq!(net.place_name(net.resolve(reference)), "Position 1");
+        // Statistics name the shared place once, by the place it stands for.
+        assert_eq!(net.qualified_place_name(reference), "Server.Position 1");
+    }
+
+    #[test]
     fn a_batch_builds_objects_linked_by_a_reference() {
         let app = built();
         let net = app.document();
@@ -3045,8 +3088,10 @@ mod tests {
         )
         .unwrap();
         let net = app.document();
-        let done = net.places.iter().position(|p| p.name == "Done").unwrap();
-        assert_eq!(net.place_name(diagram::place_id(done)), "Ready");
+        let done = diagram::place_id(net.places.iter().position(|p| p.name == "Done").unwrap());
+        // Called as in the template, and standing for Ready.
+        assert_eq!(net.place_name(done), "Done");
+        assert_eq!(net.place_name(net.resolve(done)), "Ready");
     }
 
     #[test]

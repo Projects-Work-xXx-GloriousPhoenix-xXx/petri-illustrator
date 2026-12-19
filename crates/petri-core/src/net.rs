@@ -159,8 +159,10 @@ pub struct Place {
     /// The Petri object it belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectId>,
-    /// For a reference place: the place it stands for. It shares that place's tokens, and its
-    /// own name and initial tokens are not used. Lets an object use a place of another object.
+    /// For a reference place: the place it stands for. It shares that place's tokens (its own
+    /// initial tokens are not used). Its own name, when not empty, is what it is called in its
+    /// object; empty, it is called as the place it stands for. Lets an object use a place of
+    /// another object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<PlaceId>,
     /// In an instance of a template: which node of the template this is. Nodes with the same
@@ -617,12 +619,17 @@ impl Net {
             .map_or(0, |o| o.priority)
     }
 
-    /// The name of a place as shown: a reference place has the name of the place it stands for.
+    /// The name of a place as shown: a reference place has a name of its own, or, without one,
+    /// the name of the place it stands for.
     #[must_use]
     pub fn place_name(&self, place: PlaceId) -> &str {
-        self.places
-            .get(self.resolve(place).0 as usize)
-            .map_or("", |p| p.name.as_str())
+        match self.places.get(place.0 as usize) {
+            Some(p) if p.reference.is_some() && !p.name.trim().is_empty() => p.name.as_str(),
+            _ => self
+                .places
+                .get(self.resolve(place).0 as usize)
+                .map_or("", |p| p.name.as_str()),
+        }
     }
 
     /// `Object.Name` for a transition in an object, else its name.
@@ -1179,7 +1186,7 @@ mod tests {
     #[test]
     fn a_reference_place_uses_the_tokens_of_its_place() {
         let registry = ArcKindRegistry::with_builtins();
-        let (net, queue, done, reference) = two_objects();
+        let (mut net, queue, done, reference) = two_objects();
         net.validate(&registry).unwrap();
         let mut m = net.initial_marking();
         assert_eq!(m.get(reference), Some(0));
@@ -1188,6 +1195,9 @@ mod tests {
         net.fire(serve, &mut m, &registry).unwrap();
         assert_eq!((m.get(queue), m.get(done)), (Some(0), Some(2)));
         assert!(!net.is_enabled(serve, &m, &registry).unwrap());
+        // "ignored" is the reference's own name: it is called so in its object.
+        assert_eq!(net.place_name(reference), "ignored");
+        net.places[reference.0 as usize].name.clear();
         assert_eq!(net.place_name(reference), "Queue");
         assert_eq!(net.qualified_place_name(reference), "Source.Queue");
         assert_eq!(net.qualified_transition_name(serve), "Sink.Serve");

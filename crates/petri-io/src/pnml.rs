@@ -269,7 +269,10 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             ));
             continue;
         };
-        let name = net.places[original.0 as usize].name.clone();
+        // A name of its own, when it differs from the name of the place it stands for.
+        let name = text_of(*node, "name")
+            .filter(|n| !n.trim().is_empty() && *n != net.places[original.0 as usize].name)
+            .unwrap_or_default();
         let place = net.add_place(name, 0);
         let p = &mut net.places[place.0 as usize];
         p.reference = Some(original);
@@ -720,7 +723,7 @@ fn write_page(
                 4,
                 &format!(
                     "<name><text>{}</text></name>",
-                    escape(net.place_name(target))
+                    escape(net.place_name(PlaceId(u32::try_from(i).unwrap_or(u32::MAX))))
                 ),
             );
             line(4, pobj);
@@ -1167,10 +1170,13 @@ mod tests {
         assert_eq!(back.objects[2].priority, 3);
         assert_eq!(back.object_path(ObjectId(0)), "Bank.Hall.Cashier");
         let place = |name: &str, reference: bool| {
-            back.places
-                .iter()
-                .find(|p| p.name == name && p.reference.is_some() == reference)
-                .unwrap()
+            let i = (0..back.places.len())
+                .find(|&i| {
+                    let p = PlaceId(u32::try_from(i).unwrap());
+                    back.place_name(p) == name && back.places[i].reference.is_some() == reference
+                })
+                .unwrap();
+            &back.places[i]
         };
         assert_eq!(place("Queue", false).object, Some(ObjectId(2)));
         assert_eq!(place("Queue", true).object, Some(ObjectId(0)));
@@ -1188,7 +1194,8 @@ mod tests {
         let free = net.add_place("Free", 1);
         let queue = net.add_place("Queue", 3);
         net.places[queue.0 as usize].object = Some(source);
-        let reference = net.add_place("Queue", 0);
+        // No name of its own: it is called Queue.
+        let reference = net.add_place("", 0);
         net.places[reference.0 as usize].object = Some(sink);
         net.places[reference.0 as usize].reference = Some(queue);
         net.places[reference.0 as usize].label = LabelPosition::South;
@@ -1225,6 +1232,41 @@ mod tests {
         let arc = &back.net.arcs[0];
         assert_eq!(back.net.place_name(arc.place), "Queue");
         assert!(back.net.places[arc.place.0 as usize].reference.is_some());
+    }
+
+    #[test]
+    fn a_reference_keeps_a_name_of_its_own() {
+        let mut net = Net::new("names");
+        let target = net.add_place("Position 1", 0);
+        let object = net.add_object("Generator", 0);
+        let income = net.add_place("Income", 0);
+        net.places[income.0 as usize].object = Some(object);
+        net.places[income.0 as usize].reference = Some(target);
+        let same = net.add_place("", 0);
+        net.places[same.0 as usize].object = Some(object);
+        net.places[same.0 as usize].reference = Some(target);
+        let text = to_pnml(&net);
+        assert!(text.contains("<text>Income</text>"), "{text}");
+        let back = from_pnml(&text).unwrap().net;
+        let mut names: Vec<(String, String)> = (0..back.places.len())
+            .map(|i| PlaceId(u32::try_from(i).unwrap()))
+            .filter(|&p| back.places[p.0 as usize].reference.is_some())
+            .map(|p| {
+                (
+                    back.places[p.0 as usize].name.clone(),
+                    back.place_name(p).to_owned(),
+                )
+            })
+            .collect();
+        names.sort();
+        // The second is written with the name of its place, and read back without one of its own.
+        assert_eq!(
+            names,
+            [
+                (String::new(), "Position 1".to_owned()),
+                ("Income".to_owned(), "Income".to_owned())
+            ]
+        );
     }
 
     #[test]
