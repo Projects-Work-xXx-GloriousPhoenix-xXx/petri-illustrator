@@ -9,7 +9,7 @@ const TRACE_LIMIT: usize = 500;
 /// Time a long run may take per frame, so the window keeps responding.
 const FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis(12);
 /// Steps between looks at the clock.
-const CHUNK: u64 = 2000;
+const CHUNK: u64 = 256;
 /// Real time, in seconds, a run at a set speed stops for when firings end: their output tokens
 /// are shown in the places, even those that a firing starting at the same moment takes again.
 const SHOW_ENDS: f64 = 0.2;

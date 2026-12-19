@@ -9,7 +9,9 @@
 //!   priority of its Petri object, then dynamic priority, then static priority), chosen at
 //!   random among equals by their probabilities (as in PetriObjModelPaint: a probability of 1
 //!   is an equal share, and probabilities are taken in proportion); firings of zero delay
-//!   started then end in the next round at the same moment;
+//!   started then end in the next round at the same moment; a run whose zero delays never let
+//!   time move on (a cycle of them, or ones that make more tokens than they take) stops with
+//!   [`SimError::ZeroDelayLoop`];
 //! - after a firing starts, a firing in progress whose hold arc no longer allows it is
 //!   interrupted and its tokens go back.
 
@@ -20,6 +22,9 @@ use crate::rng::Rng;
 /// Rounds of ending and starting firings at one moment before the run gives up: a cycle of zero
 /// delays never lets time move on.
 const MAX_ROUNDS_AT_ONE_MOMENT: u32 = 100_000;
+/// Firings started at one moment before the run gives up: zero delays that make more tokens than
+/// they take never let time move on either, though some transition can always start.
+const MAX_STARTS_AT_ONE_MOMENT: u64 = 1_000_000;
 
 /// Why a simulation could not go on.
 #[derive(Debug, Clone, PartialEq)]
@@ -141,6 +146,10 @@ pub struct Simulation {
     rounds: u32,
     /// Whether a firing ended at the current time and none has started since.
     just_ended: bool,
+    /// How many firings in progress end at the current time or before (are due).
+    due: usize,
+    /// Firings started at the current time.
+    starts_now: u64,
 }
 
 impl Simulation {
@@ -169,6 +178,8 @@ impl Simulation {
             trace: false,
             rounds: 0,
             just_ended: false,
+            due: 0,
+            starts_now: 0,
         })
     }
 
@@ -230,7 +241,7 @@ impl Simulation {
     /// stops at to show (see [`Simulation::step`]).
     #[must_use]
     pub fn between_firings(&self) -> bool {
-        self.just_ended && self.firings.iter().flatten().all(|f| f.end > self.time)
+        self.just_ended && self.due == 0
     }
 
     /// When the next firing ends, if any is in progress.
@@ -309,12 +320,16 @@ impl Simulation {
                     self.phase = Phase::Ending;
                 }
                 Phase::Ending => {
-                    let due = self.firings.iter().enumerate().find_map(|(i, firings)| {
-                        firings
-                            .iter()
-                            .position(|f| f.end <= self.time)
-                            .map(|j| (i, j))
-                    });
+                    let due = if self.due == 0 {
+                        None
+                    } else {
+                        self.firings.iter().enumerate().find_map(|(i, firings)| {
+                            firings
+                                .iter()
+                                .position(|f| f.end <= self.time)
+                                .map(|j| (i, j))
+                        })
+                    };
                     if let Some((i, j)) = due {
                         self.end(TransitionId(id(i)), j)?;
                         return Ok(true);
@@ -361,6 +376,7 @@ impl Simulation {
         }
         self.rounds = 0;
         self.just_ended = false;
+        self.starts_now = 0;
         if self.time < self.warmup && until >= self.warmup {
             // The warm-up ends within this stretch: counting starts from the state at its end.
             self.max = self.marking.as_slice().to_vec();
@@ -380,6 +396,12 @@ impl Simulation {
             }
         }
         self.time = until;
+        self.due = self
+            .firings
+            .iter()
+            .flatten()
+            .filter(|f| f.end <= until)
+            .count();
     }
 
     fn counting(&self) -> bool {
@@ -389,14 +411,19 @@ impl Simulation {
     /// Starts a firing of `t`: takes its tokens, then interrupts the firings whose hold arcs no
     /// longer allow them.
     fn start(&mut self, t: TransitionId, registry: &ArcKindRegistry) -> Result<(), SimError> {
+        self.starts_now += 1;
+        if self.starts_now > MAX_STARTS_AT_ONE_MOMENT {
+            return Err(self.zero_delay_loop());
+        }
         let taken = self.net.start_firing(t, &mut self.marking, registry)?;
         self.just_ended = false;
         let rng = &mut self.rng;
         let delay = self.net.transition(t)?.delay.sample(&mut || rng.unit());
-        self.firings[t.0 as usize].push(Firing {
-            end: self.time + delay,
-            taken,
-        });
+        let end = self.time + delay;
+        if end <= self.time {
+            self.due += 1;
+        }
+        self.firings[t.0 as usize].push(Firing { end, taken });
         self.record(t, EventKind::Start);
         self.interrupt_holders(registry)
     }
@@ -405,7 +432,11 @@ impl Simulation {
     fn end(&mut self, t: TransitionId, j: usize) -> Result<(), SimError> {
         let firings = &mut self.firings[t.0 as usize];
         if j < firings.len() {
-            firings.remove(j);
+            // The order of the firings does not matter, and a transition may have many.
+            let firing = firings.swap_remove(j);
+            if firing.end <= self.time {
+                self.due -= 1;
+            }
             self.net.finish_firing(t, &mut self.marking)?;
             if self.counting() {
                 self.ends[t.0 as usize] += 1;
@@ -512,6 +543,9 @@ impl Simulation {
             }
             // The held condition is the transition's, so every firing of it stops.
             for firing in std::mem::take(&mut self.firings[i]) {
+                if firing.end <= self.time {
+                    self.due -= 1;
+                }
                 for (place, tokens) in firing.taken {
                     self.marking.give(place, tokens)?;
                 }
@@ -594,6 +628,24 @@ mod tests {
         sim.step(&registry).unwrap(); // T1 takes it at once
         assert!(!sim.between_firings());
         assert_eq!(sim.marking().as_slice(), &[0, 0]);
+    }
+
+    #[test]
+    fn zero_delays_that_make_tokens_stop_the_run_instead_of_running_forever() {
+        // T0 takes one token and puts two back at once: some transition can always start, and
+        // time never moves on.
+        let registry = ArcKindRegistry::with_builtins();
+        let mut net = Net::new("growing");
+        let p0 = net.add_place("P0", 1);
+        let t0 = net.add_transition("T0", 0);
+        net.add_input(p0, t0, 1, "standard");
+        net.add_output(t0, p0, 2);
+        let mut sim = Simulation::new(&net, &registry, 1).unwrap();
+        let started = std::time::Instant::now();
+        let error = sim.run_until(1.0, &registry).unwrap_err();
+        assert!(matches!(error, SimError::ZeroDelayLoop { .. }), "{error}");
+        assert!(close(sim.time(), 0.0));
+        assert!(started.elapsed() < std::time::Duration::from_secs(30));
     }
 
     #[test]
