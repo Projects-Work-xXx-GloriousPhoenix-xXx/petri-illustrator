@@ -10,7 +10,8 @@ download of its `.pnml`.
 2. Save the model there as `model.pnml`.
 3. Draw its pictures into the same folder: `just library` (or
    `petri-illustrator --export tasks/<id>/model.pnml tasks/<id>`). This writes `petri-net.svg`,
-   and `petri-object-model.svg` when the model has Petri objects.
+   and `petri-object-model.svg` and `petri-object-model-folded.svg` when the model has Petri
+   objects, each drawn in its own view (Petri net, Objects, Folded) with that view's layout.
 4. Write `tasks/<id>/task.json`:
 
    | Field | |

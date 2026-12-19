@@ -1,0 +1,592 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pnml xmlns="http://www.pnml.org/version-2009/grammar/pnml">
+  <net id="net" type="http://www.pnml.org/version-2009/grammar/ptnet">
+    <name><text>lab-5-1</text></name>
+    <toolspecific tool="petri-illustrator" version="1">
+      <templates>[{&quot;name&quot;:&quot;Generator&quot;,&quot;net&quot;:{&quot;name&quot;:&quot;Generator&quot;,&quot;places&quot;:[{&quot;name&quot;:&quot;Ready&quot;,&quot;initial_tokens&quot;:1,&quot;position&quot;:[-70.0,0.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:0},{&quot;name&quot;:&quot;Incoming&quot;,&quot;initial_tokens&quot;:0,&quot;position&quot;:[70.0,0.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:1}],&quot;transitions&quot;:[{&quot;name&quot;:&quot;Emit&quot;,&quot;priority&quot;:0,&quot;position&quot;:[0.0,0.0],&quot;label&quot;:&quot;auto&quot;,&quot;orientation&quot;:&quot;vertical&quot;,&quot;delay&quot;:{&quot;law&quot;:&quot;constant&quot;,&quot;value&quot;:0.25},&quot;role&quot;:2}],&quot;arcs&quot;:[{&quot;place&quot;:0,&quot;transition&quot;:0,&quot;direction&quot;:&quot;output&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:0,&quot;transition&quot;:0,&quot;direction&quot;:&quot;input&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:1,&quot;transition&quot;:0,&quot;direction&quot;:&quot;output&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;}]},&quot;inputs&quot;:[1]},{&quot;name&quot;:&quot;Section&quot;,&quot;net&quot;:{&quot;name&quot;:&quot;Section&quot;,&quot;places&quot;:[{&quot;name&quot;:&quot;Position&quot;,&quot;initial_tokens&quot;:0,&quot;position&quot;:[-110.0,-50.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:0},{&quot;name&quot;:&quot;Available&quot;,&quot;initial_tokens&quot;:1,&quot;position&quot;:[10.0,-150.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:1},{&quot;name&quot;:&quot;Processed&quot;,&quot;initial_tokens&quot;:0,&quot;position&quot;:[110.0,-50.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:2},{&quot;name&quot;:&quot;Next&quot;,&quot;initial_tokens&quot;:0,&quot;position&quot;:[-110.0,150.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:3}],&quot;transitions&quot;:[{&quot;name&quot;:&quot;Processing&quot;,&quot;priority&quot;:1,&quot;position&quot;:[10.0,-50.0],&quot;label&quot;:&quot;auto&quot;,&quot;orientation&quot;:&quot;vertical&quot;,&quot;delay&quot;:{&quot;law&quot;:&quot;exponential&quot;,&quot;mean&quot;:1.0},&quot;role&quot;:4},{&quot;name&quot;:&quot;Moving&quot;,&quot;priority&quot;:0,&quot;position&quot;:[-110.0,50.0],&quot;label&quot;:&quot;auto&quot;,&quot;orientation&quot;:&quot;vertical&quot;,&quot;delay&quot;:{&quot;law&quot;:&quot;constant&quot;,&quot;value&quot;:1.0},&quot;role&quot;:5}],&quot;arcs&quot;:[{&quot;place&quot;:0,&quot;transition&quot;:0,&quot;direction&quot;:&quot;input&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:1,&quot;transition&quot;:0,&quot;direction&quot;:&quot;input&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:1,&quot;transition&quot;:0,&quot;direction&quot;:&quot;output&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:0,&quot;transition&quot;:1,&quot;direction&quot;:&quot;input&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:2,&quot;transition&quot;:0,&quot;direction&quot;:&quot;output&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:3,&quot;transition&quot;:1,&quot;direction&quot;:&quot;output&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;}]},&quot;inputs&quot;:[2,3],&quot;parameters&quot;:[{&quot;name&quot;:&quot;move&quot;,&quot;target&quot;:{&quot;field&quot;:&quot;delay&quot;,&quot;transition&quot;:5}}]}]</templates>
+    </toolspecific>
+    <toolspecific tool="petri-illustrator" version="1">
+      <view>net</view>
+    </toolspecific>
+    <page id="object0">
+      <name><text>Free elements</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="0" modelId="free" name="Free elements" priority="0"/>
+      </toolspecific>
+      <place id="p0">
+        <name><text>Processed</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[400.0,320.0],&quot;objects&quot;:[0.0,0.0],&quot;folded&quot;:[0.0,0.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="320"/></graphics>
+      </place>
+    </page>
+    <page id="object1">
+      <name><text>Generator 1</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="1" name="Generator 1" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Generator</template>
+        <foldedOffset>[530,380]</foldedOffset>
+      </toolspecific>
+      <place id="p1">
+        <name><text>Ready</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[-200.0,0.0],&quot;objects&quot;:[-600.0,-680.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="-200" y="0"/></graphics>
+      </place>
+      <referencePlace id="p13" ref="p2">
+        <name><text>Incoming</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[0.0,0.0],&quot;objects&quot;:[-460.0,-680.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="0"/></graphics>
+      </referencePlace>
+      <transition id="t0">
+        <name><text>Emit</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>0.25</timeDelay>
+          <delayMeanValue>0.25</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[-100.0,0.0],&quot;objects&quot;:[-530.0,-680.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="-100" y="0"/></graphics>
+      </transition>
+      <arc id="a0" source="t0" target="p1">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a1" source="p1" target="t0">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a2" source="t0" target="p13">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object2">
+      <name><text>Section 1</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="2" name="Section 1" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Section</template>
+        <rotation>30</rotation>
+        <foldedOffset>[80,220]</foldedOffset>
+      </toolspecific>
+      <place id="p2">
+        <name><text>Position</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[0.0,0.0],&quot;objects&quot;:[-460.0,-380.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="0"/></graphics>
+      </place>
+      <place id="p3">
+        <name><text>Available</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[70.0,120.0],&quot;objects&quot;:[-300.0,-400.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="70" y="120"/></graphics>
+      </place>
+      <referencePlace id="p14" ref="p0">
+        <name><text>Processed</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[400.0,320.0],&quot;objects&quot;:[-260.0,-280.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="320"/></graphics>
+      </referencePlace>
+      <referencePlace id="p15" ref="p4">
+        <name><text>Next</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>3</role>
+          <layouts>{&quot;net&quot;:[200.0,0.0],&quot;objects&quot;:[-560.0,-200.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="200" y="0"/></graphics>
+      </referencePlace>
+      <transition id="t1">
+        <name><text>Processing</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+          <priority>1</priority>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>4</role>
+          <layouts>{&quot;net&quot;:[0.0,120.0],&quot;objects&quot;:[-360.0,-320.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="120"/></graphics>
+      </transition>
+      <transition id="t2">
+        <name><text>Moving</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>5</role>
+          <layouts>{&quot;net&quot;:[100.0,0.0],&quot;objects&quot;:[-520.0,-300.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="100" y="0"/></graphics>
+      </transition>
+      <arc id="a3" source="p2" target="t1">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a4" source="p3" target="t1">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a5" source="t1" target="p3">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a6" source="p2" target="t2">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a7" source="t1" target="p14">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a8" source="t2" target="p15">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object3">
+      <name><text>Section 2</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="3" name="Section 2" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Section</template>
+        <rotation>330</rotation>
+        <foldedOffset>[180,-160]</foldedOffset>
+      </toolspecific>
+      <place id="p4">
+        <name><text>Position</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[200.0,0.0],&quot;objects&quot;:[-560.0,220.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="200" y="0"/></graphics>
+      </place>
+      <place id="p5">
+        <name><text>Available</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[270.0,120.0],&quot;objects&quot;:[-500.0,80.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="270" y="120"/></graphics>
+      </place>
+      <referencePlace id="p16" ref="p0">
+        <name><text>Processed</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[400.0,320.0],&quot;objects&quot;:[-360.0,100.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="320"/></graphics>
+      </referencePlace>
+      <referencePlace id="p17" ref="p6">
+        <name><text>Next</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>3</role>
+          <layouts>{&quot;net&quot;:[400.0,0.0],&quot;objects&quot;:[-460.0,400.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="0"/></graphics>
+      </referencePlace>
+      <transition id="t3">
+        <name><text>Processing</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+          <priority>1</priority>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>4</role>
+          <layouts>{&quot;net&quot;:[200.0,120.0],&quot;objects&quot;:[-460.0,160.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="200" y="120"/></graphics>
+      </transition>
+      <transition id="t4">
+        <name><text>Moving</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>5</role>
+          <layouts>{&quot;net&quot;:[300.0,0.0],&quot;objects&quot;:[-500.0,300.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="300" y="0"/></graphics>
+      </transition>
+      <arc id="a9" source="p4" target="t3">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a10" source="p5" target="t3">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a11" source="t3" target="p5">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a12" source="p4" target="t4">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a13" source="t3" target="p16">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a14" source="t4" target="p17">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object4">
+      <name><text>Section 3</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="4" name="Section 3" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Section</template>
+        <rotation>270</rotation>
+        <foldedOffset>[40,-300]</foldedOffset>
+      </toolspecific>
+      <place id="p6">
+        <name><text>Position</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[400.0,0.0],&quot;objects&quot;:[-100.0,600.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="0"/></graphics>
+      </place>
+      <place id="p7">
+        <name><text>Available</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[470.0,120.0],&quot;objects&quot;:[-200.0,480.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="470" y="120"/></graphics>
+      </place>
+      <referencePlace id="p18" ref="p0">
+        <name><text>Processed</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[400.0,320.0],&quot;objects&quot;:[-100.0,380.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="320"/></graphics>
+      </referencePlace>
+      <referencePlace id="p19" ref="p8">
+        <name><text>Next</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>3</role>
+          <layouts>{&quot;net&quot;:[600.0,0.0],&quot;objects&quot;:[100.0,600.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="600" y="0"/></graphics>
+      </referencePlace>
+      <transition id="t5">
+        <name><text>Processing</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+          <priority>1</priority>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <orientation>horizontal</orientation>
+          <role>4</role>
+          <layouts>{&quot;net&quot;:[400.0,120.0],&quot;objects&quot;:[-100.0,480.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="120"/></graphics>
+      </transition>
+      <transition id="t6">
+        <name><text>Moving</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <orientation>horizontal</orientation>
+          <role>5</role>
+          <layouts>{&quot;net&quot;:[500.0,0.0],&quot;objects&quot;:[0.0,600.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="500" y="0"/></graphics>
+      </transition>
+      <arc id="a15" source="p6" target="t5">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a16" source="p7" target="t5">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a17" source="t5" target="p7">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a18" source="p6" target="t6">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a19" source="t5" target="p18">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a20" source="t6" target="p19">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object5">
+      <name><text>Section 4</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="5" name="Section 4" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Section</template>
+        <rotation>210</rotation>
+        <foldedOffset>[-120,-220]</foldedOffset>
+      </toolspecific>
+      <place id="p8">
+        <name><text>Position</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[600.0,0.0],&quot;objects&quot;:[460.0,380.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="600" y="0"/></graphics>
+      </place>
+      <place id="p9">
+        <name><text>Available</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[670.0,120.0],&quot;objects&quot;:[300.0,400.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="670" y="120"/></graphics>
+      </place>
+      <referencePlace id="p20" ref="p0">
+        <name><text>Processed</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[400.0,320.0],&quot;objects&quot;:[260.0,280.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="320"/></graphics>
+      </referencePlace>
+      <referencePlace id="p21" ref="p10">
+        <name><text>Next</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>3</role>
+          <layouts>{&quot;net&quot;:[800.0,0.0],&quot;objects&quot;:[560.0,200.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="800" y="0"/></graphics>
+      </referencePlace>
+      <transition id="t7">
+        <name><text>Processing</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+          <priority>1</priority>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>4</role>
+          <layouts>{&quot;net&quot;:[600.0,120.0],&quot;objects&quot;:[360.0,320.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="600" y="120"/></graphics>
+      </transition>
+      <transition id="t8">
+        <name><text>Moving</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>5</role>
+          <layouts>{&quot;net&quot;:[700.0,0.0],&quot;objects&quot;:[520.0,300.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="700" y="0"/></graphics>
+      </transition>
+      <arc id="a21" source="p8" target="t7">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a22" source="p9" target="t7">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a23" source="t7" target="p9">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a24" source="p8" target="t8">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a25" source="t7" target="p20">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a26" source="t8" target="p21">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object6">
+      <name><text>Section 5</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="6" name="Section 5" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Section</template>
+        <values>{&quot;move&quot;:{&quot;delay&quot;:{&quot;law&quot;:&quot;constant&quot;,&quot;value&quot;:0.0}}}</values>
+        <rotation>150</rotation>
+        <foldedOffset>[-140,160]</foldedOffset>
+      </toolspecific>
+      <place id="p10">
+        <name><text>Position</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[800.0,0.0],&quot;objects&quot;:[560.0,-220.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="800" y="0"/></graphics>
+      </place>
+      <place id="p11">
+        <name><text>Available</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[870.0,120.0],&quot;objects&quot;:[500.0,-80.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="870" y="120"/></graphics>
+      </place>
+      <place id="p12">
+        <name><text>Next</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>3</role>
+          <layouts>{&quot;net&quot;:[1000.0,0.0],&quot;objects&quot;:[460.0,-400.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="1000" y="0"/></graphics>
+      </place>
+      <referencePlace id="p22" ref="p0">
+        <name><text>Processed</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[400.0,320.0],&quot;objects&quot;:[360.0,-100.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="320"/></graphics>
+      </referencePlace>
+      <transition id="t9">
+        <name><text>Processing</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+          <priority>1</priority>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>4</role>
+          <layouts>{&quot;net&quot;:[800.0,120.0],&quot;objects&quot;:[460.0,-160.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="800" y="120"/></graphics>
+      </transition>
+      <transition id="t10">
+        <name><text>Moving</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>0.0</timeDelay>
+          <delayMeanValue>0.0</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>5</role>
+          <layouts>{&quot;net&quot;:[900.0,0.0],&quot;objects&quot;:[520.0,-300.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="900" y="0"/></graphics>
+      </transition>
+      <arc id="a27" source="p10" target="t9">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a28" source="p11" target="t9">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a29" source="t9" target="p11">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a30" source="p10" target="t10">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a31" source="t9" target="p22">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a32" source="t10" target="p12">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object7">
+      <name><text>Return</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="7" name="Return" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <foldedOffset>[0,340]</foldedOffset>
+      </toolspecific>
+      <referencePlace id="p23" ref="p12">
+        <name><text>From 5</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[1000.0,0.0],&quot;objects&quot;:[240.0,-540.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="1000" y="0"/></graphics>
+      </referencePlace>
+      <referencePlace id="p24" ref="p2">
+        <name><text>To 1</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[0.0,0.0],&quot;objects&quot;:[-240.0,-540.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="0"/></graphics>
+      </referencePlace>
+      <transition id="t11">
+        <name><text>Returning</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>5.0</timeDelay>
+          <delayMeanValue>5.0</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[500.0,-120.0],&quot;objects&quot;:[0.0,-540.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="500" y="-120"/></graphics>
+      </transition>
+      <arc id="a33" source="p23" target="t11">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a34" source="t11" target="p24">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+  </net>
+</pnml>
