@@ -53,7 +53,7 @@ impl Tool {
         }
     }
 
-    fn hint(self) -> &'static str {
+    pub(crate) fn hint(self) -> &'static str {
         match self {
             Self::Select => {
                 "Click to select, Shift+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them."
@@ -91,7 +91,12 @@ const RECENT_LIMIT: usize = 10;
 pub(crate) struct Status {
     pub(crate) text: String,
     pub(crate) error: bool,
+    /// When it was given: a message gives way to the tool's hint after a while.
+    pub(crate) since: std::time::Instant,
 }
+
+/// How long a message stays in the status bar.
+const STATUS_TIME: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[derive(Debug)]
 pub(crate) struct App {
@@ -241,6 +246,7 @@ impl App {
         self.status = Some(Status {
             text: text.into(),
             error: false,
+            since: std::time::Instant::now(),
         });
     }
 
@@ -248,6 +254,7 @@ impl App {
         self.status = Some(Status {
             text: text.into(),
             error: true,
+            since: std::time::Instant::now(),
         });
     }
 
@@ -983,45 +990,12 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.mode, Mode::Edit, "Edit")
-                .on_hover_text("Draw and change the net");
-            let play = ui
-                .selectable_label(self.mode == Mode::Play, "Token game")
-                .on_hover_text("Fire transitions by hand, starting from the initial marking");
-            if play.clicked() {
-                self.set_mode(Mode::Play);
-            }
-            let simulate = ui
-                .selectable_label(self.mode == Mode::Simulate, "Simulation")
-                .on_hover_text("Run the net in model time, with delays and statistics");
-            if simulate.clicked() {
-                self.set_mode(Mode::Simulate);
-            }
+            self.mode_switch(ui);
             ui.separator();
 
             match self.mode {
-                Mode::Edit => {
-                    for tool in Tool::ALL {
-                        let response = ui
-                            .selectable_value(&mut self.tool, tool, tool.label())
-                            .on_hover_text(format!("{} ({})", tool.hint(), tool.key().name()));
-                        if response.clicked() {
-                            self.arc_from = None;
-                        }
-                    }
-                    ui.separator();
-                    ui.label("Arc kind:");
-                    let kinds: Vec<&'static str> = self.registry.ids().collect();
-                    egui::ComboBox::from_id_salt("arc-kind")
-                        .selected_text(self.arc_kind)
-                        .show_ui(ui, |ui| {
-                            for kind in kinds {
-                                if arc_kind_option(ui, self.arc_kind == kind, kind) {
-                                    self.arc_kind = kind;
-                                }
-                            }
-                        });
-                }
+                // The tools are in the rail beside the canvas.
+                Mode::Edit => {}
                 Mode::Play => {
                     if ui
                         .button("Step")
@@ -1081,6 +1055,29 @@ impl App {
                     }
                 }
             }
+            // The view: arranging and the zoom, at the right.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let zoom = crate::tools_ui::bar_button(
+                    ui,
+                    &format!("{:.0}%", self.view.zoom * 100.0),
+                    crate::tools_ui::paint_zoom,
+                )
+                .on_hover_text("Fit the net to the window (F)");
+                if zoom.clicked() {
+                    self.fit_requested = true;
+                }
+                if self.mode == Mode::Edit {
+                    let arrange =
+                        crate::tools_ui::bar_button(ui, "Arrange", crate::tools_ui::paint_arrange)
+                            .on_hover_text(
+                                "Lay the nodes out along the flow, on the grid (Ctrl+L); with a \
+                         selection, only the selected ones",
+                            );
+                    if arrange.clicked() {
+                        self.arrange();
+                    }
+                }
+            });
         });
     }
 
@@ -1693,21 +1690,25 @@ impl App {
     }
 
     fn status_bar(&self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            match &self.status {
-                Some(status) if status.error => {
-                    ui.colored_label(ui.visuals().error_fg_color, &status.text);
-                }
-                Some(status) => {
-                    ui.label(&status.text);
-                }
-                None => {
-                    ui.label(RichText::new(self.hint()).weak());
-                }
+        // A message stays a while (an error until the next action), then the hint is back.
+        let shown = self.status.as_ref().filter(|s| {
+            let fresh = s.since.elapsed() < STATUS_TIME;
+            if fresh && !s.error {
+                ui.ctx()
+                    .request_repaint_after(STATUS_TIME - s.since.elapsed());
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{:.0}%", self.view.zoom * 100.0));
-            });
+            s.error || fresh
+        });
+        ui.horizontal(|ui| match shown {
+            Some(status) if status.error => {
+                ui.colored_label(ui.visuals().error_fg_color, &status.text);
+            }
+            Some(status) => {
+                ui.label(&status.text);
+            }
+            None => {
+                ui.label(RichText::new(self.hint()).weak());
+            }
         });
     }
 
@@ -1756,7 +1757,7 @@ impl App {
 
 /// One entry of an arc-kind list: a small drawing of the arc, then its name. Returns whether it
 /// was clicked.
-fn arc_kind_option(ui: &mut egui::Ui, selected: bool, kind: &str) -> bool {
+pub(crate) fn arc_kind_option(ui: &mut egui::Ui, selected: bool, kind: &str) -> bool {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(64.0, 20.0), egui::Sense::hover());
         let from = rect.left_center() + egui::vec2(2.0, 0.0);
@@ -1932,6 +1933,12 @@ impl eframe::App for App {
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        if self.mode == Mode::Edit {
+            egui::Panel::left("tools")
+                .resizable(false)
+                .exact_size(48.0)
+                .show(ui, |ui| self.tool_rail(ui));
+        }
         egui::Panel::left("templates")
             .resizable(true)
             .default_size(180.0)

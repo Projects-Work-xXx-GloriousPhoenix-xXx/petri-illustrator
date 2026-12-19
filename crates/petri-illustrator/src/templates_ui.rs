@@ -36,7 +36,17 @@ impl App {
     }
 
     pub(crate) fn templates_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Templates");
+        use crate::tools_ui::{
+            list_row, paint_bookmark, paint_plus, quiet_button, row_icons, section_heading,
+        };
+        ui.spacing_mut().item_spacing.y = 2.0;
+        section_heading(
+            ui,
+            "Templates",
+            "A template is a pattern of a Petri object: its instances follow it, each with its \
+             own name, priority and parameter values. Click one to open it in its tab; drag it \
+             onto the net, or ＋, for an instance.",
+        );
         let editing = self.mode == Mode::Edit;
         let names: Vec<(String, usize)> = {
             let document = self.stash.as_ref().unwrap_or(&self.net);
@@ -51,71 +61,15 @@ impl App {
                 })
                 .collect()
         };
-        if names.is_empty() {
-            ui.label(
-                RichText::new(
-                    "None yet. A template is a pattern of a Petri object: its instances follow \
-                     it, each with its own name, priority and parameter values.",
-                )
-                .weak(),
-            );
-        }
-        for (i, (name, count)) in names.iter().enumerate() {
-            let open = self.tab == Some(i);
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(editing, egui::Button::new("＋"))
-                    .on_hover_text("Place an instance in the middle of the net")
-                    .clicked()
-                {
-                    let at = if self.tab.is_none() {
-                        self.canvas_center
-                    } else {
-                        self.net_view_center()
-                    };
-                    self.open_tab(None);
-                    self.place_instance_at(i, at.unwrap_or(egui::Pos2::ZERO));
-                }
-                // Drag the name onto the net for an instance there.
-                let id = egui::Id::unique(("template-drag", i));
-                let response = ui
-                    .dnd_drag_source(id, TemplateDrag::Net(i), |ui| {
-                        ui.add(egui::Button::selectable(open, format!("{name}  ({count})")))
-                    })
-                    .inner;
-                let response = response.on_hover_text(format!(
-                    "{count} instances. Drag onto the net for a new instance there; click to \
-                     open the template in its tab and edit it"
-                ));
-                if response.clicked() && editing {
-                    self.open_tab(if open { None } else { Some(i) });
-                }
-                let stored = self.library.iter().any(|t| t.name == *name);
-                if shelf_button(ui)
-                    .on_hover_text(if stored {
-                        "Update it in the library, for other nets"
-                    } else {
-                        "Keep it in the library, for other nets"
-                    })
-                    .clicked()
-                {
-                    self.save_to_library(i);
-                }
-            });
-        }
-        if !names.is_empty() {
-            ui.label(
-                RichText::new("＋ or drag a template onto the net to add an instance.").weak(),
-            );
-        }
-        ui.add_enabled_ui(editing, |ui| {
-            if ui
-                .button("New template")
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if quiet_button(ui, editing, "＋ New")
                 .on_hover_text("An empty template, opened for editing")
                 .clicked()
             {
                 self.new_template();
             }
+            ui.label(RichText::new("·").weak());
             let object = match self.selection.as_slice() {
                 [Selection::Object(o)] if self.tab.is_none() => Some(*o),
                 _ => None,
@@ -127,69 +81,171 @@ impl App {
                     .is_some_and(|x| x.template.is_none())
                     && !templates::inside_instance(&self.net, o)
             });
-            if ui
-                .add_enabled(plain.is_some(), egui::Button::new("From object"))
+            if quiet_button(ui, editing && plain.is_some(), "From object")
                 .on_hover_text(
                     "A template made of the selected Petri object, which becomes its first \
                      instance. Places of other objects it uses become inputs",
                 )
-                .on_disabled_hover_text("Select a Petri object that is not an instance")
+                .on_disabled_hover_text(
+                    "A template made of a Petri object: select one that is not an instance",
+                )
                 .clicked()
                 && let Some(o) = plain
             {
                 self.template_from_object(o);
             }
         });
-        self.library_section(ui, editing);
-    }
-
-    /// The library: templates kept between sessions, for any net.
-    fn library_section(&mut self, ui: &mut egui::Ui, editing: bool) {
-        ui.separator();
-        ui.heading("Library").on_hover_text(
-            "Templates kept on this computer for any net. The bookmark button beside a template of \
-             the net keeps it here",
-        );
-        if self.library.is_empty() {
-            ui.label(
-                RichText::new("Empty. The bookmark button beside a template keeps it here.").weak(),
-            );
-            return;
-        }
-        let names: Vec<String> = self.library.iter().map(|t| t.name.clone()).collect();
-        let mut remove = None;
-        for (k, name) in names.iter().enumerate() {
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(editing, egui::Button::new("＋"))
-                    .on_hover_text("Place an instance in the middle of the net")
-                    .clicked()
-                {
+        for (i, (name, count)) in names.iter().enumerate() {
+            let open = self.tab == Some(i);
+            // Drag the name onto the net for an instance there.
+            let id = egui::Id::unique(("template-drag", i));
+            let row = ui
+                .dnd_drag_source(id, TemplateDrag::Net(i), |ui| {
+                    list_row(ui, name, &format!("{count}"), open, 0)
+                })
+                .inner;
+            let stored = self.library.iter().any(|t| t.name == *name);
+            let keep = if stored {
+                "Update it in the library, for other nets"
+            } else {
+                "Keep it in the library, for other nets"
+            };
+            let icons = [
+                (
+                    paint_plus as crate::tools_ui::PaintFn,
+                    "Place an instance in the middle of the net",
+                ),
+                (paint_bookmark, keep),
+            ];
+            match row_icons(ui, row.rect, id.with("icons"), &icons) {
+                Some(0) if editing => {
                     let at = if self.tab.is_none() {
                         self.canvas_center
                     } else {
                         self.net_view_center()
                     };
-                    self.place_dragged(TemplateDrag::Library(k), at.unwrap_or(egui::Pos2::ZERO));
+                    self.open_tab(None);
+                    let pattern = self.net.templates[i].net.clone();
+                    let at = free_spot(&self.net, &pattern, at.unwrap_or(egui::Pos2::ZERO));
+                    self.place_instance_at(i, at);
                 }
-                let id = egui::Id::unique(("library-drag", k));
-                ui.dnd_drag_source(id, TemplateDrag::Library(k), |ui| {
-                    ui.add(egui::Button::selectable(false, name.as_str()))
+                Some(1) => self.save_to_library(i),
+                _ => {
+                    let row = row.on_hover_text(format!(
+                        "{count} instances. Click to open it in its tab and edit it; drag onto \
+                         the net for an instance there"
+                    ));
+                    if row.clicked() && editing {
+                        self.open_tab(if open { None } else { Some(i) });
+                    }
+                }
+            }
+        }
+        if names.is_empty() {
+            ui.label(RichText::new("None yet").weak());
+        }
+        ui.add_space(8.0);
+        self.library_section(ui, editing);
+        ui.add_space(8.0);
+        self.objects_section(ui);
+    }
+
+    /// The library: templates kept between sessions, for any net.
+    fn library_section(&mut self, ui: &mut egui::Ui, editing: bool) {
+        use crate::tools_ui::{list_row, paint_cross, paint_plus, row_icons, section_heading};
+        section_heading(
+            ui,
+            "Library",
+            "Templates kept on this computer for any net. The bookmark beside a template of the \
+             net keeps it here. Drag one onto the net, or ＋, for an instance",
+        );
+        if self.library.is_empty() {
+            ui.label(RichText::new("Empty").weak());
+            return;
+        }
+        let names: Vec<String> = self.library.iter().map(|t| t.name.clone()).collect();
+        let mut remove = None;
+        for (k, name) in names.iter().enumerate() {
+            let id = egui::Id::unique(("library-drag", k));
+            let row = ui
+                .dnd_drag_source(id, TemplateDrag::Library(k), |ui| {
+                    list_row(ui, name, "", false, 0)
                 })
-                .inner
-                .on_hover_text("Drag onto the net for an instance there");
-                if ui
-                    .small_button("✕")
-                    .on_hover_text("Remove it from the library (nets using it keep their copy)")
-                    .clicked()
-                {
-                    remove = Some(k);
+                .inner;
+            let icons = [
+                (
+                    paint_plus as crate::tools_ui::PaintFn,
+                    "Place an instance in the middle of the net",
+                ),
+                (
+                    paint_cross,
+                    "Remove it from the library (nets using it keep their copy)",
+                ),
+            ];
+            match row_icons(ui, row.rect, id.with("icons"), &icons) {
+                Some(0) if editing => {
+                    let at = if self.tab.is_none() {
+                        self.canvas_center
+                    } else {
+                        self.net_view_center()
+                    };
+                    self.open_tab(None);
+                    let pattern = self.library[k].net.clone();
+                    let at = free_spot(&self.net, &pattern, at.unwrap_or(egui::Pos2::ZERO));
+                    self.place_dragged(TemplateDrag::Library(k), at);
                 }
-            });
+                Some(1) => remove = Some(k),
+                _ => {
+                    row.on_hover_text("Drag onto the net for an instance there");
+                }
+            }
         }
         if let Some(k) = remove {
             let name = self.library.remove(k).name;
             self.info(format!("{name} removed from the library."));
+        }
+    }
+
+    /// The Petri objects of the net shown, as a tree of what lies in what; a click selects one.
+    fn objects_section(&mut self, ui: &mut egui::Ui) {
+        use crate::tools_ui::{list_row, section_heading};
+        section_heading(
+            ui,
+            "Objects",
+            "The Petri objects, each under the object it lies in. Click one to select it on the \
+             net",
+        );
+        let mut rows: Vec<(ObjectId, usize)> = Vec::new();
+        let mut todo: Vec<(ObjectId, usize)> = self
+            .net
+            .children(None)
+            .into_iter()
+            .rev()
+            .map(|o| (o, 0))
+            .collect();
+        while let Some((o, depth)) = todo.pop() {
+            rows.push((o, depth));
+            todo.extend(
+                self.net
+                    .children(Some(o))
+                    .into_iter()
+                    .rev()
+                    .map(|c| (c, depth + 1)),
+            );
+        }
+        if rows.is_empty() {
+            ui.label(RichText::new("None yet").weak());
+            return;
+        }
+        for (o, depth) in rows {
+            let object = &self.net.objects[o.0 as usize];
+            let name = object.name.clone();
+            let template = object.template.clone().unwrap_or_default();
+            let selected = self.selection.contains(&Selection::Object(o));
+            let row = list_row(ui, &name, &template, selected, depth);
+            if row.clicked() {
+                self.select(Some(Selection::Object(o)));
+            }
         }
     }
 
@@ -944,33 +1000,63 @@ impl App {
     }
 }
 
-/// A small button with a bookmark drawn on it: keeps a template in the library.
-fn shelf_button(ui: &mut egui::Ui) -> egui::Response {
-    let size = egui::vec2(22.0, 18.0);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact(&response);
-        let painter = ui.painter();
-        painter.rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
-        let stroke = egui::Stroke::new(1.5, visuals.fg_stroke.color);
-        let c = rect.center();
-        let p = |x: f32, y: f32| egui::pos2(c.x + x, c.y + y);
-        // The ribbon, with a notch at the bottom.
-        painter.add(egui::Shape::closed_line(
-            vec![
-                p(-4.5, -6.5),
-                p(4.5, -6.5),
-                p(4.5, 6.5),
-                p(0.0, 3.0),
-                p(-4.5, 6.5),
-            ],
-            stroke,
-        ));
-        // A small corner mark inside.
-        painter.add(egui::Shape::line(
-            vec![p(-2.0, -1.5), p(-2.0, -4.0), p(0.0, -4.0)],
-            stroke,
-        ));
+/// Where an instance of `pattern` goes near `at` without lying on nodes of `net`: `at` if it is
+/// free, else the nearest free spot on a grid of the instance's own size around it.
+fn free_spot(net: &Net, pattern: &Net, at: egui::Pos2) -> egui::Pos2 {
+    // Room for the nodes' labels and the object's frame with its title, on each side.
+    let margin = crate::geometry::PLACE_RADIUS + 70.0;
+    let mut size = egui::Rect::NOTHING;
+    for node in diagram::nodes(pattern) {
+        size.extend_with(node.position(pattern));
     }
-    response
+    let size = if size.width() >= 0.0 {
+        size.size() + egui::Vec2::splat(2.0 * margin)
+    } else {
+        egui::Vec2::splat(2.0 * margin)
+    };
+    let taken: Vec<egui::Pos2> = diagram::nodes(net).map(|n| n.position(net)).collect();
+    let free = |c: egui::Pos2| {
+        let rect = egui::Rect::from_center_size(c, size);
+        !taken.iter().any(|&p| rect.contains(p))
+    };
+    // Rings of spots around `at`, nearest first.
+    for ring in 0..12_i32 {
+        let mut spots: Vec<egui::Pos2> = Vec::new();
+        for i in -ring..=ring {
+            for j in -ring..=ring {
+                if i.abs().max(j.abs()) == ring {
+                    #[expect(clippy::cast_precision_loss, reason = "small numbers")]
+                    spots.push(at + egui::Vec2::new(i as f32 * size.x, j as f32 * size.y));
+                }
+            }
+        }
+        spots.sort_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
+        if let Some(&spot) = spots.iter().find(|&&s| free(s)) {
+            return spot;
+        }
+    }
+    at
+}
+
+#[cfg(test)]
+mod free_spot_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_instance_goes_beside_what_is_already_there() {
+        let mut pattern = Net::new("Queue");
+        diagram::add_place(&mut pattern, egui::Pos2::new(0.0, 0.0));
+        diagram::add_place(&mut pattern, egui::Pos2::new(200.0, 0.0));
+        let mut net = Net::new("net");
+        let at = egui::Pos2::new(500.0, 500.0);
+        // An empty net: right there.
+        assert_eq!(free_spot(&net, &pattern, at), at);
+        diagram::add_place(&mut net, egui::Pos2::new(450.0, 500.0));
+        diagram::add_place(&mut net, egui::Pos2::new(550.0, 500.0));
+        let spot = free_spot(&net, &pattern, at);
+        assert_ne!(spot, at);
+        let rect = egui::Rect::from_center_size(spot, egui::Vec2::new(380.0, 180.0));
+        assert!(!rect.contains(egui::Pos2::new(450.0, 500.0)));
+        assert!(!rect.contains(egui::Pos2::new(550.0, 500.0)));
+    }
 }

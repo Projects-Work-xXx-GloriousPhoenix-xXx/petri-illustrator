@@ -1,0 +1,564 @@
+//! The tool rail on the left of the canvas and the mode switch: drawn icons of what each tool
+//! puts on the net, in the canvas's own shapes, instead of words.
+
+use eframe::egui::{self, Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+
+use crate::app::{App, Mode, Tool};
+
+/// Paints an icon in a rect, in a colour.
+pub(crate) type PaintFn = fn(&Painter, Rect, Color32);
+type Paint = PaintFn;
+
+/// Fill, border and ink of a button: chosen (an accent tint), hovered or at rest.
+fn look(visuals: &egui::Visuals, selected: bool, hovered: bool) -> (Color32, Stroke, Color32) {
+    let accent = visuals.hyperlink_color;
+    if selected {
+        (
+            accent.gamma_multiply(0.14),
+            Stroke::new(1.0, accent.gamma_multiply(0.7)),
+            accent,
+        )
+    } else if hovered {
+        (
+            visuals.widgets.hovered.weak_bg_fill,
+            visuals.widgets.hovered.bg_stroke,
+            visuals.strong_text_color(),
+        )
+    } else {
+        (
+            Color32::TRANSPARENT,
+            visuals.widgets.noninteractive.bg_stroke,
+            visuals.text_color(),
+        )
+    }
+}
+
+/// The side of a tool button.
+const BUTTON: f32 = 36.0;
+
+/// A square button with an icon painted by `paint` in its rect, in the colour it is given.
+fn icon_button(
+    ui: &mut egui::Ui,
+    selected: bool,
+    enabled: bool,
+    paint: impl FnOnce(&Painter, Rect, Color32),
+) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), sense);
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        let (fill, stroke, ink) = look(visuals, selected, response.hovered() && enabled);
+        let ink = if enabled {
+            ink
+        } else {
+            visuals.weak_text_color()
+        };
+        let painter = ui.painter();
+        painter.rect(
+            rect.shrink(1.0),
+            7.0,
+            fill,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+        paint(painter, rect.shrink(9.0), ink);
+    }
+    response
+}
+
+/// An arrow cursor.
+pub(crate) fn paint_select(painter: &Painter, rect: Rect, ink: Color32) {
+    let p = |x: f32, y: f32| rect.lerp_inside(Vec2::new(x, y));
+    painter.add(Shape::convex_polygon(
+        vec![
+            p(0.22, 0.05),
+            p(0.22, 0.85),
+            p(0.42, 0.66),
+            p(0.56, 0.98),
+            p(0.68, 0.92),
+            p(0.55, 0.62),
+            p(0.82, 0.62),
+        ],
+        ink,
+        Stroke::NONE,
+    ));
+}
+
+/// A place with a token, as on the canvas.
+pub(crate) fn paint_place(painter: &Painter, rect: Rect, ink: Color32) {
+    let r = rect.width().min(rect.height()) * 0.45;
+    painter.circle_stroke(rect.center(), r, Stroke::new(1.8, ink));
+    painter.circle_filled(rect.center(), r * 0.28, ink);
+}
+
+/// A transition: a black bar.
+pub(crate) fn paint_transition(painter: &Painter, rect: Rect, ink: Color32) {
+    let bar = Rect::from_center_size(rect.center(), Vec2::new(rect.width() * 0.3, rect.height()));
+    painter.rect_filled(bar, 0.0, ink);
+}
+
+/// An arc of `kind`, drawn as the canvas draws it, from bottom left to top right.
+pub(crate) fn paint_arc(painter: &Painter, rect: Rect, ink: Color32, kind: &str, back: Color32) {
+    let from = rect.left_bottom() + Vec2::new(1.0, -1.0);
+    let to = rect.right_top() + Vec2::new(-1.0, 1.0);
+    crate::canvas::draw_arc_line(
+        painter,
+        vec![from, to],
+        (to - from).normalized(),
+        kind,
+        1,
+        0.8,
+        Stroke::new(1.6, ink),
+        back,
+    );
+}
+
+/// A Petri object: a dashed frame with a title bar.
+pub(crate) fn paint_object(painter: &Painter, rect: Rect, ink: Color32) {
+    let frame = rect.shrink2(Vec2::new(0.0, rect.height() * 0.1));
+    let stroke = Stroke::new(1.4, ink);
+    let c = [
+        frame.left_top(),
+        frame.right_top(),
+        frame.right_bottom(),
+        frame.left_bottom(),
+        frame.left_top(),
+    ];
+    for pair in c.windows(2) {
+        painter.extend(Shape::dashed_line(&[pair[0], pair[1]], stroke, 3.0, 2.0));
+    }
+    let title = Rect::from_min_size(frame.min, Vec2::new(frame.width() * 0.5, 3.0));
+    painter.rect_filled(title.translate(Vec2::new(2.0, 2.0)), 0.0, ink);
+}
+
+/// Arrange: a grid of four blocks.
+pub(crate) fn paint_arrange(painter: &Painter, rect: Rect, ink: Color32) {
+    let side = rect.width().min(rect.height());
+    let cell = side * 0.4;
+    let gap = side - 2.0 * cell;
+    let origin = rect.center() - Vec2::splat(side / 2.0);
+    let stroke = Stroke::new(1.4, ink);
+    for (i, j) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        let min = origin + Vec2::new(i, j) * (cell + gap);
+        painter.rect_stroke(
+            Rect::from_min_size(min, Vec2::splat(cell)),
+            1.5,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// The zoom: a magnifier.
+pub(crate) fn paint_zoom(painter: &Painter, rect: Rect, ink: Color32) {
+    let s = rect.height();
+    let c = rect.left_top() + Vec2::splat(s * 0.4);
+    let stroke = Stroke::new(1.4, ink);
+    painter.circle_stroke(c, s * 0.32, stroke);
+    painter.line_segment(
+        [
+            c + Vec2::splat(s * 0.23),
+            rect.left_top() + Vec2::splat(s * 0.95),
+        ],
+        Stroke::new(2.0, ink),
+    );
+}
+
+/// Edit: a pencil.
+fn paint_edit(painter: &Painter, rect: Rect, ink: Color32) {
+    let s = rect.height();
+    let tip = rect.left_bottom() + Vec2::new(s * 0.05, -s * 0.05);
+    let along = Vec2::new(1.0, -1.0).normalized();
+    let across = Vec2::new(1.0, 1.0).normalized() * s * 0.16;
+    let base = tip + along * s * 0.3;
+    let end = tip + along * s * 1.15;
+    let stroke = Stroke::new(1.4, ink);
+    painter.add(Shape::closed_line(
+        vec![base + across, end + across, end - across, base - across],
+        stroke,
+    ));
+    painter.add(Shape::convex_polygon(
+        vec![tip, base + across, base - across],
+        ink,
+        Stroke::NONE,
+    ));
+}
+
+/// Token game: a hand, firing by hand.
+fn paint_play(painter: &Painter, rect: Rect, ink: Color32) {
+    let s = rect.height();
+    let x = rect.center().x - s * 0.35;
+    let stroke = Stroke::new(1.3, ink);
+    // The pointing finger and the palm below it.
+    let finger = Rect::from_min_size(
+        Pos2::new(x + s * 0.1, rect.top()),
+        Vec2::new(s * 0.2, s * 0.6),
+    );
+    let palm = Rect::from_min_size(
+        Pos2::new(x, rect.top() + s * 0.42),
+        Vec2::new(s * 0.7, s * 0.58),
+    );
+    painter.rect_stroke(finger, s * 0.1, stroke, egui::StrokeKind::Inside);
+    painter.rect_stroke(palm, s * 0.15, stroke, egui::StrokeKind::Inside);
+    for k in 1..3 {
+        let fx = palm.left() + palm.width() * (0.3 + 0.25 * k as f32);
+        painter.line_segment(
+            [
+                Pos2::new(fx, palm.top()),
+                Pos2::new(fx, palm.top() + s * 0.2),
+            ],
+            stroke,
+        );
+    }
+}
+
+/// Simulation: a play triangle.
+fn paint_simulate(painter: &Painter, rect: Rect, ink: Color32) {
+    let h = rect.height();
+    let left = rect.center().x - h * 0.35;
+    painter.add(Shape::convex_polygon(
+        vec![
+            Pos2::new(left, rect.top()),
+            Pos2::new(left + h * 0.8, rect.center().y),
+            Pos2::new(left, rect.bottom()),
+        ],
+        ink,
+        Stroke::NONE,
+    ));
+}
+
+/// One part of the mode switch: an icon and a word.
+fn segment(ui: &mut egui::Ui, selected: bool, text: &str, paint: Paint) -> egui::Response {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    let icon = Vec2::new(14.0, 14.0);
+    let pad = Vec2::new(10.0, 5.0);
+    let size = Vec2::new(
+        pad.x * 2.0 + icon.x + 6.0 + galley.size().x,
+        (galley.size().y.max(icon.y) + pad.y * 2.0).max(26.0),
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let (fill, _, ink) = look(ui.visuals(), selected, response.hovered());
+        // In a group the parts have no frame of their own; alone, the hover tint is enough.
+        let stroke = Stroke::NONE;
+        let painter = ui.painter();
+        painter.rect(
+            rect.shrink(1.0),
+            5.0,
+            fill,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+        let icon_rect = Rect::from_min_size(
+            Pos2::new(rect.left() + pad.x, rect.center().y - icon.y / 2.0),
+            icon,
+        );
+        paint(painter, icon_rect, ink);
+        painter.galley(
+            Pos2::new(
+                icon_rect.right() + 6.0,
+                rect.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            ink,
+        );
+    }
+    response
+}
+
+impl App {
+    /// The switch between editing, the token game and the simulation.
+    pub(crate) fn mode_switch(&mut self, ui: &mut egui::Ui) {
+        // One control with three parts; the chosen part is tinted.
+        let frame = egui::Frame::new()
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .corner_radius(7.0)
+            .inner_margin(2.0);
+        frame.show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.horizontal(|ui| {
+                let modes: [(Mode, &str, &str, Paint); 3] = [
+                    (Mode::Edit, "Edit", "Draw and change the net", paint_edit),
+                    (
+                        Mode::Play,
+                        "Token game",
+                        "Fire transitions by hand, starting from the initial marking",
+                        paint_play,
+                    ),
+                    (
+                        Mode::Simulate,
+                        "Simulation",
+                        "Run the net in model time, with delays and statistics",
+                        paint_simulate,
+                    ),
+                ];
+                for (mode, text, hint, paint) in modes {
+                    if segment(ui, self.mode == mode, text, paint)
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        self.set_mode(mode);
+                    }
+                }
+            });
+        });
+    }
+
+    /// The column of tools on the left of the canvas, while editing.
+    pub(crate) fn tool_rail(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(4.0);
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let back = ui.visuals().window_fill;
+            for tool in Tool::ALL {
+                let kind = self.arc_kind;
+                let response = icon_button(ui, self.tool == tool, true, |p, r, ink| match tool {
+                    Tool::Select => paint_select(p, r, ink),
+                    Tool::Place => paint_place(p, r, ink),
+                    Tool::Transition => paint_transition(p, r, ink),
+                    Tool::Arc => paint_arc(p, r, ink, kind, back),
+                });
+                let hover = format!("{} ({})\n{}", tool.label(), tool.key().name(), tool.hint());
+                if tool == Tool::Arc {
+                    self.arc_kind_picker(ui, &response);
+                }
+                if response.on_hover_text(hover).clicked() {
+                    self.tool = tool;
+                    self.arc_from = None;
+                    self.status = None;
+                }
+            }
+            // A thin line between the tools and the actions, with the same gaps.
+            let (line, _) = ui.allocate_exact_size(Vec2::new(BUTTON, 1.0), Sense::hover());
+            ui.painter().hline(
+                line.x_range().shrink(6.0),
+                line.center().y,
+                ui.visuals().widgets.noninteractive.bg_stroke,
+            );
+            let editing = self.mode == Mode::Edit;
+            let group = icon_button(
+                ui,
+                false,
+                editing && !self.selection.is_empty(),
+                paint_object,
+            )
+            .on_hover_text("Make Petri object (Ctrl+G)\nPut the selected nodes into a new object")
+            .on_disabled_hover_text("Make Petri object (Ctrl+G)\nSelect nodes first");
+            if group.clicked() {
+                self.make_object();
+            }
+        });
+    }
+
+    /// The kind of the next arc: a small triangle in the corner of the Arc tool (or a right
+    /// click on it) opens the list of kinds.
+    fn arc_kind_picker(&mut self, ui: &mut egui::Ui, arc: &egui::Response) {
+        let corner = Rect::from_min_size(
+            arc.rect.right_bottom() - Vec2::splat(14.0),
+            Vec2::splat(14.0),
+        );
+        let response = ui.interact(corner, egui::Id::unique("arc-kind-corner"), Sense::click());
+        let visuals = ui.visuals();
+        let ink = if response.hovered() {
+            visuals.strong_text_color()
+        } else {
+            visuals.weak_text_color()
+        };
+        let c = corner.center() + Vec2::new(-1.0, -1.0);
+        ui.painter().add(Shape::convex_polygon(
+            vec![
+                c + Vec2::new(-3.5, -1.5),
+                c + Vec2::new(3.5, -1.5),
+                c + Vec2::new(0.0, 2.5),
+            ],
+            ink,
+            Stroke::NONE,
+        ));
+        let response = response.on_hover_text(format!(
+            "Kind of the next arc: {}. Click to choose another (or right-click the tool).",
+            self.arc_kind
+        ));
+        let kinds: Vec<&'static str> = self.registry.ids().collect();
+        let mut choose = |ui: &mut egui::Ui, kinds: &[&'static str]| {
+            for &kind in kinds {
+                if crate::app::arc_kind_option(ui, self.arc_kind == kind, kind) {
+                    self.arc_kind = kind;
+                    self.tool = Tool::Arc;
+                    ui.close();
+                }
+            }
+        };
+        egui::Popup::menu(&response).show(|ui| choose(ui, &kinds));
+        egui::Popup::context_menu(arc).show(|ui| choose(ui, &kinds));
+    }
+}
+
+/// A small button with an icon and a word, for the top bar.
+pub(crate) fn bar_button(ui: &mut egui::Ui, text: &str, paint: Paint) -> egui::Response {
+    segment(ui, false, text, paint)
+}
+
+/// A plus: place an instance.
+pub(crate) fn paint_plus(painter: &Painter, rect: Rect, ink: Color32) {
+    let c = rect.center();
+    let r = rect.width().min(rect.height()) * 0.4;
+    let stroke = Stroke::new(1.5, ink);
+    painter.line_segment([c - Vec2::X * r, c + Vec2::X * r], stroke);
+    painter.line_segment([c - Vec2::Y * r, c + Vec2::Y * r], stroke);
+}
+
+/// A cross: remove.
+pub(crate) fn paint_cross(painter: &Painter, rect: Rect, ink: Color32) {
+    let c = rect.center();
+    let r = rect.width().min(rect.height()) * 0.3;
+    let stroke = Stroke::new(1.5, ink);
+    painter.line_segment([c + Vec2::new(-r, -r), c + Vec2::new(r, r)], stroke);
+    painter.line_segment([c + Vec2::new(-r, r), c + Vec2::new(r, -r)], stroke);
+}
+
+/// A bookmark: keep in the library.
+pub(crate) fn paint_bookmark(painter: &Painter, rect: Rect, ink: Color32) {
+    let c = rect.center();
+    let h = rect.height() * 0.42;
+    let w = h * 0.7;
+    painter.add(Shape::closed_line(
+        vec![
+            c + Vec2::new(-w, -h),
+            c + Vec2::new(w, -h),
+            c + Vec2::new(w, h),
+            c + Vec2::new(0.0, h * 0.45),
+            c + Vec2::new(-w, h),
+        ],
+        Stroke::new(1.4, ink),
+    ));
+}
+
+/// A heading of a side section with an (i) beside it telling what the section is.
+pub(crate) fn section_heading(ui: &mut egui::Ui, title: &str, about: &str) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(title).strong().size(15.0));
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+        let ink = if response.hovered() {
+            ui.visuals().strong_text_color()
+        } else {
+            ui.visuals().weak_text_color()
+        };
+        let painter = ui.painter();
+        painter.circle_stroke(rect.center(), 6.5, Stroke::new(1.2, ink));
+        painter.text(
+            rect.center() + Vec2::new(0.0, 0.5),
+            egui::Align2::CENTER_CENTER,
+            "i",
+            egui::FontId::proportional(10.0),
+            ink,
+        );
+        response.on_hover_text(about);
+    });
+}
+
+/// A small frameless button in the colour of supporting text, as in "+ New · From object".
+pub(crate) fn quiet_button(ui: &mut egui::Ui, enabled: bool, text: &str) -> egui::Response {
+    let ink = if enabled {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(egui::RichText::new(text).color(ink)).frame(false),
+    )
+}
+
+/// The height of a row of a side list.
+const ROW: f32 = 22.0;
+
+/// A row of a side list: `text`, then `suffix` in weak text, indented by `depth` levels with a
+/// `›` before a nested one; tinted when `selected`, lit when hovered.
+pub(crate) fn list_row(
+    ui: &mut egui::Ui,
+    text: &str,
+    suffix: &str,
+    selected: bool,
+    depth: usize,
+) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        let (fill, _, ink) = look(visuals, selected, response.hovered());
+        let painter = ui.painter();
+        painter.rect_filled(rect, 4.0, fill);
+        #[expect(clippy::cast_precision_loss, reason = "a few levels deep")]
+        let mut x = rect.left() + 6.0 + depth as f32 * 12.0;
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        if depth > 0 {
+            let mark = painter.text(
+                Pos2::new(x, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                "›",
+                font.clone(),
+                visuals.weak_text_color(),
+            );
+            x = mark.right() + 4.0;
+        }
+        let shown = painter.text(
+            Pos2::new(x, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            font.clone(),
+            ink,
+        );
+        if !suffix.is_empty() {
+            painter.text(
+                Pos2::new(shown.right() + 6.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                suffix,
+                font,
+                visuals.weak_text_color(),
+            );
+        }
+    }
+    response
+}
+
+/// Icons at the right of a row of a side list while the pointer is on it (not buttons: plain
+/// icons, lit under the pointer). Returns the one clicked.
+pub(crate) fn row_icons(
+    ui: &mut egui::Ui,
+    row: Rect,
+    id: egui::Id,
+    icons: &[(Paint, &str)],
+) -> Option<usize> {
+    if !ui.rect_contains_pointer(row) {
+        return None;
+    }
+    let mut clicked = None;
+    let mut right = row.right() - 4.0;
+    for (k, &(paint, hint)) in icons.iter().enumerate().rev() {
+        let rect =
+            Rect::from_center_size(Pos2::new(right - 8.0, row.center().y), Vec2::splat(16.0));
+        right -= 20.0;
+        let response = ui.interact(rect, id.with(k), Sense::click());
+        let visuals = ui.visuals();
+        let ink = if response.hovered() {
+            visuals.strong_text_color()
+        } else {
+            visuals.weak_text_color()
+        };
+        // A patch of the row's colour under the icon, over long names.
+        ui.painter()
+            .rect_filled(rect.expand(2.0), 3.0, visuals.widgets.hovered.weak_bg_fill);
+        paint(ui.painter(), rect.shrink(2.0), ink);
+        if response.on_hover_text(hint).clicked() {
+            clicked = Some(k);
+        }
+    }
+    clicked
+}

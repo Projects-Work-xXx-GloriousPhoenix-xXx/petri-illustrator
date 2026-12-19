@@ -19,6 +19,7 @@ mod speed;
 mod symbols_ui;
 mod templates;
 mod templates_ui;
+mod tools_ui;
 
 use eframe::egui;
 
