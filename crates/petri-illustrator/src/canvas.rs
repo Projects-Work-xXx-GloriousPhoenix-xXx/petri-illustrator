@@ -378,7 +378,7 @@ impl App {
             // Dragging an object's name moves the object; its first node leads the snapping.
             let grabbed = match at {
                 Some(Selection::Node(node)) => Some(node),
-                Some(Selection::Object(o)) => diagram::members(&self.net, o).first().copied(),
+                Some(Selection::Object(o)) => diagram::nodes_within(&self.net, o).first().copied(),
                 _ => None,
             };
             self.drag = Some(match (self.mode, self.tool, at, grabbed) {

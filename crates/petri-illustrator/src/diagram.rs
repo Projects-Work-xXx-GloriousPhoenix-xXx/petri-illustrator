@@ -106,11 +106,14 @@ impl Node {
         }
     }
 
-    /// False inside a collapsed object.
+    /// False inside a collapsed object, or inside an object inside one.
     pub(crate) fn visible(self, net: &Net) -> bool {
-        self.object(net)
-            .and_then(|o| net.objects.get(o.0 as usize))
-            .is_none_or(|o| !o.collapsed)
+        self.folded_into(net).is_none()
+    }
+
+    /// The collapsed object whose box it is drawn as: the outermost collapsed one around it.
+    pub(crate) fn folded_into(self, net: &Net) -> Option<ObjectId> {
+        folded(net, self.object(net)?)
     }
 
     pub(crate) fn shape(self, net: &Net) -> NodeShape {
@@ -158,9 +161,23 @@ pub(crate) fn node_at(net: &Net, p: Pos2, tolerance: f32) -> Option<Node> {
         .find(|node| node.visible(net) && node.shape(net).contains(p, tolerance))
 }
 
-/// The nodes of object `o`.
+/// The nodes of object `o`, without those of the objects inside it.
 pub(crate) fn members(net: &Net, o: ObjectId) -> Vec<Node> {
     nodes(net).filter(|n| n.object(net) == Some(o)).collect()
+}
+
+/// The nodes of object `o` and of the objects inside it, at any depth.
+pub(crate) fn nodes_within(net: &Net, o: ObjectId) -> Vec<Node> {
+    nodes(net)
+        .filter(|n| n.object(net).is_some_and(|m| net.within(m, o)))
+        .collect()
+}
+
+/// The outermost collapsed object among `o` and the objects around it.
+pub(crate) fn folded(net: &Net, o: ObjectId) -> Option<ObjectId> {
+    std::iter::once(o)
+        .chain(net.ancestors(o))
+        .rfind(|x| net.objects.get(x.0 as usize).is_some_and(|x| x.collapsed))
 }
 
 /// The nodes of the selection, with the nodes of selected objects.
@@ -169,7 +186,7 @@ pub(crate) fn selected_nodes(net: &Net, items: &[Selection]) -> Vec<Node> {
     for item in items {
         let add: Vec<Node> = match *item {
             Selection::Node(n) => vec![n],
-            Selection::Object(o) => members(net, o),
+            Selection::Object(o) => nodes_within(net, o),
             Selection::Arc(_) => Vec::new(),
         };
         for n in add {
@@ -202,46 +219,75 @@ fn member_bounds(net: &Net, o: ObjectId) -> Option<Rect> {
     bounds.is_finite().then_some(bounds)
 }
 
-/// Frames of the objects that have nodes, in object order (later ones on top).
+/// Frames of the objects that have nodes, outer ones first (later ones on top). An object's
+/// frame holds the frames of the objects inside it; nothing inside a collapsed object has one.
 pub(crate) fn frames(net: &Net) -> Vec<Frame> {
-    (0..net.objects.len())
-        .filter_map(|i| {
-            let object = ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
-            let bounds = member_bounds(net, object)?;
-            let collapsed = net.objects[i].collapsed;
-            let (rect, title) = if collapsed {
-                // Tall enough for its ports a grid square apart.
-                #[allow(clippy::cast_precision_loss)]
-                let ports = linked_places(net, object) as f32;
-                let size = Vec2::new(
-                    COLLAPSED_SIZE.x,
-                    COLLAPSED_SIZE.y.max(FRAME_GRID * (ports + 1.0)),
-                );
-                let min = (bounds.center() - size / 2.0) / FRAME_GRID;
-                let min = Pos2::new(min.x.round(), min.y.round()) * FRAME_GRID;
-                let rect = Rect::from_min_size(min, size);
-                (rect, rect)
-            } else {
-                // Out to the next lines of the grid.
-                let rect = bounds.expand(FRAME_PADDING);
-                let rect = Rect::from_min_max(
-                    (rect.min / FRAME_GRID).floor() * FRAME_GRID,
-                    (rect.max / FRAME_GRID).ceil() * FRAME_GRID,
-                );
-                let title = Rect::from_min_max(
-                    Pos2::new(rect.min.x, rect.min.y - FRAME_TITLE),
-                    Pos2::new(rect.max.x, rect.min.y),
-                );
-                (rect, title)
-            };
-            Some(Frame {
+    let id = |i: usize| ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
+    let depth: Vec<usize> = (0..net.objects.len())
+        .map(|i| net.ancestors(id(i)).len())
+        .collect();
+    // Inner objects first: an object's frame goes round theirs.
+    let mut order: Vec<usize> = (0..net.objects.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(depth[i]));
+    let mut made: HashMap<ObjectId, Frame> = HashMap::new();
+    for i in order {
+        let object = id(i);
+        let mut bounds = member_bounds(net, object).unwrap_or(Rect::NOTHING);
+        for child in net.children(Some(object)) {
+            if let Some(f) = made.get(&child) {
+                bounds = bounds.union(f.rect.union(f.title));
+            }
+        }
+        // An empty object has no frame.
+        if !bounds.is_finite() {
+            continue;
+        }
+        let collapsed = net.objects[i].collapsed;
+        let (rect, title) = if collapsed {
+            // Tall enough for its ports a grid square apart.
+            #[allow(clippy::cast_precision_loss)]
+            let ports = linked_places(net, object) as f32;
+            let size = Vec2::new(
+                COLLAPSED_SIZE.x,
+                COLLAPSED_SIZE.y.max(FRAME_GRID * (ports + 1.0)),
+            );
+            let min = (bounds.center() - size / 2.0) / FRAME_GRID;
+            let min = Pos2::new(min.x.round(), min.y.round()) * FRAME_GRID;
+            let rect = Rect::from_min_size(min, size);
+            (rect, rect)
+        } else {
+            // Out to the next lines of the grid.
+            let rect = bounds.expand(FRAME_PADDING);
+            let rect = Rect::from_min_max(
+                (rect.min / FRAME_GRID).floor() * FRAME_GRID,
+                (rect.max / FRAME_GRID).ceil() * FRAME_GRID,
+            );
+            let title = Rect::from_min_max(
+                Pos2::new(rect.min.x, rect.min.y - FRAME_TITLE),
+                Pos2::new(rect.max.x, rect.min.y),
+            );
+            (rect, title)
+        };
+        made.insert(
+            object,
+            Frame {
                 object,
                 rect,
                 title,
                 collapsed,
-            })
+            },
+        );
+    }
+    let mut frames: Vec<Frame> = made
+        .into_values()
+        .filter(|f| {
+            net.ancestors(f.object)
+                .iter()
+                .all(|a| !net.objects[a.0 as usize].collapsed)
         })
-        .collect()
+        .collect();
+    frames.sort_by_key(|f| (depth[f.object.0 as usize], f.object.0));
+    frames
 }
 
 /// A place of a collapsed object that is linked to a place outside it (a reference to it, or the
@@ -264,16 +310,13 @@ pub(crate) fn links(net: &Net) -> impl Iterator<Item = (PlaceId, PlaceId)> + '_ 
         .filter_map(|(i, p)| p.reference.map(|t| (place_id(i), t)))
 }
 
-/// How many places of object `o` are linked to places outside it.
+/// How many places in object `o` (at any depth) are linked to places outside it.
 fn linked_places(net: &Net, o: ObjectId) -> usize {
+    let inside = |p: PlaceId| Node::Place(p).object(net).is_some_and(|m| net.within(m, o));
     let mut places: Vec<PlaceId> = Vec::new();
     for (a, b) in links(net) {
-        let (oa, ob) = (Node::Place(a).object(net), Node::Place(b).object(net));
-        if oa == ob {
-            continue;
-        }
-        for (p, object) in [(a, oa), (b, ob)] {
-            if object == Some(o) && !places.contains(&p) {
+        for (p, other) in [(a, b), (b, a)] {
+            if inside(p) && !inside(other) && !places.contains(&p) {
                 places.push(p);
             }
         }
@@ -291,14 +334,17 @@ pub(crate) fn ports(net: &Net, frames: &[Frame]) -> Vec<Port> {
     // Where a node is seen: itself, or the box it is folded into.
     let seen = |p: PlaceId| {
         let node = Node::Place(p);
-        node.object(net)
+        node.folded_into(net)
             .and_then(|o| boxes.get(&o))
             .map_or(node.position(net), |r| r.center())
     };
     // Each port and the points it is linked to.
     let mut partners: Vec<(ObjectId, PlaceId, Vec<Pos2>)> = Vec::new();
     for (a, b) in links(net) {
-        let (oa, ob) = (Node::Place(a).object(net), Node::Place(b).object(net));
+        let (oa, ob) = (
+            Node::Place(a).folded_into(net),
+            Node::Place(b).folded_into(net),
+        );
         if oa == ob {
             continue;
         }
@@ -541,7 +587,7 @@ pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
         .collect();
     // A node inside a collapsed object is reached at the object's box.
     let shape_of = |node: Node| {
-        node.object(net)
+        node.folded_into(net)
             .and_then(|o| boxes.get(&o).copied())
             .unwrap_or_else(|| node.shape(net))
     };
@@ -1234,6 +1280,55 @@ mod tests {
         assert_eq!(node_at(&net, serve.position(&net), 1.0), None);
         // The arc from the reference to the transition is inside the folded object.
         assert!(arc_paths(&net)[0].points.is_empty());
+    }
+
+    #[test]
+    fn a_frame_holds_the_frames_inside_it_and_a_folded_one_hides_them() {
+        let mut net = Net::new("nested");
+        let bank = net.add_object("Bank", 0);
+        let cashier = net.add_object("Cashier", 0);
+        net.objects[cashier.0 as usize].parent = Some(bank);
+        let queue = net.add_place("Queue", 1);
+        net.places[queue.0 as usize].position = [0.0, 0.0];
+        net.places[queue.0 as usize].object = Some(bank);
+        let serve = net.add_transition("Serve", 0);
+        net.transitions[serve.0 as usize].position = [200.0, 0.0];
+        net.transitions[serve.0 as usize].object = Some(cashier);
+        net.add_input(queue, serve, 1, "standard");
+
+        let frames = frames(&net);
+        assert_eq!(frames.len(), 2);
+        // The outer one first, so the inner one is drawn on top of it.
+        let (outer, inner) = (frames[0], frames[1]);
+        assert_eq!((outer.object, inner.object), (bank, cashier));
+        assert!(outer.rect.contains_rect(inner.rect.union(inner.title)));
+        assert_eq!(nodes_within(&net, bank).len(), 2);
+        assert_eq!(members(&net, bank), vec![Node::Place(queue)]);
+        assert_eq!(
+            selected_nodes(&net, &[Selection::Object(bank)]).len(),
+            2,
+            "selecting the bank takes the cashier's nodes too"
+        );
+
+        // Folded, the bank is one box: the cashier's frame and nodes are inside it.
+        net.objects[bank.0 as usize].collapsed = true;
+        let frames = super::frames(&net);
+        assert_eq!(frames.len(), 1);
+        assert!(frames[0].collapsed);
+        assert!(!Node::Transition(serve).visible(&net));
+        assert_eq!(Node::Transition(serve).folded_into(&net), Some(bank));
+        // Folding the cashier too changes nothing: the outermost fold wins.
+        net.objects[cashier.0 as usize].collapsed = true;
+        assert_eq!(Node::Transition(serve).folded_into(&net), Some(bank));
+        assert_eq!(super::frames(&net).len(), 1);
+        // Only the cashier folded: the bank's frame holds the cashier's box.
+        net.objects[bank.0 as usize].collapsed = false;
+        let frames = super::frames(&net);
+        assert_eq!(frames.len(), 2);
+        assert!(frames[1].collapsed && !frames[0].collapsed);
+        assert!(frames[0].rect.contains_rect(frames[1].rect));
+        assert!(Node::Place(queue).visible(&net));
+        assert!(!Node::Transition(serve).visible(&net));
     }
 
     #[test]

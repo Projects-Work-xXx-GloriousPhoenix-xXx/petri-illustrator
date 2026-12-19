@@ -161,6 +161,8 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         .filter(|n| n.has_tag_name("page"))
         .collect();
     let mut objects: HashMap<roxmltree::NodeId, ObjectId> = HashMap::new();
+    // PetriObjModelPaint's index of each object's page, in the order the objects were made.
+    let mut order: Vec<Option<usize>> = Vec::new();
     let mut models: Vec<(ObjectId, String)> = Vec::new();
     for page in &pages {
         let info = tool(*page, PETRI_OBJ).find(|c| c.has_tag_name("petriObject"));
@@ -193,6 +195,17 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             models.push((object, model.to_owned()));
         }
         objects.insert(page.id(), object);
+        order.push(info.and_then(|i| i.attribute("index")?.trim().parse::<usize>().ok()));
+    }
+    // A page inside the page of an object is an object inside it.
+    for page in &pages {
+        if let Some(&object) = objects.get(&page.id()) {
+            net.objects[object.0 as usize].parent = page
+                .ancestors()
+                .skip(1)
+                .filter(|a| a.has_tag_name("page"))
+                .find_map(|a| objects.get(&a.id()).copied());
+        }
     }
     // Pages of PetriObjModelPaint made from one model are instances of a template.
     for (object, model) in &models {
@@ -315,6 +328,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         read_arc(*node, &place_ids, &transition_ids, &mut net, &mut warnings)?;
     }
 
+    order_objects(&mut net, &order);
     give_missing_roles(&mut net);
     add_missing_symbols(&mut net, &mut warnings);
     Ok(Imported { net, warnings })
@@ -525,22 +539,106 @@ pub fn to_pnml(net: &Net) -> String {
         line(3, &format!("<symbols>{}</symbols>", escape(&json)));
         line(2, "</toolspecific>");
     }
-    // One page per object, after a page of the nodes outside objects.
-    let mut pages: Vec<Option<ObjectId>> = vec![None];
-    pages.extend((0..net.objects.len()).map(|i| Some(ObjectId(index(i)))));
+    // A page of the nodes outside objects, then one page per object, the page of an object
+    // inside the page of the object around it. PetriObjModelPaint numbers objects by `index`,
+    // which runs over the pages written.
     let with_objects = !net.objects.is_empty();
-    for (number, page) in pages.into_iter().enumerate() {
-        let in_page_place = |p: &petri_core::Place| p.object == page;
-        let in_page_transition = |t: &petri_core::Transition| t.object == page;
-        if with_objects
-            && page.is_none()
-            && !net.places.iter().any(in_page_place)
-            && !net.transitions.iter().any(in_page_transition)
-        {
-            continue;
+    let free = !with_objects
+        || net.places.iter().any(|p| p.object.is_none())
+        || net.transitions.iter().any(|t| t.object.is_none());
+    let pages = Pages {
+        net,
+        offset: usize::from(free && with_objects),
+        pobj: &pobj,
+        ours: &ours,
+    };
+    if free {
+        pages.write(None, 0, &mut line);
+    }
+    let mut written = vec![false; net.objects.len()];
+    for o in net.children(None) {
+        pages.write_tree(o, &mut written, &mut line);
+    }
+    // Objects in a cycle of parents have no way to the top: they go there.
+    for i in 0..net.objects.len() {
+        if !written[i] {
+            pages.write_tree(ObjectId(index(i)), &mut written, &mut line);
         }
+    }
+    line(1, "</net>");
+    line(0, "</pnml>");
+    out
+}
+
+/// Puts the objects in the order of PetriObjModelPaint's page indices, when every page has a
+/// different one: with nested pages, the document's order is not the objects' order.
+fn order_objects(net: &mut Net, order: &[Option<usize>]) {
+    let Some(keys) = order.iter().copied().collect::<Option<Vec<usize>>>() else {
+        return;
+    };
+    let mut sorted: Vec<usize> = (0..keys.len()).collect();
+    sorted.sort_by_key(|&i| keys[i]);
+    if sorted.windows(2).any(|w| keys[w[0]] == keys[w[1]]) {
+        return;
+    }
+    // `sorted[new] = old`; `place[old] = new`.
+    let mut place = vec![0; sorted.len()];
+    for (new, &old) in sorted.iter().enumerate() {
+        place[old] = new;
+    }
+    let map = |o: &mut Option<ObjectId>| {
+        if let Some(id) = o {
+            id.0 = index(place[id.0 as usize]);
+        }
+    };
+    let mut objects: Vec<_> = sorted.iter().map(|&old| net.objects[old].clone()).collect();
+    objects.iter_mut().for_each(|o| map(&mut o.parent));
+    net.objects = objects;
+    net.places.iter_mut().for_each(|p| map(&mut p.object));
+    net.transitions.iter_mut().for_each(|t| map(&mut t.object));
+}
+
+/// What writing the pages of a net needs.
+struct Pages<'a> {
+    net: &'a Net,
+    /// Index of the first object's page: 1 after a page of free nodes.
+    offset: usize,
+    pobj: &'a str,
+    ours: &'a str,
+}
+
+impl Pages<'_> {
+    /// Writes the page of `object` with the pages of the objects inside it.
+    fn write_tree(
+        &self,
+        object: ObjectId,
+        written: &mut [bool],
+        line: &mut dyn FnMut(usize, &str),
+    ) {
+        let i = object.0 as usize;
+        if std::mem::replace(&mut written[i], true) {
+            return;
+        }
+        let mut inner = |indent: usize, text: &str| line(indent, text);
+        self.open(Some(object), i + self.offset, &mut inner);
+        for child in self.net.children(Some(object)) {
+            let mut deeper = |indent: usize, text: &str| inner(indent + 1, text);
+            self.write_tree(child, written, &mut deeper);
+        }
+        inner(2, "</page>");
+    }
+
+    /// Writes a whole page of no nested pages: that of the nodes outside objects.
+    fn write(&self, page: Option<ObjectId>, number: usize, line: &mut dyn FnMut(usize, &str)) {
+        self.open(page, number, line);
+        line(2, "</page>");
+    }
+
+    /// Opens the page of `page`, number `number`, and writes its own nodes.
+    fn open(&self, page: Option<ObjectId>, number: usize, line: &mut dyn FnMut(usize, &str)) {
+        let net = self.net;
         line(2, &format!(r#"<page id="object{number}">"#));
-        if with_objects {
+        if !net.objects.is_empty() {
             let (name, priority, model, visible) = match page {
                 Some(o) => {
                     let object = &net.objects[o.0 as usize];
@@ -556,7 +654,7 @@ pub fn to_pnml(net: &Net) -> String {
                 None => ("Free elements", 0, Some("free"), true),
             };
             line(3, &format!("<name><text>{}</text></name>", escape(name)));
-            line(3, &pobj);
+            line(3, self.pobj);
             let model = model
                 .map(|m| format!(r#" modelId="{}""#, escape(m)))
                 .unwrap_or_default();
@@ -571,7 +669,7 @@ pub fn to_pnml(net: &Net) -> String {
             if let Some(object) = page.map(|o| &net.objects[o.0 as usize])
                 && let Some(template) = &object.template
             {
-                line(3, &ours);
+                line(3, self.ours);
                 line(4, &format!("<template>{}</template>", escape(template)));
                 if !object.values.is_empty()
                     && let Ok(json) = serde_json::to_string(&object.values)
@@ -581,12 +679,8 @@ pub fn to_pnml(net: &Net) -> String {
                 line(3, "</toolspecific>");
             }
         }
-        write_page(net, page, &mut line, &pobj, &ours);
-        line(2, "</page>");
+        write_page(net, page, line, self.pobj, self.ours);
     }
-    line(1, "</net>");
-    line(0, "</pnml>");
-    out
 }
 
 /// Writes the places, transitions and arcs of one page: the nodes of object `page`, or those
@@ -594,7 +688,7 @@ pub fn to_pnml(net: &Net) -> String {
 fn write_page(
     net: &Net,
     page: Option<ObjectId>,
-    line: &mut impl FnMut(usize, &str),
+    line: &mut dyn FnMut(usize, &str),
     pobj: &str,
     ours: &str,
 ) {
@@ -808,7 +902,7 @@ fn write_page(
 }
 
 /// The `toolspecific` of this program for a place: label position and role.
-fn place_extras(place: &petri_core::Place, line: &mut impl FnMut(usize, &str), ours: &str) {
+fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ours: &str) {
     let extras = [
         (place.label != LabelPosition::Auto)
             .then(|| format!("<label>{}</label>", kebab_name(&place.label))),
@@ -1010,6 +1104,72 @@ mod tests {
         let back = from_pnml(&written).unwrap();
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
         assert_eq!(back.net, net);
+    }
+
+    #[test]
+    fn nested_objects_are_pages_inside_pages_numbered_as_petri_obj_model_paint_wants() {
+        let mut net = Net::new("Bank");
+        let cashier = net.add_object("Cashier", 1);
+        let bank = net.add_object("Bank", 0);
+        let hall = net.add_object("Hall", 3);
+        net.objects[cashier.0 as usize].parent = Some(hall);
+        net.objects[hall.0 as usize].parent = Some(bank);
+        let queue = net.add_place("Queue", 2);
+        net.places[queue.0 as usize].object = Some(hall);
+        let serve = net.add_transition("Serve", 0);
+        net.transitions[serve.0 as usize].object = Some(cashier);
+        let reference = net.add_place("Queue", 0);
+        net.places[reference.0 as usize].reference = Some(queue);
+        net.places[reference.0 as usize].object = Some(cashier);
+        net.add_input(reference, serve, 1, "standard");
+        let free = net.add_place("Outside", 0);
+
+        let text = to_pnml(&net);
+        // Bank's page holds Hall's, which holds Cashier's; the free page is index 0.
+        let doc = roxmltree::Document::parse(&text).unwrap();
+        let page_of = |name: &str| {
+            doc.descendants()
+                .find(|n| n.has_tag_name("petriObject") && n.attribute("name") == Some(name))
+                .and_then(|n| n.ancestors().find(|a| a.has_tag_name("page")))
+                .unwrap()
+        };
+        let parent_page = |name: &str| {
+            page_of(name)
+                .ancestors()
+                .skip(1)
+                .find(|a| a.has_tag_name("page"))
+                .map(|p| p.attribute("id").unwrap().to_owned())
+        };
+        assert_eq!(parent_page("Cashier"), Some("object3".to_owned()));
+        assert_eq!(parent_page("Hall"), Some("object2".to_owned()));
+        assert_eq!(parent_page("Bank"), None);
+        let mut indices: Vec<String> = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("petriObject"))
+            .map(|n| n.attribute("index").unwrap().to_owned())
+            .collect();
+        indices.sort();
+        assert_eq!(indices, ["0", "1", "2", "3"]);
+
+        let back = from_pnml(&text).unwrap().net;
+        assert_eq!(back.objects.len(), 3);
+        assert_eq!(back.objects[0].name, "Cashier");
+        assert_eq!(back.objects[0].parent, Some(ObjectId(2)));
+        assert_eq!(back.objects[2].parent, Some(ObjectId(1)));
+        assert_eq!(back.objects[1].parent, None);
+        assert_eq!(back.objects[2].priority, 3);
+        assert_eq!(back.object_path(ObjectId(0)), "Bank.Hall.Cashier");
+        let place = |name: &str, reference: bool| {
+            back.places
+                .iter()
+                .find(|p| p.name == name && p.reference.is_some() == reference)
+                .unwrap()
+        };
+        assert_eq!(place("Queue", false).object, Some(ObjectId(2)));
+        assert_eq!(place("Queue", true).object, Some(ObjectId(0)));
+        assert_eq!(place("Outside", false).object, None);
+        assert_eq!(back.transitions[0].object, Some(ObjectId(0)));
+        let _ = free;
     }
 
     #[test]

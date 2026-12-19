@@ -522,6 +522,11 @@ impl Block {
     }
 }
 
+/// The object at the top level that `o` lies in, or `o` itself.
+fn outermost(net: &Net, o: ObjectId) -> ObjectId {
+    net.ancestors(o).last().copied().unwrap_or(o)
+}
+
 /// Arranges `nodes` (all of the net when empty), and returns whether anything moved. Objects
 /// with a member among them are arranged whole.
 pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
@@ -529,10 +534,18 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
     let chosen: HashSet<Node> = if nodes.is_empty() {
         all.iter().copied().collect()
     } else {
-        let objects: HashSet<ObjectId> = nodes.iter().filter_map(|n| n.object(net)).collect();
+        let objects: HashSet<ObjectId> = nodes
+            .iter()
+            .filter_map(|n| n.object(net))
+            .map(|o| outermost(net, o))
+            .collect();
         all.iter()
             .copied()
-            .filter(|n| nodes.contains(n) || n.object(net).is_some_and(|o| objects.contains(&o)))
+            .filter(|n| {
+                nodes.contains(n)
+                    || n.object(net)
+                        .is_some_and(|o| objects.contains(&outermost(net, o)))
+            })
             .collect()
     };
     if chosen.is_empty() {
@@ -543,11 +556,12 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
         before.extend_with(n.position(net));
     }
 
-    // Blocks: every object, then the free nodes in parts joined by arcs.
+    // Blocks: every object at the top level with the objects inside it, then the free nodes in
+    // parts joined by arcs.
     let mut blocks: Vec<Block> = Vec::new();
-    for i in 0..net.objects.len() {
-        let o = ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
-        let members: Vec<Node> = diagram::members(net, o)
+    for o in net.children(None) {
+        let i = o.0 as usize;
+        let members: Vec<Node> = diagram::nodes_within(net, o)
             .into_iter()
             .filter(|n| chosen.contains(n))
             .collect();

@@ -25,6 +25,8 @@ pub enum Error {
     NoChannels(TransitionId),
     /// No Petri object with this id.
     UnknownObject(ObjectId),
+    /// A Petri object lies inside itself, directly or through its parents.
+    ObjectCycle(ObjectId),
     /// A reference place stands for itself, for no place, or for another reference place.
     BadReference(PlaceId),
     /// A transition's probability is not between 0 and 1.
@@ -51,6 +53,7 @@ impl fmt::Display for Error {
             Self::InvalidDelay(id) => write!(f, "transition {} has an invalid delay", id.0),
             Self::NoChannels(id) => write!(f, "transition {} has no channels", id.0),
             Self::UnknownObject(id) => write!(f, "unknown Petri object {}", id.0),
+            Self::ObjectCycle(id) => write!(f, "Petri object {} lies inside itself", id.0),
             Self::BadReference(id) => {
                 write!(f, "reference place {} does not stand for a place", id.0)
             }

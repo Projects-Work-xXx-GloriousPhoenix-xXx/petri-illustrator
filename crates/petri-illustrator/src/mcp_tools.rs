@@ -117,11 +117,11 @@ fn tools() -> Vec<Tool> {
 - add_place {key?, name?, tokens?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, values?, bind?}: values of an instance's parameters, by parameter name (null: the template's own). bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
+- update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, values?, bind?}: parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
-- add_object {key?, name?, members, priority?}; set_owner {items, object (null: none)}\n\
+- add_object {key?, name?, members?, priority?, parent?}; set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, x?, y?}: a reference place in `object` standing for `place`.\n\
 - link {reference, place}: makes a reference place stand for another place.\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
@@ -440,6 +440,7 @@ fn describe(net: &Net) -> Value {
                 "template": o.template,
                 "values": o.values,
                 "folded": o.collapsed,
+                "parent": o.parent.map(|p| format!("o{}", p.0)),
                 "members": members,
             })
         })
@@ -1175,6 +1176,21 @@ fn apply(
                     if let Some(folded) = op.get("folded").and_then(Value::as_bool) {
                         net.objects[i].collapsed = folded;
                     }
+                    match op.get("parent") {
+                        None => {}
+                        Some(Value::Null) => net.objects[i].parent = None,
+                        Some(Value::String(name)) => {
+                            let parent = ObjectId(index(batch.object(net, name)?));
+                            if net.within(parent, ObjectId(index(i))) {
+                                return Err(format!(
+                                    "{} cannot lie inside {name}: {name} is in it",
+                                    item.id()
+                                ));
+                            }
+                            net.objects[i].parent = Some(parent);
+                        }
+                        Some(_) => return Err("`parent` is an object id or null".to_owned()),
+                    }
                     if let Some(values) = op.get("values").and_then(Value::as_object) {
                         let name = net.objects[i].template.clone().ok_or_else(|| {
                             format!(
@@ -1261,7 +1277,11 @@ fn apply(
                 return Err("a template's net has no objects".to_owned());
             }
             let mut nodes = Vec::new();
-            for name in names(op, "members")? {
+            let members = match op.get("members") {
+                None => Vec::new(),
+                Some(_) => names(op, "members")?,
+            };
+            for name in members {
                 let item = batch.item(net, &name)?;
                 guard(net, item)?;
                 nodes.push(
@@ -1275,6 +1295,9 @@ fn apply(
             }
             if let Some(p) = integer(op, "priority")? {
                 net.objects[o.0 as usize].priority = p;
+            }
+            if let Some(name) = text(op, "parent") {
+                net.objects[o.0 as usize].parent = Some(ObjectId(index(batch.object(net, name)?)));
             }
             batch.remember(op, Item::Object(o.0 as usize))?;
         }
@@ -2289,6 +2312,42 @@ mod tests {
         let net = app.document();
         assert!(net.places[0].tokens_symbol.is_none());
         assert_eq!(net.places[0].initial_tokens, 5);
+    }
+
+    #[test]
+    fn objects_nest_and_not_inside_themselves() {
+        let mut app = built();
+        let r = rev(&app);
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "expected_revision": r,
+                "operations": [
+                    { "op": "add_object", "name": "Bank", "key": "$bank" },
+                    { "op": "update", "item": "o0", "parent": "$bank" },
+                    { "op": "add_object", "name": "Hall", "parent": "$bank" },
+                ],
+            }),
+        )
+        .unwrap();
+        let net = app.document();
+        let bank = ObjectId(index(net.objects.len() - 2));
+        assert_eq!(net.objects[0].parent, Some(bank));
+        assert_eq!(net.objects[net.objects.len() - 1].parent, Some(bank));
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(model["objects"][0]["parent"], json!(format!("o{}", bank.0)));
+        let r = rev(&app);
+        let err = call(
+            &mut app,
+            "edit_model",
+            json!({
+                "expected_revision": r,
+                "operations": [{ "op": "update", "item": format!("o{}", bank.0), "parent": "o0" }],
+            }),
+        )
+        .unwrap_err();
+        assert!(err.contains("cannot lie inside"), "{err}");
     }
 
     #[test]

@@ -18,13 +18,21 @@ pub struct ObjectId(pub u32);
 
 /// A Petri object: a named part of the net. Its places and transitions name it in their
 /// `object` field. Objects share tokens only through reference places (see [`Place::reference`]).
+///
+/// An object may lie inside another, its `parent`. The nodes of an object are those that name it
+/// and those of the objects inside it, at any depth. Nesting is structure only: as in
+/// PetriObjModelPaint, the firing rules use each object's own priority.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PetriObject {
     pub name: String,
     /// In a conflict between transitions of different objects, the higher object priority wins
-    /// first; then the transitions' own priorities decide.
+    /// first; then the transitions' own priorities decide. Only the object a transition names
+    /// counts, not the objects around it.
     #[serde(default)]
     pub priority: i64,
+    /// The object this one lies inside; `None` at the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ObjectId>,
     /// Drawn as one box instead of its contents. Not used by the firing rules.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
@@ -488,6 +496,7 @@ impl Net {
         self.objects.push(PetriObject {
             name: name.into(),
             priority,
+            parent: None,
             collapsed: false,
             template: None,
             values: BTreeMap::new(),
@@ -495,25 +504,78 @@ impl Net {
         ObjectId(index(self.objects.len() - 1))
     }
 
-    /// Removes a Petri object; its places and transitions stay, outside any object. Objects
-    /// after it move down by one id.
+    /// Removes a Petri object. Its places, transitions and the objects inside it stay, now in
+    /// the object around it (or at the top level). Objects after it move down by one id.
     ///
     /// # Errors
     /// [`Error::UnknownObject`] if there is none.
     pub fn remove_object(&mut self, id: ObjectId) -> Result<PetriObject, Error> {
-        if id.0 as usize >= self.objects.len() {
+        let Some(parent) = self.objects.get(id.0 as usize).map(|o| o.parent) else {
             return Err(Error::UnknownObject(id));
-        }
-        let shift = |object: &mut Option<ObjectId>| match object {
-            Some(o) if *o == id => *object = None,
-            Some(o) if *o > id => o.0 -= 1,
-            _ => {}
+        };
+        let shift = |object: &mut Option<ObjectId>| {
+            if *object == Some(id) {
+                *object = parent;
+            }
+            if let Some(o) = object
+                && *o > id
+            {
+                o.0 -= 1;
+            }
         };
         self.places.iter_mut().for_each(|p| shift(&mut p.object));
         self.transitions
             .iter_mut()
             .for_each(|t| shift(&mut t.object));
+        self.objects.iter_mut().for_each(|o| shift(&mut o.parent));
         Ok(self.objects.remove(id.0 as usize))
+    }
+
+    /// The objects `object` lies inside, nearest first; it is not among them. Stops at a cycle
+    /// or an unknown id, which [`Net::validate`] refuses.
+    #[must_use]
+    pub fn ancestors(&self, object: ObjectId) -> Vec<ObjectId> {
+        let mut found = Vec::new();
+        let mut at = self.objects.get(object.0 as usize).and_then(|o| o.parent);
+        while let Some(o) = at {
+            if o == object || found.contains(&o) || o.0 as usize >= self.objects.len() {
+                break;
+            }
+            found.push(o);
+            at = self.objects[o.0 as usize].parent;
+        }
+        found
+    }
+
+    /// Whether `inner` is `outer` or lies inside it at any depth.
+    #[must_use]
+    pub fn within(&self, inner: ObjectId, outer: ObjectId) -> bool {
+        inner == outer || self.ancestors(inner).contains(&outer)
+    }
+
+    /// The objects directly inside `object`; with `None`, those at the top level.
+    #[must_use]
+    pub fn children(&self, object: Option<ObjectId>) -> Vec<ObjectId> {
+        (0..self.objects.len())
+            .filter(|&i| self.objects[i].parent == object)
+            .map(|i| ObjectId(index(i)))
+            .collect()
+    }
+
+    /// The object's name with the names of the objects around it, outermost first, joined by
+    /// dots: `Bank.Cashier 3`.
+    #[must_use]
+    pub fn object_path(&self, object: ObjectId) -> String {
+        let mut names: Vec<&str> = self
+            .ancestors(object)
+            .iter()
+            .rev()
+            .map(|o| self.objects[o.0 as usize].name.as_str())
+            .collect();
+        if let Some(o) = self.objects.get(object.0 as usize) {
+            names.push(&o.name);
+        }
+        names.join(".")
     }
 
     /// The template named `name`.
@@ -556,8 +618,8 @@ impl Net {
         let Some(tr) = self.transitions.get(t.0 as usize) else {
             return String::new();
         };
-        match tr.object.and_then(|o| self.objects.get(o.0 as usize)) {
-            Some(object) => format!("{}.{}", object.name, tr.name),
+        match tr.object.filter(|o| (o.0 as usize) < self.objects.len()) {
+            Some(object) => format!("{}.{}", self.object_path(object), tr.name),
             None => tr.name.clone(),
         }
     }
@@ -570,8 +632,8 @@ impl Net {
         let Some(p) = self.places.get(place.0 as usize) else {
             return String::new();
         };
-        match p.object.and_then(|o| self.objects.get(o.0 as usize)) {
-            Some(object) => format!("{}.{}", object.name, p.name),
+        match p.object.filter(|o| (o.0 as usize) < self.objects.len()) {
+            Some(object) => format!("{}.{}", self.object_path(object), p.name),
             None => p.name.clone(),
         }
     }
@@ -650,6 +712,24 @@ impl Net {
             }
         }
         self.validate_symbols()?;
+        for (i, object) in self.objects.iter().enumerate() {
+            let Some(parent) = object.parent else {
+                continue;
+            };
+            if parent.0 as usize >= self.objects.len() {
+                return Err(Error::UnknownObject(parent));
+            }
+            // Walk up at most as many steps as there are objects: more means a cycle.
+            let id = ObjectId(index(i));
+            let mut at = Some(parent);
+            for _ in 0..=self.objects.len() {
+                match at {
+                    Some(o) if o == id => return Err(Error::ObjectCycle(id)),
+                    Some(o) => at = self.objects.get(o.0 as usize).and_then(|o| o.parent),
+                    None => break,
+                }
+            }
+        }
         for (i, place) in self.places.iter().enumerate() {
             let id = PlaceId(index(i));
             if let Some(o) = place.object
@@ -1108,6 +1188,50 @@ mod tests {
         assert_eq!(net.places.len(), 1);
         assert_eq!(net.places[0].name, "Done");
         assert!(net.arcs.iter().all(|a| a.direction == Direction::Output));
+    }
+
+    #[test]
+    fn nested_objects_have_paths_and_lose_no_children_when_one_goes() {
+        let mut net = Net::default();
+        let bank = net.add_object("Bank", 0);
+        let hall = net.add_object("Hall", 0);
+        let cashier = net.add_object("Cashier 1", 2);
+        net.objects[hall.0 as usize].parent = Some(bank);
+        net.objects[cashier.0 as usize].parent = Some(hall);
+        let p = net.add_place("Queue", 0);
+        net.places[p.0 as usize].object = Some(hall);
+        net.validate(&ArcKindRegistry::default()).unwrap();
+        assert_eq!(net.object_path(cashier), "Bank.Hall.Cashier 1");
+        assert_eq!(net.ancestors(cashier), vec![hall, bank]);
+        assert!(net.within(cashier, bank) && !net.within(bank, cashier));
+        assert_eq!(net.children(Some(bank)), vec![hall]);
+        assert_eq!(net.children(None), vec![bank]);
+        // The hall goes: its place and its cashier are now in the bank.
+        net.remove_object(hall).unwrap();
+        assert_eq!(net.places[p.0 as usize].object, Some(bank));
+        assert_eq!(net.objects[1].name, "Cashier 1");
+        assert_eq!(net.objects[1].parent, Some(bank));
+        assert_eq!(net.object_path(ObjectId(1)), "Bank.Cashier 1");
+    }
+
+    #[test]
+    fn an_object_inside_itself_is_refused() {
+        let mut net = Net::default();
+        let a = net.add_object("A", 0);
+        let b = net.add_object("B", 0);
+        net.objects[a.0 as usize].parent = Some(b);
+        net.objects[b.0 as usize].parent = Some(a);
+        let registry = ArcKindRegistry::default();
+        assert!(matches!(
+            net.validate(&registry),
+            Err(Error::ObjectCycle(_))
+        ));
+        assert_eq!(net.ancestors(a), vec![b]);
+        net.objects[b.0 as usize].parent = Some(ObjectId(7));
+        assert_eq!(
+            net.validate(&registry),
+            Err(Error::UnknownObject(ObjectId(7)))
+        );
     }
 
     #[test]
