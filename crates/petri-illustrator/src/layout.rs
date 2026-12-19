@@ -433,12 +433,16 @@ fn snap(x: f32) -> f32 {
 /// not joined by arcs are stacked one under another.
 fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
     let index: HashMap<Node, usize> = nodes.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+    let sides = side_places(net, &index);
     // Arcs that move tokens set the flow; the others only read a place.
     let mut edges = Vec::new();
     let mut soft = Vec::new();
     for arc in &net.arcs {
         let (p, t) = (Node::Place(arc.place), Node::Transition(arc.transition));
         if let (Some(&p), Some(&t)) = (index.get(&p), index.get(&t)) {
+            if sides.contains_key(&p) {
+                continue;
+            }
             match arc.direction {
                 Direction::Input if arc.kind == "standard" => edges.push((p, t)),
                 Direction::Input => soft.push((p, t)),
@@ -461,6 +465,9 @@ fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
     let mut top = 0.0_f32;
     let joined: Vec<(usize, usize)> = edges.iter().chain(&soft).copied().collect();
     for part in components(nodes.len(), &joined) {
+        if part.len() == 1 && sides.contains_key(&part[0]) {
+            continue;
+        }
         let local: HashMap<usize, usize> = part.iter().enumerate().map(|(i, &v)| (v, i)).collect();
         let within = |list: &[(usize, usize)]| -> Vec<(usize, usize)> {
             list.iter()
@@ -478,7 +485,84 @@ fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
         }
         top = snap(top + (highest - lowest) * ROW + ROW);
     }
+    // Side places beside their transitions; a second one on the same side goes below the first,
+    // a third above, and so on.
+    let mut taken: HashMap<(Node, i8), usize> = HashMap::new();
+    let mut sides: Vec<(usize, Side)> = sides.into_iter().collect();
+    sides.sort_unstable_by_key(|&(p, _)| p);
+    for (p, side) in sides {
+        let transition = nodes[side.transition];
+        let Some(&at) = out.get(&transition) else {
+            continue;
+        };
+        let k = taken.entry((transition, side.dx)).or_insert(0);
+        #[allow(clippy::cast_precision_loss)]
+        let step = (*k).div_ceil(2) as f32 * if *k % 2 == 1 { 1.0 } else { -1.0 };
+        *k += 1;
+        out.insert(
+            nodes[p],
+            Pos2::new(at.x + f32::from(side.dx) * COLUMN, at.y + step * ROW),
+        );
+    }
     out
+}
+
+/// A place that only loops with one transition (takes from it and gives back, as a resource, a
+/// counter or a source does), to go beside that transition rather than into the flow.
+#[derive(Debug, Clone, Copy)]
+struct Side {
+    /// The transition, as an index into the nodes laid out.
+    transition: usize,
+    /// Right of it (1), where the flow ends there, or left (-1), where it starts there.
+    dx: i8,
+}
+
+/// The side places among the nodes laid out (by index): a place whose arcs all join one
+/// transition, at least one each way, where that transition takes nothing else (the place is
+/// the start of the flow: left of it) or gives nothing else (its end: right of it).
+fn side_places(net: &Net, index: &HashMap<Node, usize>) -> HashMap<usize, Side> {
+    let mut sides = HashMap::new();
+    for (i, place) in net.places.iter().enumerate() {
+        let id = diagram::place_id(i);
+        let Some(&p) = index.get(&Node::Place(id)) else {
+            continue;
+        };
+        let arcs: Vec<&petri_core::Arc> = net.arcs.iter().filter(|a| a.place == id).collect();
+        let Some(first) = arcs.first() else {
+            continue;
+        };
+        let t = first.transition;
+        let both_ways = arcs.iter().any(|a| a.direction == Direction::Input)
+            && arcs.iter().any(|a| a.direction == Direction::Output);
+        if place.reference.is_some()
+            || !both_ways
+            || arcs.iter().any(|a| a.transition != t)
+            || net.places.iter().any(|q| q.reference == Some(id))
+        {
+            continue;
+        }
+        let Some(&transition) = index.get(&Node::Transition(t)) else {
+            continue;
+        };
+        let others = |direction: Direction| {
+            net.arcs.iter().any(|a| {
+                a.transition == t
+                    && a.place != id
+                    && a.direction == direction
+                    && index.contains_key(&Node::Place(a.place))
+            })
+        };
+        let dx = match (others(Direction::Input), others(Direction::Output)) {
+            // Nothing else around it: the two stay in the flow, as a pair.
+            (false, false) => continue,
+            (true, false) => 1,
+            (false, true) => -1,
+            // In the middle of the flow: it stays in the flow.
+            (true, true) => continue,
+        };
+        sides.insert(p, Side { transition, dx });
+    }
+    sides
 }
 
 /// A part laid out as a whole: an object, or nodes outside objects joined by arcs.
@@ -779,6 +863,100 @@ mod tests {
             connect(&mut net, a, b, "standard");
         }
         (net, vec![p0, t0, p1, t1, p2])
+    }
+
+    /// P1 ⇄ T1 → P2, and P2 → T2, T3, T4, each looping with a place of its own (P3, P4, P5),
+    /// drawn roughly. Places with tokens: P1, P3, P4, P5.
+    fn fork() -> (Net, [Node; 9]) {
+        let mut net = Net::new("n");
+        let place = |net: &mut Net, x: f32, y: f32, tokens: u64| {
+            let p = add_place(net, Pos2::new(x, y));
+            if let Node::Place(id) = p {
+                net.places[id.0 as usize].initial_tokens = tokens;
+            }
+            p
+        };
+        let p1 = place(&mut net, 0.0, 0.0, 1);
+        let t1 = add_transition(&mut net, Pos2::new(120.0, 0.0));
+        let p2 = place(&mut net, 240.0, 0.0, 0);
+        let p3 = place(&mut net, 400.0, -100.0, 1);
+        let p4 = place(&mut net, 400.0, 0.0, 1);
+        let p5 = place(&mut net, 400.0, 100.0, 1);
+        let t2 = add_transition(&mut net, Pos2::new(520.0, -100.0));
+        let t3 = add_transition(&mut net, Pos2::new(520.0, 0.0));
+        let t4 = add_transition(&mut net, Pos2::new(520.0, 100.0));
+        for (a, b) in [(p1, t1), (t1, p1), (t1, p2)] {
+            connect(&mut net, a, b, "standard");
+        }
+        for (t, p) in [(t2, p3), (t3, p4), (t4, p5)] {
+            for (a, b) in [(p2, t), (p, t), (t, p)] {
+                connect(&mut net, a, b, "standard");
+            }
+        }
+        (net, [p1, t1, p2, t2, t3, t4, p3, p4, p5])
+    }
+
+    #[test]
+    fn a_fork_is_symmetric_and_side_places_sit_beyond_their_transition() {
+        let (mut net, [p1, t1, p2, t2, t3, t4, p3, p4, p5]) = fork();
+        arrange(&mut net, &[]);
+        let at = |n| at(&net, n);
+        // The start: P1 left of T1, on one row with P2.
+        assert!(at(p1).x < at(t1).x && at(t1).x < at(p2).x);
+        assert_eq!(at(p1).y, at(t1).y);
+        assert_eq!(at(t1).y, at(p2).y);
+        // The branches: one column, evenly spaced, centred on P2.
+        let (a, b, c) = (at(t2), at(t3), at(t4));
+        assert!(
+            a.x == b.x && b.x == c.x && b.x > at(p2).x,
+            "{a:?} {b:?} {c:?}"
+        );
+        assert!(a.y < b.y && b.y < c.y);
+        assert_eq!(b.y - a.y, c.y - b.y, "{a:?} {b:?} {c:?}");
+        assert_eq!(b.y, at(p2).y, "P2 {:?} T3 {b:?}", at(p2));
+        // Each side place right of its transition, on its row.
+        for (t, p) in [(t2, p3), (t3, p4), (t4, p5)] {
+            assert!(at(p).x > at(t).x, "{:?} {:?}", at(t), at(p));
+            assert_eq!(at(p).y, at(t).y);
+        }
+    }
+
+    #[test]
+    fn two_branches_lie_evenly_above_and_below_the_fork() {
+        let mut net = Net::new("n");
+        let p = add_place(&mut net, Pos2::new(0.0, 0.0));
+        let a = add_transition(&mut net, Pos2::new(300.0, 290.0));
+        let b = add_transition(&mut net, Pos2::new(110.0, -70.0));
+        let (qa, qb) = (
+            add_place(&mut net, Pos2::new(-50.0, 20.0)),
+            add_place(&mut net, Pos2::new(600.0, 600.0)),
+        );
+        for (x, y) in [(p, a), (p, b), (a, qa), (b, qb)] {
+            connect(&mut net, x, y, "standard");
+        }
+        arrange(&mut net, &[]);
+        let (y, ya, yb) = (at(&net, p).y, at(&net, a).y, at(&net, b).y);
+        assert_eq!(ya + yb, 2.0 * y, "{y} {ya} {yb}");
+        assert_eq!((ya - yb).abs(), ROW, "{ya} {yb}");
+        assert_eq!(at(&net, qa).y, ya);
+        assert_eq!(at(&net, qb).y, yb);
+    }
+
+    #[test]
+    fn a_middle_place_looping_with_its_transition_stays_in_the_flow() {
+        // P0 → T → P1, and R ⇄ T: T takes and gives other places, so R is not set aside.
+        let (mut net, nodes) = chain();
+        let r = add_place(&mut net, Pos2::new(900.0, 900.0));
+        connect(&mut net, r, nodes[1], "standard");
+        connect(&mut net, nodes[1], r, "standard");
+        let index: HashMap<Node, usize> = nodes
+            .iter()
+            .chain([&r])
+            .enumerate()
+            .map(|(i, &n)| (n, i))
+            .collect();
+        assert!(side_places(&net, &index).is_empty());
+        assert!(arrange(&mut net, &[]));
     }
 
     #[test]
