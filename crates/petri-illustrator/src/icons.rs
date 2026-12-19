@@ -5,7 +5,7 @@
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
 
 /// An icon: its name (the key of its texture) and its SVG.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Icon {
     name: &'static str,
     svg: &'static str,
@@ -95,8 +95,49 @@ pub(crate) const BOOKMARK: Icon = Icon {
     svg: include_str!("../assets/icons/bookmark.svg"),
 };
 
+/// Two bars: pause.
+pub(crate) const PAUSE: Icon = Icon {
+    name: "pause",
+    svg: include_str!("../assets/icons/pause.svg"),
+};
+
+/// A triangle against a bar: one step on.
+pub(crate) const STEP: Icon = Icon {
+    name: "step",
+    svg: include_str!("../assets/icons/step.svg"),
+};
+
+/// A circular arrow: back to the start.
+pub(crate) const RESET: Icon = Icon {
+    name: "reset",
+    svg: include_str!("../assets/icons/reset.svg"),
+};
+
+/// An arrow pointing up.
+pub(crate) const ARROW: Icon = Icon {
+    name: "arrow",
+    svg: include_str!("../assets/icons/arrow.svg"),
+};
+
+/// An arrow pointing up and right.
+pub(crate) const ARROW_DIAGONAL: Icon = Icon {
+    name: "arrow-diagonal",
+    svg: include_str!("../assets/icons/arrow-diagonal.svg"),
+};
+
 /// Paints `icon` in `rect`, in `tint`.
 pub(crate) fn paint(painter: &egui::Painter, icon: Icon, rect: Rect, tint: Color32) {
+    paint_turned(painter, icon, rect, tint, 0);
+}
+
+/// Paints `icon` in the square `rect`, in `tint`, turned clockwise by `quarters` quarter turns.
+pub(crate) fn paint_turned(
+    painter: &egui::Painter,
+    icon: Icon,
+    rect: Rect,
+    tint: Color32,
+    quarters: usize,
+) {
     let ctx = painter.ctx();
     let scale = ctx.pixels_per_point();
     #[expect(
@@ -122,8 +163,30 @@ pub(crate) fn paint(painter: &egui::Painter, icon: Icon, rect: Rect, tint: Color
             t
         }
     };
-    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    painter.image(texture.id(), rect, uv, tint);
+    // The corners clockwise from the top left; turned, each shows the texture's corner that many
+    // places before it.
+    let corners = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ];
+    let uvs = [
+        egui::pos2(0.0, 0.0),
+        egui::pos2(1.0, 0.0),
+        egui::pos2(1.0, 1.0),
+        egui::pos2(0.0, 1.0),
+    ];
+    let mut mesh = egui::Mesh::with_texture(texture.id());
+    for (i, pos) in corners.into_iter().enumerate() {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos,
+            uv: uvs[(i + 4 - quarters % 4) % 4],
+            color: tint,
+        });
+    }
+    mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+    painter.add(mesh);
 }
 
 /// The SVG as a square image `side` pixels wide.
@@ -154,8 +217,25 @@ mod tests {
     #[test]
     fn every_icon_is_drawn() {
         for icon in [
-            INFO, SELECT, PLACE, TRANSITION, OBJECT, PENCIL, HAND, PLAY, GRID, HOME, ZOOM, PLUS,
-            CROSS, BOOKMARK,
+            INFO,
+            SELECT,
+            PLACE,
+            TRANSITION,
+            OBJECT,
+            PENCIL,
+            HAND,
+            PLAY,
+            GRID,
+            HOME,
+            ZOOM,
+            PLUS,
+            CROSS,
+            BOOKMARK,
+            PAUSE,
+            STEP,
+            RESET,
+            ARROW,
+            ARROW_DIAGONAL,
         ] {
             let image = rasterise(icon.svg, 24).unwrap_or_else(|| panic!("{}", icon.name));
             let inked = image.pixels().iter().filter(|p| p.a() > 0).count();

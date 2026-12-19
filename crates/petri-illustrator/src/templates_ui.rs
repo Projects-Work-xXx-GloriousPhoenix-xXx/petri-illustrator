@@ -479,7 +479,7 @@ impl App {
         let mut name = template.name.clone();
         ui.horizontal(|ui| {
             ui.label("Name");
-            ui.text_edit_singleline(&mut name);
+            crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut name));
         });
         if name != template.name
             && let Some(document) = self.stash.as_mut()
@@ -520,11 +520,11 @@ impl App {
             for (i, parameter) in template.parameters.iter().enumerate() {
                 ui.horizontal(|ui| {
                     let mut text = parameter.name.clone();
-                    if ui.text_edit_singleline(&mut text).changed() {
+                    if crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut text)).changed()
+                    {
                         rename = Some((i, text));
                     }
-                    if ui
-                        .small_button("✕")
+                    if crate::tools_ui::quiet_icon(ui, crate::tools_ui::paint_cross, "Remove")
                         .on_hover_text("Not a parameter")
                         .clicked()
                     {
@@ -860,15 +860,14 @@ impl App {
         let mut changed = false;
         for (label, target) in targets {
             let mut on = templates::parameter_for(template, target, &objects).is_some();
-            if ui.checkbox(&mut on, label).changed() {
+            if crate::tools_ui::check(ui, &mut on, label).changed() {
                 templates::set_parameter(template, target, &objects, on);
                 changed = true;
             }
         }
         if let Some(r) = input {
             let mut on = template.inputs.contains(&r);
-            if ui
-                .checkbox(&mut on, "Input")
+            if crate::tools_ui::check(ui, &mut on, "Input")
                 .on_hover_text(
                     "Each instance connects this place to a place of another object (it is \
                      drawn dashed there), or keeps it as a place of its own",
@@ -1052,14 +1051,16 @@ impl App {
                 "An input of the template: the place of another object it stands for. You can \
                  also draw a line from it to a place",
             );
-            egui::ComboBox::from_id_salt("input-target")
-                .selected_text(text)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut chosen, None, "Not connected (own place)");
-                    for (q, name) in &targets {
-                        ui.selectable_value(&mut chosen, Some(*q), name);
-                    }
-                });
+            crate::tools_ui::field(ui, |ui| {
+                crate::tools_ui::dropdown("input-target")
+                    .selected_text(text)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut chosen, None, "Not connected (own place)");
+                        for (q, name) in &targets {
+                            ui.selectable_value(&mut chosen, Some(*q), name);
+                        }
+                    });
+            });
         });
         if chosen != current {
             self.net.places[p.0 as usize].reference = chosen;
@@ -1089,10 +1090,13 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(&parameter.name);
                 if own.is_some()
-                    && ui
-                        .small_button("↺")
-                        .on_hover_text("Back to the template's value")
-                        .clicked()
+                    && crate::tools_ui::quiet_icon(
+                        ui,
+                        crate::tools_ui::paint_reset,
+                        "Back to the template\'s value",
+                    )
+                    .on_hover_text("Back to the template's value")
+                    .clicked()
                 {
                     reset = true;
                 }
@@ -1100,10 +1104,11 @@ impl App {
             match &mut value {
                 ParameterValue::Delay(d) => crate::simulate::delay_editor(ui, d),
                 ParameterValue::Number(n) => {
-                    ui.add(egui::DragValue::new(n).speed(0.1));
+                    crate::tools_ui::number(ui, egui::DragValue::new(n).speed(0.1));
                 }
                 ParameterValue::Tokens(n) => {
-                    ui.add(
+                    crate::tools_ui::number(
+                        ui,
                         egui::DragValue::new(n)
                             .speed(0.1)
                             .custom_parser(crate::numbers::parse_count),

@@ -227,25 +227,32 @@ impl SimPanel {
 
     /// The settings in the toolbar.
     pub(crate) fn settings(&mut self, ui: &mut egui::Ui) {
+        self.fields(ui);
+        ui.separator();
+        self.speed.ui(ui);
+    }
+
+    /// Until, Warm-up and Seed, as input boxes (see [`crate::tools_ui::number`]).
+    fn fields(&mut self, ui: &mut egui::Ui) {
         ui.label("Until");
-        ui.add(
+        crate::tools_ui::number(
+            ui,
             egui::DragValue::new(&mut self.end)
                 .speed(1.0)
                 .range(0.0..=f64::MAX),
         )
         .on_hover_text("Model time to run to");
         ui.label("Warm-up");
-        ui.add(
+        crate::tools_ui::number(
+            ui,
             egui::DragValue::new(&mut self.warmup)
                 .speed(1.0)
                 .range(0.0..=f64::MAX),
         )
         .on_hover_text("Statistics are kept only after this time");
         ui.label("Seed");
-        ui.add(egui::DragValue::new(&mut self.seed).speed(1.0))
+        crate::tools_ui::number(ui, egui::DragValue::new(&mut self.seed).speed(1.0))
             .on_hover_text("The same seed repeats the same run");
-        ui.separator();
-        self.speed.ui(ui);
     }
 
     /// The results in the side panel.
@@ -342,34 +349,40 @@ impl SimPanel {
 pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
     ui.vertical(|ui| {
         let mean = delay.mean();
-        egui::ComboBox::from_id_salt("delay-law")
-            .selected_text(law_name(delay))
-            .show_ui(ui, |ui| {
-                // A new law keeps the mean.
-                for law in [
-                    Delay::Constant { value: mean },
-                    Delay::Uniform { mean, spread: 0.0 },
-                    Delay::Exponential { mean },
-                    Delay::Normal {
-                        mean,
-                        deviation: 0.0,
-                    },
-                    Delay::Erlang { mean, shape: 2 },
-                    Delay::Empirical {
-                        // Uniform from 0 to twice the mean (to 1 when there is no mean yet).
-                        points: vec![[0.0, 0.0], [if mean > 0.0 { 2.0 * mean } else { 1.0 }, 1.0]],
-                    },
-                ] {
-                    let same = std::mem::discriminant(&law) == std::mem::discriminant(delay);
-                    if ui.selectable_label(same, law_name(&law)).clicked() && !same {
-                        *delay = law;
+        crate::tools_ui::field(ui, |ui| {
+            crate::tools_ui::dropdown("delay-law")
+                .selected_text(law_name(delay))
+                .show_ui(ui, |ui| {
+                    // A new law keeps the mean.
+                    for law in [
+                        Delay::Constant { value: mean },
+                        Delay::Uniform { mean, spread: 0.0 },
+                        Delay::Exponential { mean },
+                        Delay::Normal {
+                            mean,
+                            deviation: 0.0,
+                        },
+                        Delay::Erlang { mean, shape: 2 },
+                        Delay::Empirical {
+                            // Uniform from 0 to twice the mean (to 1 when there is no mean yet).
+                            points: vec![
+                                [0.0, 0.0],
+                                [if mean > 0.0 { 2.0 * mean } else { 1.0 }, 1.0],
+                            ],
+                        },
+                    ] {
+                        let same = std::mem::discriminant(&law) == std::mem::discriminant(delay);
+                        if ui.selectable_label(same, law_name(&law)).clicked() && !same {
+                            *delay = law;
+                        }
                     }
-                }
-            });
+                });
+        });
         let number = |ui: &mut egui::Ui, label: &str, value: &mut f64| {
             ui.horizontal(|ui| {
                 ui.label(label);
-                ui.add(
+                crate::tools_ui::number(
+                    ui,
                     egui::DragValue::new(value)
                         .speed(0.1)
                         .range(0.0..=f64::MAX)
@@ -395,7 +408,10 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
                         "The shape k: k exponential phases one after another. 1 is the \
                          exponential law; more phases, less spread.",
                     );
-                    ui.add(egui::DragValue::new(shape).speed(0.1).range(1..=1000));
+                    crate::tools_ui::number(
+                        ui,
+                        egui::DragValue::new(shape).speed(0.1).range(1..=1000),
+                    );
                 });
             }
             Delay::Empirical { points } => empirical_editor(ui, points),
@@ -421,21 +437,22 @@ fn empirical_editor(ui: &mut egui::Ui, points: &mut Vec<[f64; 2]>) {
             ui.end_row();
             let n = points.len();
             for (i, [x, p]) in points.iter_mut().enumerate() {
-                ui.add(
+                crate::tools_ui::number(
+                    ui,
                     egui::DragValue::new(x)
                         .speed(0.1)
                         .range(0.0..=f64::MAX)
                         .max_decimals(4),
                 );
-                ui.add(
+                crate::tools_ui::number(
+                    ui,
                     egui::DragValue::new(p)
                         .speed(0.01)
                         .range(0.0..=1.0)
                         .max_decimals(4),
                 );
                 if n > 2
-                    && ui
-                        .small_button("✕")
+                    && crate::tools_ui::quiet_icon(ui, crate::tools_ui::paint_cross, "Remove")
                         .on_hover_text("Remove the point")
                         .clicked()
                 {
@@ -447,8 +464,7 @@ fn empirical_editor(ui: &mut egui::Ui, points: &mut Vec<[f64; 2]>) {
     if let Some(i) = remove {
         points.remove(i);
     }
-    if ui
-        .small_button("＋ point")
+    if crate::tools_ui::quiet_button(ui, true, "＋ point")
         .on_hover_text(
             "Puts back a missing end (probability 0 or 1), or else a point halfway across the \
              widest step of probability",
@@ -494,15 +510,14 @@ fn add_point(points: &mut Vec<[f64; 2]>) {
 pub(crate) fn channels_editor(ui: &mut egui::Ui, channels: &mut Option<u32>) {
     ui.horizontal(|ui| {
         let mut unlimited = channels.is_none();
-        if ui
-            .checkbox(&mut unlimited, "unlimited")
+        if crate::tools_ui::check(ui, &mut unlimited, "unlimited")
             .on_hover_text("As many firings at once as the tokens allow")
             .changed()
         {
             *channels = if unlimited { None } else { Some(1) };
         }
         if let Some(n) = channels {
-            ui.add(egui::DragValue::new(n).speed(0.1).range(1..=u32::MAX));
+            crate::tools_ui::number(ui, egui::DragValue::new(n).speed(0.1).range(1..=u32::MAX));
         }
     });
 }
@@ -630,7 +645,7 @@ mod tests {
                 points: vec![[1.0, 0.0], [2.0, 0.5], [4.0, 0.75], [6.0, 1.0]],
             }
         );
-        click(&ctx, "✕", 1, &mut delay);
+        click(&ctx, "Remove", 1, &mut delay);
         assert_eq!(
             delay,
             Delay::Empirical {

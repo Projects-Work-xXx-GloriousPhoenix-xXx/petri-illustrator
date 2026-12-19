@@ -1,7 +1,7 @@
 //! Editing symbolic parameters: the table of the net's parameters, and the picker beside a field
 //! that binds it to one.
 
-use eframe::egui::{self, Pos2, RichText, Sense, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Pos2, RichText, Sense, Shape, Stroke, Vec2};
 use petri_core::{Net, Symbol};
 
 /// The table of the net's parameters: name, value, how many fields use it, remove.
@@ -42,7 +42,7 @@ pub(crate) fn parameters_section(ui: &mut egui::Ui, net: &mut Net) {
                             let edit = egui::TextEdit::singleline(&mut name)
                                 .desired_width(90.0)
                                 .text_color_opt(clash.then(|| ui.visuals().error_fg_color));
-                            ui.add(edit).on_hover_text(if clash {
+                            crate::tools_ui::field(ui, |ui| ui.add(edit)).on_hover_text(if clash {
                                 "Give every parameter a name of its own"
                             } else {
                                 "Renaming keeps the fields bound to it"
@@ -50,7 +50,8 @@ pub(crate) fn parameters_section(ui: &mut egui::Ui, net: &mut Net) {
                             if name != old {
                                 net.rename_symbol(&old, &name);
                             }
-                            ui.add(
+                            crate::tools_ui::number(
+                                ui,
                                 egui::DragValue::new(&mut net.symbols[i].value)
                                     .speed(0.1)
                                     .max_decimals(6),
@@ -58,10 +59,13 @@ pub(crate) fn parameters_section(ui: &mut egui::Ui, net: &mut Net) {
                             let uses = net.uses_of_symbol(&net.symbols[i].name).count();
                             ui.label(uses.to_string())
                                 .on_hover_text("Nodes and arcs with a field bound to it");
-                            if ui
-                                .small_button("✕")
-                                .on_hover_text("Remove; its fields keep the value")
-                                .clicked()
+                            if crate::tools_ui::quiet_icon(
+                                ui,
+                                crate::tools_ui::paint_cross,
+                                "Remove",
+                            )
+                            .on_hover_text("Remove; its fields keep the value")
+                            .clicked()
                             {
                                 remove = Some(i);
                             }
@@ -73,7 +77,7 @@ pub(crate) fn parameters_section(ui: &mut egui::Ui, net: &mut Net) {
                 let name = net.symbols[i].name.clone();
                 net.remove_symbol(&name);
             }
-            if ui.button("＋ parameter").clicked() {
+            if crate::tools_ui::quiet_button(ui, true, "＋ parameter").clicked() {
                 let name = free_name(net);
                 net.symbols.push(Symbol { name, value: 1.0 });
             }
@@ -109,22 +113,24 @@ pub(crate) fn bound_field(
         ui.push_id(id, |ui| {
             let response = gear_button(ui, binding.as_deref())
                 .on_hover_text("Bind to a parameter of the model: the field takes its value");
-            egui::Popup::menu(&response).show(|ui| {
-                if ui
-                    .selectable_label(binding.is_none(), "Own value")
-                    .clicked()
-                {
-                    *binding = None;
-                }
-                for name in names {
+            egui::Popup::menu(&response)
+                .style(crate::tools_ui::flush_list())
+                .show(|ui| {
                     if ui
-                        .selectable_label(binding.as_deref() == Some(name), name)
+                        .selectable_label(binding.is_none(), "Own value")
                         .clicked()
                     {
-                        *binding = Some(name.clone());
+                        *binding = None;
                     }
-                }
-            });
+                    for name in names {
+                        if ui
+                            .selectable_label(binding.as_deref() == Some(name), name)
+                            .clicked()
+                        {
+                            *binding = Some(name.clone());
+                        }
+                    }
+                });
         });
     });
 }
@@ -144,18 +150,15 @@ fn gear_button(ui: &mut egui::Ui, bound: Option<&str>) -> egui::Response {
     let size = Vec2::new(2.0 * padding.x + ICON + text, ui.spacing().interact_size.y);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact_selectable(&response, bound.is_some());
+        // No fill and no border: the gear (and the parameter's name) is in the accent when
+        // bound or under the pointer, else weak, as the icons of the side lists.
         let painter = ui.painter();
-        painter.rect(
-            rect,
-            visuals.corner_radius,
-            visuals.weak_bg_fill,
-            visuals.bg_stroke,
-            StrokeKind::Inside,
-        );
         let center = Pos2::new(rect.left() + padding.x + ICON / 2.0, rect.center().y);
-        let color = if bound.is_some() {
-            visuals.fg_stroke.color
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let color = if bound.is_some() || response.hovered() {
+            ui.visuals().hyperlink_color
         } else {
             ui.visuals().weak_text_color()
         };

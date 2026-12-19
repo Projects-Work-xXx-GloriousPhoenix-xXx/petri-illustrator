@@ -139,6 +139,26 @@ fn paint_simulate(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::PLAY, rect, ink);
 }
 
+/// Run: a play triangle.
+pub(crate) fn paint_run(painter: &Painter, rect: Rect, ink: Color32) {
+    crate::icons::paint(painter, crate::icons::PLAY, rect, ink);
+}
+
+/// Pause: two bars.
+pub(crate) fn paint_pause(painter: &Painter, rect: Rect, ink: Color32) {
+    crate::icons::paint(painter, crate::icons::PAUSE, rect, ink);
+}
+
+/// Step: a triangle against a bar.
+pub(crate) fn paint_step(painter: &Painter, rect: Rect, ink: Color32) {
+    crate::icons::paint(painter, crate::icons::STEP, rect, ink);
+}
+
+/// Reset: a circular arrow.
+pub(crate) fn paint_reset(painter: &Painter, rect: Rect, ink: Color32) {
+    crate::icons::paint(painter, crate::icons::RESET, rect, ink);
+}
+
 /// The corner radius of the mode switch and of each part's outer corners.
 const SWITCH_RADIUS: u8 = 8;
 
@@ -154,21 +174,41 @@ struct Measure {
     size: Vec2,
 }
 
-/// Lays out a segment with `text`: padded 0.5 em by 1 em, an icon, a gap and the text.
-fn measure(ui: &egui::Ui, text: &str) -> Measure {
+/// How a segment or button is laid out: its icon's size and its padding at the sides, in em
+/// (above and below it is always 0.5 em).
+#[derive(Clone, Copy)]
+struct Look {
+    icon: f32,
+    side: f32,
+}
+
+/// The segments and buttons of the bars.
+const BAR: Look = Look {
+    icon: 0.95,
+    side: 1.0,
+};
+/// A button floating over the canvas: it stands alone, so its icon is a little larger, and it is
+/// padded alike all round, so that one with only an icon is square.
+const FLOATING: Look = Look {
+    icon: 1.2,
+    side: 0.5,
+};
+
+/// Lays out a segment with `text` as `look` says: padding, an icon, a gap and the text.
+fn measure(ui: &egui::Ui, text: &str, look: Look) -> Measure {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let em = font.size;
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
-    let icon = Vec2::splat((em * 0.95).round());
+    let icon = Vec2::splat((em * look.icon).round());
     // An icon alone has no gap after it.
     let gap = if text.is_empty() {
         0.0
     } else {
         (em * 0.4).round()
     };
-    let pad = Vec2::new(em, em * 0.5);
+    let pad = Vec2::new(em * look.side, em * 0.5);
     let size = Vec2::new(
         pad.x * 2.0 + icon.x + gap + galley.size().x,
         galley.size().y.max(icon.y) + pad.y * 2.0,
@@ -189,18 +229,33 @@ fn segment(
     paint: Paint,
     corners: egui::CornerRadius,
 ) -> egui::Response {
+    segment_with_look(ui, selected, text, paint, corners, BAR)
+}
+
+/// A [`segment`] laid out as `look` says.
+fn segment_with_look(
+    ui: &mut egui::Ui,
+    selected: bool,
+    text: &str,
+    paint: Paint,
+    corners: egui::CornerRadius,
+    look: Look,
+) -> egui::Response {
     let Measure {
         galley,
         icon,
         gap,
         pad,
         size,
-    } = measure(ui, text);
+    } = measure(ui, text, look);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let visuals = ui.visuals();
         let accent = visuals.hyperlink_color;
-        let (fill, ink) = if selected {
+        let (fill, ink) = if selected && !visuals.dark_mode {
+            // On white a faded accent is too pale: the selection's own fill and ink.
+            (visuals.selection.bg_fill, visuals.selection.stroke.color)
+        } else if selected {
             (accent.gamma_multiply(0.22), accent)
         } else if response.hovered() {
             (accent.gamma_multiply(0.12), visuals.strong_text_color())
@@ -209,21 +264,218 @@ fn segment(
         };
         let painter = ui.painter();
         painter.rect_filled(rect, corners, fill);
-        let icon_rect = Rect::from_min_size(
-            Pos2::new(rect.left() + pad.x, rect.center().y - icon.y / 2.0),
-            icon,
-        );
-        paint(painter, icon_rect, ink);
-        painter.galley(
-            Pos2::new(
-                icon_rect.right() + gap,
-                rect.center().y - galley.size().y / 2.0,
-            ),
-            galley,
+        paint_content(
+            painter,
+            rect,
+            &Measure {
+                galley,
+                icon,
+                gap,
+                pad,
+                size,
+            },
+            paint,
             ink,
         );
     }
     if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
+/// The icon and the text of a segment or button laid out as `m`, in `rect`, in `ink`.
+fn paint_content(painter: &Painter, rect: Rect, m: &Measure, paint: Paint, ink: Color32) {
+    let icon_rect = Rect::from_min_size(
+        Pos2::new(rect.left() + m.pad.x, rect.center().y - m.icon.y / 2.0),
+        m.icon,
+    );
+    paint(painter, icon_rect, ink);
+    painter.galley(
+        Pos2::new(
+            icon_rect.right() + m.gap,
+            rect.center().y - m.galley.size().y / 2.0,
+        ),
+        m.galley.clone(),
+        ink,
+    );
+}
+
+/// Makes the number fields of `ui` look like input boxes: the inside of a text box, a thin border
+/// (darker when hovered or typed in) and small corners.
+pub(crate) fn input_look(ui: &mut egui::Ui) {
+    let visuals = ui.visuals_mut();
+    let inside = visuals.extreme_bg_color;
+    let border = visuals.widgets.noninteractive.bg_stroke;
+    let hovered = visuals.widgets.hovered.bg_stroke;
+    let typing = visuals.selection.stroke;
+    let corners = egui::CornerRadius::same(4);
+    for (state, stroke) in [
+        (&mut visuals.widgets.inactive, border),
+        (&mut visuals.widgets.hovered, hovered),
+        (&mut visuals.widgets.active, typing),
+        (&mut visuals.widgets.open, typing),
+    ] {
+        state.bg_fill = inside;
+        state.weak_bg_fill = inside;
+        state.bg_stroke = stroke;
+        state.corner_radius = corners;
+        state.expansion = 0.0;
+    }
+}
+
+/// The radius of the corners of a dropdown's list and of its first and last options.
+const LIST_RADIUS: u8 = 4;
+
+/// A dropdown, drawn as an input box when added with [`field`], whose options fill its list
+/// from edge to edge, as the parts of the mode switch fill it.
+pub(crate) fn dropdown(id_salt: impl egui::AsIdSalt) -> egui::ComboBox<'static> {
+    egui::ComboBox::from_id_salt(id_salt).popup_style(flush_list())
+}
+
+/// The style of a list of options that fill it edge to edge: no margin and no gap around them,
+/// square corners inside and a small radius outside.
+pub(crate) fn flush_list() -> egui::style::StyleModifier {
+    egui::style::StyleModifier::new(|style| {
+        style.spacing.menu_margin = egui::Margin::ZERO;
+        style.spacing.item_spacing.y = 0.0;
+        style.spacing.button_padding.y = 4.0;
+        style.visuals.menu_corner_radius = egui::CornerRadius::same(LIST_RADIUS);
+        let widgets = &mut style.visuals.widgets;
+        for state in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            state.corner_radius = egui::CornerRadius::ZERO;
+            state.expansion = 0.0;
+        }
+    })
+}
+
+/// Adds widgets with the look of input boxes (see [`input_look`]): for a dropdown, which holds a
+/// value as a field does.
+pub(crate) fn field<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope(|ui| {
+        input_look(ui);
+        add(ui)
+    })
+    .inner
+}
+
+/// A small button that is only an icon, with no fill and no border: weak at rest, in the accent
+/// under the pointer, as the icons of the side lists. `name` says what it does to a screen
+/// reader.
+pub(crate) fn quiet_icon(ui: &mut egui::Ui, paint: Paint, name: &str) -> egui::Response {
+    let side = ui.spacing().interact_size.y;
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name));
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        let ink = if response.hovered() {
+            visuals.hyperlink_color
+        } else {
+            visuals.weak_text_color()
+        };
+        paint(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+            ink,
+        );
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
+/// A checkbox whose box has no grey fill: a thin border, in the accent under the pointer.
+pub(crate) fn check(ui: &mut egui::Ui, value: &mut bool, text: &str) -> egui::Response {
+    ui.scope(|ui| {
+        let visuals = ui.visuals_mut();
+        let border = visuals.widgets.noninteractive.bg_stroke;
+        let accent = Stroke::new(border.width, visuals.hyperlink_color);
+        for (state, stroke) in [
+            (&mut visuals.widgets.inactive, border),
+            (&mut visuals.widgets.hovered, accent),
+            (&mut visuals.widgets.active, accent),
+        ] {
+            state.bg_fill = Color32::TRANSPARENT;
+            state.bg_stroke = stroke;
+            state.expansion = 0.0;
+        }
+        ui.checkbox(value, text)
+    })
+    .inner
+}
+
+/// A number field drawn as an input box (see [`input_look`]), so that it does not look like the
+/// buttons beside it.
+pub(crate) fn number(ui: &mut egui::Ui, field: egui::DragValue<'_>) -> egui::Response {
+    ui.scope(|ui| {
+        input_look(ui);
+        ui.add(field)
+    })
+    .inner
+}
+
+/// A button of the simulation and token game bars: an icon and a word, as high as the mode
+/// switch. The `primary` one (Run) is filled with the selection's blue; the others have a thin
+/// border and light up when hovered. A disabled one is drawn faded and does nothing.
+pub(crate) fn action_button(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    primary: bool,
+    text: &str,
+    paint: Paint,
+) -> egui::Response {
+    let m = measure(ui, text, BAR);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(m.size, sense);
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        let hovered = enabled && response.hovered();
+        let accent = visuals.hyperlink_color;
+        let (mut fill, mut ink, stroke) = if primary {
+            let (fill, ink) = if visuals.dark_mode {
+                (accent.gamma_multiply(0.3), accent)
+            } else {
+                (visuals.selection.bg_fill, visuals.selection.stroke.color)
+            };
+            // Hovered, the fill goes a little towards the ink.
+            let fill = if hovered {
+                fill.lerp_to_gamma(ink, 0.15)
+            } else {
+                fill
+            };
+            (fill, ink, Stroke::NONE)
+        } else if hovered {
+            (
+                accent.gamma_multiply(0.12),
+                visuals.strong_text_color(),
+                visuals.widgets.hovered.bg_stroke,
+            )
+        } else {
+            (
+                Color32::TRANSPARENT,
+                visuals.text_color(),
+                visuals.widgets.noninteractive.bg_stroke,
+            )
+        };
+        if !enabled {
+            fill = fill.gamma_multiply(0.4);
+            ink = visuals.weak_text_color().gamma_multiply(0.7);
+        }
+        let painter = ui.painter();
+        painter.rect(rect, SWITCH_RADIUS, fill, stroke, egui::StrokeKind::Inside);
+        paint_content(painter, rect, &m, paint, ink);
+    }
+    if enabled && response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     response
@@ -392,7 +644,7 @@ pub(crate) fn floating(
     paint: Paint,
 ) -> egui::Response {
     const MARGIN: f32 = 8.0;
-    let size = measure(ui, text).size;
+    let size = measure(ui, text, FLOATING).size;
     let rect = corner.align_size_within_rect(size, canvas.shrink(MARGIN));
     let visuals = ui.visuals();
     ui.painter().rect(
@@ -403,20 +655,16 @@ pub(crate) fn floating(
         egui::StrokeKind::Inside,
     );
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-        bar_button(ui, text, paint)
+        segment_with_look(
+            ui,
+            false,
+            text,
+            paint,
+            egui::CornerRadius::same(SWITCH_RADIUS),
+            FLOATING,
+        )
     })
     .inner
-}
-
-/// A small button with an icon and a word, for the top bar.
-pub(crate) fn bar_button(ui: &mut egui::Ui, text: &str, paint: Paint) -> egui::Response {
-    segment(
-        ui,
-        false,
-        text,
-        paint,
-        egui::CornerRadius::same(SWITCH_RADIUS),
-    )
 }
 
 /// A plus: place an instance.
@@ -459,6 +707,7 @@ pub(crate) fn quiet_button(ui: &mut egui::Ui, enabled: bool, text: &str) -> egui
             .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
         let size = galley.size() + Vec2::new(4.0, 2.0);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
         if ui.is_rect_visible(rect) {
             let visuals = ui.visuals();
             // Lit in the accent under the pointer, like the icons of the rows.
@@ -584,7 +833,7 @@ mod bar_tests {
                     let _ = segment(ui, true, "Edit", paint_edit, egui::CornerRadius::ZERO);
                     ui.separator();
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let r = bar_button(ui, "", paint_plus);
+                        let r = segment(ui, false, "", paint_plus, egui::CornerRadius::ZERO);
                         clicked = r.clicked();
                         rect = r.rect;
                     });
@@ -610,5 +859,73 @@ mod bar_tests {
         let _ = frame(&ctx, vec![press(true)]);
         let (clicked, _) = frame(&ctx, vec![press(false)]);
         assert!(clicked, "{rect:?}");
+    }
+    /// Clicks the middle of an action button, `enabled` or not; returns whether it was clicked
+    /// and its height.
+    fn click_action(enabled: bool) -> (bool, f32) {
+        let ctx = egui::Context::default();
+        let run = |events: Vec<egui::Event>| {
+            let mut result = (false, Rect::NOTHING);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let r = action_button(ui, enabled, false, "Step", paint_step);
+                    result = (r.clicked(), r.rect);
+                },
+            );
+            output.textures_delta.clear();
+            result
+        };
+        let (_, rect) = run(Vec::new());
+        let at = rect.center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = run(vec![egui::Event::PointerMoved(at)]);
+        let _ = run(vec![press(true)]);
+        let (clicked, _) = run(vec![press(false)]);
+        (clicked, rect.height())
+    }
+
+    #[test]
+    fn an_action_button_is_clicked_only_when_enabled() {
+        assert!(click_action(true).0);
+        assert!(!click_action(false).0);
+    }
+
+    #[test]
+    fn a_floating_button_is_padded_alike_all_round() {
+        let ctx = egui::Context::default();
+        let mut found = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let canvas = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(800.0, 600.0));
+            let home = floating(ui, canvas, egui::Align2::RIGHT_TOP, "", paint_home).rect;
+            let m = measure(ui, "Arrange", FLOATING);
+            found.push((home, m.pad));
+        });
+        output.textures_delta.clear();
+        let (home, pad) = found[0];
+        assert!((home.width() - home.height()).abs() < 0.01, "{home:?}");
+        assert!((pad.x - pad.y).abs() < 0.01, "{pad:?}");
+    }
+
+    #[test]
+    fn an_action_button_is_as_high_as_the_mode_switch() {
+        let ctx = egui::Context::default();
+        let mut heights = (0.0, 0.0);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let switch = segment(ui, true, "Edit", paint_edit, egui::CornerRadius::ZERO);
+            let action = action_button(ui, true, true, "Run", paint_run);
+            heights = (switch.rect.height(), action.rect.height());
+        });
+        output.textures_delta.clear();
+        assert!((heights.0 - heights.1).abs() < 0.01, "{heights:?}");
+        assert!(click_action(true).1 > 0.0);
     }
 }

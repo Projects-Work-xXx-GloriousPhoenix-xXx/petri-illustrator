@@ -116,7 +116,7 @@ impl Palette {
             grid: if dark {
                 Color32::from_white_alpha(10)
             } else {
-                Color32::from_black_alpha(14)
+                Color32::from_black_alpha(22)
             },
             ink: visuals.strong_text_color(),
             // In the dark theme a bar is drawn like a place: the same fill, outlined in ink.
