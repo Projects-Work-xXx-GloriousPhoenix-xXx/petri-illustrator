@@ -65,6 +65,12 @@ pub(crate) const GRID: Icon = Icon {
     svg: include_str!("../assets/icons/grid.svg"),
 };
 
+/// Home: the view centred on the origin.
+pub(crate) const HOME: Icon = Icon {
+    name: "home",
+    svg: include_str!("../assets/icons/home.svg"),
+};
+
 /// The zoom: a magnifier with a plus.
 pub(crate) const ZOOM: Icon = Icon {
     name: "zoom",
@@ -148,8 +154,8 @@ mod tests {
     #[test]
     fn every_icon_is_drawn() {
         for icon in [
-            INFO, SELECT, PLACE, TRANSITION, OBJECT, PENCIL, HAND, PLAY, GRID, ZOOM, PLUS, CROSS,
-            BOOKMARK,
+            INFO, SELECT, PLACE, TRANSITION, OBJECT, PENCIL, HAND, PLAY, GRID, HOME, ZOOM, PLUS,
+            CROSS, BOOKMARK,
         ] {
             let image = rasterise(icon.svg, 24).unwrap_or_else(|| panic!("{}", icon.name));
             let inked = image.pixels().iter().filter(|p| p.a() > 0).count();

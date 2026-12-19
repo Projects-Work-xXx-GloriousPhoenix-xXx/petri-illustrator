@@ -119,6 +119,11 @@ pub(crate) fn paint_zoom(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::ZOOM, rect, ink);
 }
 
+/// Home: the view centred on the origin.
+pub(crate) fn paint_home(painter: &Painter, rect: Rect, ink: Color32) {
+    crate::icons::paint(painter, crate::icons::HOME, rect, ink);
+}
+
 /// Edit: a pencil.
 fn paint_edit(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::PENCIL, rect, ink);
@@ -153,7 +158,12 @@ fn segment(
         .painter()
         .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
     let icon = Vec2::splat((em * 0.95).round());
-    let gap = (em * 0.4).round();
+    // An icon alone has no gap after it.
+    let gap = if text.is_empty() {
+        0.0
+    } else {
+        (em * 0.4).round()
+    };
     let pad = Vec2::new(em, em * 0.5);
     let size = Vec2::new(
         pad.x * 2.0 + icon.x + gap + galley.size().x,
@@ -499,4 +509,53 @@ pub(crate) fn row_icons(
         }
     }
     clicked
+}
+
+#[cfg(test)]
+mod bar_tests {
+    use super::*;
+
+    /// Runs one frame of a top bar like the editor's, with `events`; returns whether the button
+    /// at the right was clicked, and its rectangle.
+    fn frame(ctx: &egui::Context, events: Vec<egui::Event>) -> (bool, Rect) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
+            events,
+            ..Default::default()
+        };
+        let mut clicked = false;
+        let mut rect = Rect::NOTHING;
+        let mut output = ctx.run_ui(input, |ui| {
+            egui::Panel::top("bar").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let _ = segment(ui, true, "Edit", paint_edit, egui::CornerRadius::ZERO);
+                    ui.separator();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let r = bar_button(ui, "", paint_plus);
+                        clicked = r.clicked();
+                        rect = r.rect;
+                    });
+                });
+            });
+        });
+        output.textures_delta.clear();
+        (clicked, rect)
+    }
+
+    #[test]
+    fn a_button_at_the_right_of_the_bar_is_clicked() {
+        let ctx = egui::Context::default();
+        let (_, rect) = frame(&ctx, Vec::new());
+        let at = rect.center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = frame(&ctx, vec![egui::Event::PointerMoved(at)]);
+        let _ = frame(&ctx, vec![press(true)]);
+        let (clicked, _) = frame(&ctx, vec![press(false)]);
+        assert!(clicked, "{rect:?}");
+    }
 }

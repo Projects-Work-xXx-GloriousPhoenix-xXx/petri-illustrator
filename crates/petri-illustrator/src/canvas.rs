@@ -146,6 +146,10 @@ impl App {
             self.fit_to(rect);
             self.fit_requested = false;
         }
+        if self.home_requested {
+            self.view.pan = rect.size() / 2.0;
+            self.home_requested = false;
+        }
         self.zoom_and_scroll(ui, &response);
         let tf = Transform {
             origin: rect.min,
@@ -172,6 +176,7 @@ impl App {
         let frames = diagram::frames(&self.net);
         let painter = painter.with_clip_rect(rect);
         draw_grid(&painter, rect, tf, &palette);
+        draw_origin(&painter, rect, tf, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, false, None);
         self.draw_arcs(&painter, tf, &paths, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, true, None);
@@ -190,8 +195,9 @@ impl App {
             );
         }
         if self.net.places.is_empty() && self.net.transitions.is_empty() {
+            // Below the middle, clear of the origin's sight when it is there.
             painter.text(
-                rect.center(),
+                rect.center() + Vec2::new(0.0, 48.0),
                 Align2::CENTER_CENTER,
                 "Empty net. Choose Place (P) or Transition (T) and click here.",
                 FontId::proportional(15.0),
@@ -255,6 +261,9 @@ impl App {
         }
         if pressed(Key::F) {
             self.fit_to(rect);
+        }
+        if pressed(Key::H) {
+            self.view.pan = rect.size() / 2.0;
         }
         if self.mode != Mode::Edit {
             return;
@@ -1314,6 +1323,25 @@ fn draw_grid(painter: &egui::Painter, rect: Rect, tf: Transform, palette: &Palet
         let sy = tf.to_screen(Pos2::new(0.0, y)).y;
         painter.hline(rect.x_range(), sy, stroke);
         y += GRID;
+    }
+}
+
+/// The origin of the grid: its two axes a little stronger than the grid, and a small sight at
+/// (0, 0), drawn at any zoom.
+fn draw_origin(painter: &egui::Painter, rect: Rect, tf: Transform, palette: &Palette) {
+    let o = tf.to_screen(Pos2::ZERO);
+    let axis = Stroke::new(1.0, palette.weak.gamma_multiply(0.3));
+    if rect.x_range().contains(o.x) {
+        painter.vline(o.x, rect.y_range(), axis);
+    }
+    if rect.y_range().contains(o.y) {
+        painter.hline(rect.x_range(), o.y, axis);
+    }
+    if rect.expand(12.0).contains(o) {
+        let sight = Stroke::new(1.5, palette.weak);
+        painter.circle_stroke(o, 5.0, sight);
+        painter.hline((o.x - 10.0)..=(o.x + 10.0), o.y, sight);
+        painter.vline(o.x, (o.y - 10.0)..=(o.y + 10.0), sight);
     }
 }
 

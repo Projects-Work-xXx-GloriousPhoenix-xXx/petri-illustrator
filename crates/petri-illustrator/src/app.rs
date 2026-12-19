@@ -149,6 +149,8 @@ pub(crate) struct App {
     /// First end of an arc drawn by two clicks.
     pub(crate) arc_from: Option<Node>,
     pub(crate) fit_requested: bool,
+    /// The origin of the grid is to be put in the middle of the canvas.
+    pub(crate) home_requested: bool,
     /// Show zero delays and priorities under transitions too.
     pub(crate) show_zero_parameters: bool,
     /// Always show the links of reference places, not only of the selected or hovered ones.
@@ -197,6 +199,7 @@ impl Default for App {
             drag: None,
             arc_from: None,
             fit_requested: false,
+            home_requested: false,
             show_zero_parameters: false,
             show_links: false,
             status: None,
@@ -973,6 +976,13 @@ impl App {
                 {
                     self.fit_requested = true;
                 }
+                if ui
+                    .add(egui::Button::new("Go to the origin").shortcut_text("H"))
+                    .on_hover_text("The origin of the grid to the middle of the canvas")
+                    .clicked()
+                {
+                    self.home_requested = true;
+                }
                 if ui.button("Zoom 100%").clicked() {
                     self.view.zoom = 1.0;
                 }
@@ -1080,6 +1090,14 @@ impl App {
                 .on_hover_text("Fit the net to the window (F)");
                 if zoom.clicked() {
                     self.fit_requested = true;
+                    ui.ctx().request_repaint();
+                }
+                let home = crate::tools_ui::bar_button(ui, "", crate::tools_ui::paint_home)
+                    .on_hover_text("The origin of the grid to the middle of the canvas (H)");
+                if home.clicked() {
+                    self.home_requested = true;
+                    // The canvas may be drawn already in this frame: one more for the move.
+                    ui.ctx().request_repaint();
                 }
                 if self.mode == Mode::Edit {
                     let arrange =
