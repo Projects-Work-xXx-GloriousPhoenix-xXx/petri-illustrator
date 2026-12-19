@@ -534,8 +534,13 @@ impl App {
                         },
                         _ => egui::CornerRadius::ZERO,
                     };
+                    let key = crate::app::MODE_SHORTCUTS
+                        .iter()
+                        .find(|(m, _)| *m == mode)
+                        .map(|(_, s)| ui.ctx().format_shortcut(s))
+                        .unwrap_or_default();
                     if segment(ui, self.mode == mode, text, paint, corners)
-                        .on_hover_text(hint)
+                        .on_hover_text(format!("{hint} ({key})"))
                         .clicked()
                     {
                         self.set_mode(mode);

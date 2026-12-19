@@ -28,6 +28,14 @@ impl Help {
 /// The keys and gestures, by section: what to press, what it does.
 pub(crate) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
     (
+        "Modes",
+        &[
+            ("Shift+E", "Edit"),
+            ("Shift+T", "Token game"),
+            ("Shift+S", "Simulation"),
+        ],
+    ),
+    (
         "Tools (Edit mode)",
         &[
             ("V", "Select"),
@@ -88,9 +96,9 @@ pub(crate) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
 pub(crate) const GUIDE: &[(&str, &str)] = &[
     (
         "Modes",
-        "The switch at the top: Edit builds the net, Token game fires transitions by hand \
-         (enabled ones are green; click one, or Step), Simulation runs the net in time and \
-         gathers statistics.",
+        "The switch at the top (or Shift+E, Shift+T, Shift+S): Edit builds the net, Token game \
+         fires transitions by hand (enabled ones are green; click one, or Step), Simulation runs \
+         the net in time and gathers statistics.",
     ),
     (
         "Places, transitions, arcs",
@@ -167,14 +175,17 @@ impl App {
             .id(egui::Id::unique("help-window"))
             .open(&mut open)
             .collapsible(false)
-            .default_width(460.0)
+            .default_width(600.0)
             .max_height(ctx.content_rect().height() * 0.8)
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| match help {
-                    Help::Shortcuts => shortcuts(ui),
-                    Help::Guide => guide(ui),
-                    Help::About => about(ui),
-                });
+                // The scroll area fills the window, so its bar sits at the window's edge.
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match help {
+                        Help::Shortcuts => shortcuts(ui),
+                        Help::Guide => guide(ui),
+                        Help::About => about(ui),
+                    });
             });
         if !open {
             self.help = None;
@@ -182,30 +193,55 @@ impl App {
     }
 }
 
+/// A section's title: a gap, the title a little larger, and a line under it.
+fn section(ui: &mut egui::Ui, first: bool, title: &str) {
+    if !first {
+        ui.add_space(14.0);
+    }
+    ui.label(egui::RichText::new(title).strong().size(15.0));
+    ui.separator();
+}
+
 fn shortcuts(ui: &mut egui::Ui) {
-    for (section, keys) in SHORTCUTS {
-        ui.strong(*section);
-        egui::Grid::new(("help-keys", *section))
-            .num_columns(2)
-            .min_col_width(150.0)
-            .spacing([12.0, 4.0])
-            .show(ui, |ui| {
-                for (key, what) in *keys {
-                    ui.label(egui::RichText::new(*key).monospace());
-                    ui.label(*what);
-                    ui.end_row();
-                }
+    // One width for the keys of every section, so the descriptions line up all the way down.
+    let font = egui::TextStyle::Monospace.resolve(ui.style());
+    let keys = SHORTCUTS
+        .iter()
+        .flat_map(|(_, rows)| rows.iter())
+        .map(|(key, _)| {
+            ui.painter()
+                .layout_no_wrap((*key).to_owned(), font.clone(), egui::Color32::WHITE)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max)
+        .ceil();
+    for (i, (title, rows)) in SHORTCUTS.iter().enumerate() {
+        section(ui, i == 0, title);
+        for (key, what) in *rows {
+            ui.horizontal(|ui| {
+                // The key at the left of its column.
+                ui.allocate_ui_with_layout(
+                    egui::vec2(keys, ui.spacing().interact_size.y),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(keys);
+                        ui.label(egui::RichText::new(*key).monospace());
+                    },
+                );
+                ui.add_space(16.0);
+                ui.add(egui::Label::new(*what).wrap());
             });
-        ui.add_space(8.0);
+        }
     }
 }
 
 fn guide(ui: &mut egui::Ui) {
-    for (title, text) in GUIDE {
-        ui.strong(*title);
+    for (i, (title, text)) in GUIDE.iter().enumerate() {
+        section(ui, i == 0, title);
         ui.label(*text);
-        ui.add_space(8.0);
     }
+    ui.add_space(14.0);
     ui.hyperlink_to(
         "More in the README on GitHub",
         format!("{REPOSITORY}#readme"),

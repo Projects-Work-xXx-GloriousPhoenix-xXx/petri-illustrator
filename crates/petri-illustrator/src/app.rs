@@ -29,6 +29,16 @@ const SHORTCUT_REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND
 const SHORTCUT_REDO_ALT: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 
+/// The keys of the modes: Shift and the mode's first letter.
+pub(crate) const MODE_SHORTCUTS: [(Mode, KeyboardShortcut); 3] = [
+    (Mode::Edit, KeyboardShortcut::new(Modifiers::SHIFT, Key::E)),
+    (Mode::Play, KeyboardShortcut::new(Modifiers::SHIFT, Key::T)),
+    (
+        Mode::Simulate,
+        KeyboardShortcut::new(Modifiers::SHIFT, Key::S),
+    ),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tool {
     Select,
@@ -878,6 +888,12 @@ impl App {
         if consume(&SHORTCUT_OPEN) {
             self.request(ctx, Pending::Open);
         }
+        // Before the canvas's tool keys, which would take Shift+T for the Transition tool.
+        for (mode, shortcut) in &MODE_SHORTCUTS {
+            if consume(shortcut) {
+                self.set_mode(*mode);
+            }
+        }
     }
 
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
@@ -1050,7 +1066,11 @@ impl App {
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             self.mode_switch(ui);
-            ui.separator();
+            // In Edit the bar holds only the switch (the tools are in the rail): nothing to set
+            // apart from it.
+            if self.mode != Mode::Edit {
+                ui.separator();
+            }
 
             match self.mode {
                 // The tools are in the rail beside the canvas.
@@ -1977,6 +1997,13 @@ fn shortcut_button_enabled(
 }
 
 impl eframe::App for App {
+    /// The window's background under the panels: their own colour. eframe's default is a
+    /// near-black, which shows as a dark seam where a panel's edge falls between two pixels
+    /// (at a display scale such as 125 %).
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, THEME_KEY, &self.theme);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
@@ -2103,5 +2130,38 @@ mod picker_tests {
             assert!(icon == wanted, "{position:?}");
             assert_eq!(turns, quarters, "{position:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod mode_key_tests {
+    use super::*;
+
+    fn press(app: &mut App, ctx: &egui::Context, key: Key) {
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::SHIFT,
+            }],
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.shortcuts(ui.ctx()));
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn shift_and_a_mode_letter_switch_the_mode() {
+        let ctx = egui::Context::default();
+        let mut app = App::default();
+        press(&mut app, &ctx, Key::S);
+        assert_eq!(app.mode, Mode::Simulate);
+        press(&mut app, &ctx, Key::T);
+        assert_eq!(app.mode, Mode::Play);
+        assert_eq!(app.tool, Tool::Select, "Shift+T is not the Transition tool");
+        press(&mut app, &ctx, Key::E);
+        assert_eq!(app.mode, Mode::Edit);
     }
 }
