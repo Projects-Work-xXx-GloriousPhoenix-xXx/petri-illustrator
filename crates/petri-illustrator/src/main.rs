@@ -15,11 +15,13 @@ mod layout;
 mod mcp;
 mod mcp_tools;
 mod numbers;
+mod properties_ui;
 mod simulate;
 mod speed;
 mod symbols_ui;
 mod templates;
 mod templates_ui;
+mod theme;
 mod tools_ui;
 
 use eframe::egui;
@@ -55,6 +57,9 @@ fn main() -> eframe::Result {
                 .storage
                 .and_then(|s| eframe::get_value(s, app::THEME_KEY))
                 .unwrap_or(egui::ThemePreference::Light);
+            cc.egui_ctx
+                .style_mut_of(egui::Theme::Light, theme::strengthen_light);
+            cc.egui_ctx.all_styles_mut(theme::outline_buttons);
             cc.egui_ctx.set_theme(theme);
             let recent = cc
                 .storage

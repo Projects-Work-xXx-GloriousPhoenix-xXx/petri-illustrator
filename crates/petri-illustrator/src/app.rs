@@ -12,7 +12,12 @@ use crate::canvas::{Drag, View};
 use crate::diagram::{self, Node, Selection};
 use crate::history::History;
 use crate::labels;
+use crate::properties_ui;
 use crate::symbols_ui::bound_field;
+use crate::tools_ui::{
+    action_button, paint_arc, paint_object, paint_pause, paint_place, paint_reset, paint_run,
+    paint_select, paint_step, paint_transition,
+};
 
 const SHORTCUT_NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const SHORTCUT_OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
@@ -853,6 +858,8 @@ impl App {
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         egui::MenuBar::new().ui(ui, |ui| {
+            // Room around File, Edit and View, so that their highlight does not hug the word.
+            ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
             ui.menu_button("File", |ui| {
                 if shortcut_button(ui, "New", &SHORTCUT_NEW).clicked() {
                     self.request(&ctx, Pending::New);
@@ -1029,15 +1036,13 @@ impl App {
                 // The tools are in the rail beside the canvas.
                 Mode::Edit => {}
                 Mode::Play => {
-                    if ui
-                        .button("Step")
+                    if action_button(ui, true, true, "Step", paint_step)
                         .on_hover_text("Fire the most preferred enabled transition")
                         .clicked()
                     {
                         self.step();
                     }
-                    if ui
-                        .button("Reset")
+                    if action_button(ui, true, false, "Reset", paint_reset)
                         .on_hover_text("Back to the initial marking")
                         .clicked()
                     {
@@ -1052,23 +1057,20 @@ impl App {
                     ui.separator();
                     let running = self.sim.is_running();
                     if running {
-                        if ui
-                            .button("Stop")
+                        if action_button(ui, true, true, "Pause", paint_pause)
                             .on_hover_text("Pause the run; Run goes on from here")
                             .clicked()
                         {
                             self.sim.stop();
                         }
-                    } else if ui
-                        .button("Run")
+                    } else if action_button(ui, true, true, "Run", paint_run)
                         .on_hover_text("Go on to the end time")
                         .clicked()
                     {
                         let result = self.sim.run(&self.net, &self.registry);
                         self.report(result.map(|()| true));
                     }
-                    if ui
-                        .add_enabled(!running, egui::Button::new("Step"))
+                    if action_button(ui, !running, false, "Step", paint_step)
                         .on_hover_text("Do the next single thing: one firing starts or ends")
                         .clicked()
                     {
@@ -1077,8 +1079,7 @@ impl App {
                             other => self.report(other.map(|_| false)),
                         }
                     }
-                    if ui
-                        .button("Reset")
+                    if action_button(ui, true, false, "Reset", paint_reset)
                         .on_hover_text("Back to time 0 (with the current seed and settings)")
                         .clicked()
                     {
@@ -1102,10 +1103,12 @@ impl App {
         if self.tab.is_some() {
             self.template_header(ui);
         } else {
-            ui.heading("Net");
-            ui.horizontal(|ui| {
+            let name = self.net.name.clone();
+            properties_ui::header(ui, "Net", &name, properties_ui::paint_net);
+            properties_ui::group(ui, "net", "General", |ui| {
                 ui.label("Name");
-                ui.text_edit_singleline(&mut self.net.name);
+                crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut self.net.name));
+                ui.end_row();
             });
             crate::symbols_ui::parameters_section(ui, &mut self.net);
         }
@@ -1142,17 +1145,19 @@ impl App {
                 self.reference_properties(ui, id)
             }
             Selection::Node(Node::Place(id)) => {
-                ui.heading("Place");
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
                 let place = &mut self.net.places[id.0 as usize];
-                egui::Grid::new("place").num_columns(2).show(ui, |ui| {
+                properties_ui::header(ui, "Place", &place.name, paint_place);
+                properties_ui::group(ui, "place", "General", |ui| {
                     ui.label("Name");
-                    ui.text_edit_singleline(&mut place.name);
+                    crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut place.name));
                     ui.end_row();
                     ui.label("Object");
                     object_picker(ui, "place-object", &objects, &mut place.object);
                     ui.end_row();
+                });
+                properties_ui::group(ui, "place", "Tokens", |ui| {
                     ui.label("Initial tokens");
                     let tokens = &mut place.initial_tokens;
                     bound_field(
@@ -1162,7 +1167,8 @@ impl App {
                         &mut place.tokens_symbol,
                         false,
                         |ui| {
-                            ui.add(
+                            crate::tools_ui::number(
+                                ui,
                                 egui::DragValue::new(tokens)
                                     .speed(0.1)
                                     .range(0..=u64::MAX)
@@ -1175,11 +1181,14 @@ impl App {
                         },
                     );
                     ui.end_row();
+                });
+                properties_ui::group(ui, "place", "Look", |ui| {
                     ui.label("Label")
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
                     label_picker(ui, &mut place.label);
                     ui.end_row();
                 });
+                ui.add_space(6.0);
                 self.reference_maker(ui, id);
                 ui.button("Delete place")
                     .on_hover_text("Its reference places go with it")
@@ -1187,54 +1196,20 @@ impl App {
             }
             Selection::Object(o) => self.object_properties(ui, o),
             Selection::Node(Node::Transition(id)) => {
-                ui.heading("Transition");
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
                 let transition = &mut self.net.transitions[id.0 as usize];
+                properties_ui::header(ui, "Transition", &transition.name, paint_transition);
                 let symbols = &mut transition.symbols;
-                egui::Grid::new("transition").num_columns(2).show(ui, |ui| {
+                properties_ui::group(ui, "transition", "General", |ui| {
                     ui.label("Name");
-                    ui.text_edit_singleline(&mut transition.name);
+                    crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut transition.name));
                     ui.end_row();
                     ui.label("Object");
                     object_picker(ui, "transition-object", &objects, &mut transition.object);
                     ui.end_row();
-                    ui.label("Priority")
-                        .on_hover_text("Static priority: higher fires first in a conflict");
-                    let priority = &mut transition.priority;
-                    bound_field(
-                        ui,
-                        "t-priority",
-                        &names,
-                        &mut symbols.priority,
-                        false,
-                        |ui| {
-                            ui.add(egui::DragValue::new(priority).speed(0.1));
-                        },
-                    );
-                    ui.end_row();
-                    ui.label("Probability").on_hover_text(
-                        "Chance of being chosen among enabled transitions of the same \
-                         priority, as in PetriObjModelPaint. 1 is an equal share; others are \
-                         taken in proportion.",
-                    );
-                    let probability = &mut transition.probability;
-                    bound_field(
-                        ui,
-                        "t-probability",
-                        &names,
-                        &mut symbols.probability,
-                        false,
-                        |ui| {
-                            ui.add(
-                                egui::DragValue::new(probability)
-                                    .speed(0.01)
-                                    .range(0.0..=1.0)
-                                    .max_decimals(4),
-                            );
-                        },
-                    );
-                    ui.end_row();
+                });
+                properties_ui::group(ui, "transition", "Timing", |ui| {
                     ui.label("Delay")
                         .on_hover_text("How long a firing takes in the timed simulation");
                     let delay = &mut transition.delay;
@@ -1258,6 +1233,47 @@ impl App {
                         },
                     );
                     ui.end_row();
+                });
+                properties_ui::group(ui, "transition", "Choice", |ui| {
+                    ui.label("Priority")
+                        .on_hover_text("Static priority: higher fires first in a conflict");
+                    let priority = &mut transition.priority;
+                    bound_field(
+                        ui,
+                        "t-priority",
+                        &names,
+                        &mut symbols.priority,
+                        false,
+                        |ui| {
+                            crate::tools_ui::number(ui, egui::DragValue::new(priority).speed(0.1));
+                        },
+                    );
+                    ui.end_row();
+                    ui.label("Probability").on_hover_text(
+                        "Chance of being chosen among enabled transitions of the same \
+                         priority, as in PetriObjModelPaint. 1 is an equal share; others are \
+                         taken in proportion.",
+                    );
+                    let probability = &mut transition.probability;
+                    bound_field(
+                        ui,
+                        "t-probability",
+                        &names,
+                        &mut symbols.probability,
+                        false,
+                        |ui| {
+                            crate::tools_ui::number(
+                                ui,
+                                egui::DragValue::new(probability)
+                                    .speed(0.01)
+                                    .range(0.0..=1.0)
+                                    .max_decimals(4),
+                            );
+                        },
+                    );
+                    ui.end_row();
+                });
+                properties_ui::group(ui, "transition", "Look", |ui| {
                     ui.label("Label")
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
                     label_picker(ui, &mut transition.label);
@@ -1278,11 +1294,11 @@ impl App {
                     });
                     ui.end_row();
                 });
+                ui.add_space(6.0);
                 ui.button("Delete transition").clicked()
             }
             Selection::Arc(index) => {
                 let mut delete_arc = false;
-                ui.heading("Arc");
                 let place = Node::Place(self.net.arcs[index].place)
                     .name(&self.net)
                     .to_owned();
@@ -1297,17 +1313,24 @@ impl App {
                         .get(&self.net.arcs[index].kind)
                         .is_some_and(|k| k.signed_weight());
                 let arc = &mut self.net.arcs[index];
-                egui::Grid::new("arc").num_columns(2).show(ui, |ui| {
-                    let (from, to) = match arc.direction {
-                        Direction::Input => (&place, &transition),
-                        Direction::Output => (&transition, &place),
-                    };
+                let (from, to) = match arc.direction {
+                    Direction::Input => (&place, &transition),
+                    Direction::Output => (&transition, &place),
+                };
+                let back = ui.visuals().panel_fill;
+                let shown_kind = arc.kind.clone();
+                properties_ui::header(ui, "Arc", &format!("{from} → {to}"), |p, r, ink| {
+                    paint_arc(p, r, ink, &shown_kind, back);
+                });
+                properties_ui::group(ui, "arc", "Ends", |ui| {
                     ui.label("From");
                     ui.label(from.as_str());
                     ui.end_row();
                     ui.label("To");
                     ui.label(to.as_str());
                     ui.end_row();
+                });
+                properties_ui::group(ui, "arc", "Tokens", |ui| {
                     ui.label("Weight");
                     let before = arc.weight;
                     let range = if signed {
@@ -1323,13 +1346,16 @@ impl App {
                         &mut arc.weight_symbol,
                         false,
                         |ui| {
-                            ui.add(egui::DragValue::new(weight).speed(0.1).range(range))
-                                .on_hover_text(if signed {
-                                    "Adds weight × tokens to the transition's priority; \
+                            crate::tools_ui::number(
+                                ui,
+                                egui::DragValue::new(weight).speed(0.1).range(range),
+                            )
+                            .on_hover_text(if signed {
+                                "Adds weight × tokens to the transition's priority; \
                                  negative lowers it. Zero is skipped."
-                                } else {
-                                    "Tokens needed (and, for a standard arc, taken)."
-                                });
+                            } else {
+                                "Tokens needed (and, for a standard arc, taken)."
+                            });
                         },
                     );
                     // Zero means nothing for a dynamic-priority arc: step over it.
@@ -1340,21 +1366,25 @@ impl App {
                     ui.label("Kind");
                     match arc.direction {
                         Direction::Input => {
-                            egui::ComboBox::from_id_salt("selected-arc-kind")
-                                .selected_text(arc.kind.as_str())
-                                .show_ui(ui, |ui| {
-                                    for kind in kinds {
-                                        if arc_kind_option(ui, arc.kind == kind, kind) {
-                                            kind.clone_into(&mut arc.kind);
+                            crate::tools_ui::field(ui, |ui| {
+                                crate::tools_ui::dropdown("selected-arc-kind")
+                                    .selected_text(arc.kind.as_str())
+                                    .show_ui(ui, |ui| {
+                                        for kind in kinds {
+                                            if arc_kind_option(ui, arc.kind == kind, kind) {
+                                                kind.clone_into(&mut arc.kind);
+                                            }
                                         }
-                                    }
-                                });
+                                    });
+                            });
                         }
                         Direction::Output => {
                             ui.add_enabled_ui(false, |ui| {
-                                egui::ComboBox::from_id_salt("selected-arc-kind")
-                                    .selected_text("standard")
-                                    .show_ui(ui, |_| {});
+                                crate::tools_ui::field(ui, |ui| {
+                                    crate::tools_ui::dropdown("selected-arc-kind")
+                                        .selected_text("standard")
+                                        .show_ui(ui, |_| {});
+                                });
                             })
                             .response
                             .on_disabled_hover_text(
@@ -1366,6 +1396,7 @@ impl App {
                     }
                     ui.end_row();
                 });
+                ui.add_space(6.0);
                 // A kind that counts tokens needs a positive weight.
                 let arc = &mut self.net.arcs[index];
                 let signed_now = arc.direction == Direction::Input
@@ -1411,10 +1442,12 @@ impl App {
         let places = count(|s| matches!(s, Selection::Node(Node::Place(_))));
         let transitions = count(|s| matches!(s, Selection::Node(Node::Transition(_))));
         let arcs = count(|s| matches!(s, Selection::Arc(_)));
-        ui.heading("Selection");
-        ui.label(format!(
-            "{places} places, {transitions} transitions, {arcs} arcs"
-        ));
+        properties_ui::header(
+            ui,
+            "Selection",
+            &format!("{places} places, {transitions} transitions, {arcs} arcs"),
+            paint_select,
+        );
         ui.label(
             RichText::new("Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.").weak(),
         );
@@ -1439,7 +1472,6 @@ impl App {
     /// The template of object `o`: its instances, and adding or leaving them.
     /// The panel of a reference place. Returns whether to delete it.
     fn reference_properties(&mut self, ui: &mut egui::Ui, id: PlaceId) -> bool {
-        ui.heading("Reference place");
         let original = self.net.resolve(id);
         let objects = object_names(&self.net);
         let original_name = self.net.qualified_place_name(original);
@@ -1448,23 +1480,28 @@ impl App {
             .filter(|&p| self.net.places[p.0 as usize].reference.is_none())
             .map(|p| (p, self.net.qualified_place_name(p)))
             .collect();
+        properties_ui::header(ui, "Reference place", &original_name, paint_place);
         let place = &mut self.net.places[id.0 as usize];
-        egui::Grid::new("reference").num_columns(2).show(ui, |ui| {
+        properties_ui::group(ui, "reference-place", "General", |ui| {
             ui.label("Stands for").on_hover_text(
                 "It shares the tokens of this place. In an instance of a template, each instance \
                  keeps its own choice of an outside place",
             );
-            egui::ComboBox::from_id_salt("reference-original")
-                .selected_text(original_name)
-                .show_ui(ui, |ui| {
-                    for (p, name) in &targets {
-                        ui.selectable_value(&mut place.reference, Some(*p), name);
-                    }
-                });
+            crate::tools_ui::field(ui, |ui| {
+                crate::tools_ui::dropdown("reference-original")
+                    .selected_text(original_name)
+                    .show_ui(ui, |ui| {
+                        for (p, name) in &targets {
+                            ui.selectable_value(&mut place.reference, Some(*p), name);
+                        }
+                    });
+            });
             ui.end_row();
             ui.label("Object");
             object_picker(ui, "reference-object", &objects, &mut place.object);
             ui.end_row();
+        });
+        properties_ui::group(ui, "reference-place", "Look", |ui| {
             ui.label("Label")
                 .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
             label_picker(ui, &mut place.label);
@@ -1510,15 +1547,17 @@ impl App {
             ui.label("Use in").on_hover_text(
                 "Adds a reference place to that object: it shares this place's tokens",
             );
-            egui::ComboBox::from_id_salt("reference-target")
-                .selected_text("another object…")
-                .show_ui(ui, |ui| {
-                    for (o, name) in &others {
-                        if ui.selectable_label(false, name).clicked() {
-                            chosen = Some(*o);
+            crate::tools_ui::field(ui, |ui| {
+                crate::tools_ui::dropdown("reference-target")
+                    .selected_text("another object…")
+                    .show_ui(ui, |ui| {
+                        for (o, name) in &others {
+                            if ui.selectable_label(false, name).clicked() {
+                                chosen = Some(*o);
+                            }
                         }
-                    }
-                });
+                    });
+            });
         });
         if let Some(object) = chosen {
             let reference = diagram::add_reference(&mut self.net, place, Some(object));
@@ -1529,7 +1568,6 @@ impl App {
 
     /// The panel of a Petri object. Returns whether to delete it with its nodes.
     fn object_properties(&mut self, ui: &mut egui::Ui, o: ObjectId) -> bool {
-        ui.heading("Petri object");
         let members = diagram::members(&self.net, o);
         let inner = self.net.children(Some(o)).len();
         let mut parent = self.net.objects[o.0 as usize].parent;
@@ -1541,9 +1579,10 @@ impl App {
             .filter(|&(id, _)| !self.net.within(id, o))
             .collect();
         let object = &mut self.net.objects[o.0 as usize];
-        egui::Grid::new("object").num_columns(2).show(ui, |ui| {
+        properties_ui::header(ui, "Petri object", &object.name, paint_object);
+        properties_ui::group(ui, "petri-object", "General", |ui| {
             ui.label("Name");
-            ui.text_edit_singleline(&mut object.name);
+            crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut object.name));
             ui.end_row();
             ui.label("Inside").on_hover_text(
                 "The object it lies in. Nesting groups objects; it does not change the firing \
@@ -1551,15 +1590,19 @@ impl App {
             );
             parent_picker(ui, &choices, &mut parent);
             ui.end_row();
+        });
+        properties_ui::group(ui, "petri-object", "Choice", |ui| {
             ui.label("Priority").on_hover_text(
                 "When transitions of different objects compete for a token, the object with the \
                  higher priority goes first; then the transitions' own priorities decide",
             );
-            ui.add(egui::DragValue::new(&mut object.priority).speed(0.1));
+            crate::tools_ui::number(ui, egui::DragValue::new(&mut object.priority).speed(0.1));
             ui.end_row();
+        });
+        properties_ui::group(ui, "petri-object", "Look", |ui| {
             ui.label("Folded")
                 .on_hover_text("Draw it as one box (double-click its name to switch)");
-            ui.checkbox(&mut object.collapsed, "");
+            crate::tools_ui::check(ui, &mut object.collapsed, "");
             ui.end_row();
         });
         self.net.objects[o.0 as usize].parent = parent;
@@ -1801,14 +1844,16 @@ fn parent_picker(ui: &mut egui::Ui, choices: &[(ObjectId, String)], value: &mut 
     let current = value
         .and_then(|p| choices.iter().find(|(id, _)| *id == p))
         .map_or(TOP, |(_, name)| name.as_str());
-    egui::ComboBox::from_id_salt("object-parent")
-        .selected_text(current)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(value, None, TOP);
-            for (id, name) in choices {
-                ui.selectable_value(value, Some(*id), name);
-            }
-        });
+    crate::tools_ui::field(ui, |ui| {
+        crate::tools_ui::dropdown("object-parent")
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(value, None, TOP);
+                for (id, name) in choices {
+                    ui.selectable_value(value, Some(*id), name);
+                }
+            });
+    });
 }
 
 /// Choice of the object a node belongs to.
@@ -1816,15 +1861,17 @@ fn object_picker(ui: &mut egui::Ui, salt: &str, objects: &[String], value: &mut 
     let current = value
         .and_then(|o| objects.get(o.0 as usize))
         .map_or("none", String::as_str);
-    egui::ComboBox::from_id_salt(salt)
-        .selected_text(current)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(value, None, "none");
-            for (i, name) in objects.iter().enumerate() {
-                let id = ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
-                ui.selectable_value(value, Some(id), name);
-            }
-        });
+    crate::tools_ui::field(ui, |ui| {
+        crate::tools_ui::dropdown(salt)
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(value, None, "none");
+                for (i, name) in objects.iter().enumerate() {
+                    let id = ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
+                    ui.selectable_value(value, Some(id), name);
+                }
+            });
+    });
 }
 
 fn label_picker(ui: &mut egui::Ui, value: &mut LabelPosition) {
@@ -1846,13 +1893,20 @@ fn label_picker(ui: &mut egui::Ui, value: &mut LabelPosition) {
                     }
                     let color = visuals.fg_stroke.color;
                     match labels::direction(position) {
-                        Some(dir) => draw_picker_arrow(ui.painter(), rect.center(), dir, color),
+                        Some(dir) => {
+                            let (icon, quarters) = picker_arrow(dir);
+                            let square = egui::Rect::from_center_size(
+                                rect.center(),
+                                egui::Vec2::splat(16.0),
+                            );
+                            crate::icons::paint_turned(ui.painter(), icon, square, color, quarters);
+                        }
                         None => {
                             ui.painter().text(
                                 rect.center(),
                                 egui::Align2::CENTER_CENTER,
-                                "auto",
-                                egui::TextStyle::Small.resolve(ui.style()),
+                                "A",
+                                egui::FontId::proportional(13.0),
                                 color,
                             );
                         }
@@ -1864,25 +1918,28 @@ fn label_picker(ui: &mut egui::Ui, value: &mut LabelPosition) {
     });
 }
 
-/// A short arrow from the cell's centre outwards, pointing along `dir`.
-fn draw_picker_arrow(
-    painter: &egui::Painter,
-    center: egui::Pos2,
-    dir: egui::Vec2,
-    color: egui::Color32,
-) {
-    let dir = dir.normalized();
-    let normal = dir.rot90();
-    let tail = center - dir * 6.0;
-    let tip = center + dir * 7.0;
-    let base = tip - dir * 5.0;
-    let stroke = egui::Stroke::new(1.5, color);
-    painter.line_segment([tail, base], stroke);
-    painter.add(egui::Shape::convex_polygon(
-        vec![tip, base + normal * 3.5, base - normal * 3.5],
-        color,
-        egui::Stroke::NONE,
-    ));
+/// The arrow icon for a label direction (a unit step: -1, 0 or 1 on each axis) and how many
+/// quarter turns clockwise it takes: the straight arrow points up, the diagonal one up and right.
+fn picker_arrow(dir: egui::Vec2) -> (crate::icons::Icon, usize) {
+    let diagonal = dir.x != 0.0 && dir.y != 0.0;
+    let icon = if diagonal {
+        crate::icons::ARROW_DIAGONAL
+    } else {
+        crate::icons::ARROW
+    };
+    // Clockwise from up (or up and right): up, right, down, left.
+    #[expect(clippy::cast_possible_truncation, reason = "-1, 0 or 1")]
+    let step = (
+        dir.x.signum() as i8 * i8::from(dir.x != 0.0),
+        dir.y.signum() as i8 * i8::from(dir.y != 0.0),
+    );
+    let quarters = match step {
+        (0 | 1, -1) => 0,
+        (1, 0 | 1) => 1,
+        (0 | -1, 1) => 2,
+        _ => 3,
+    };
+    (icon, quarters)
 }
 
 fn shortcut_button(ui: &mut egui::Ui, text: &str, shortcut: &KeyboardShortcut) -> egui::Response {
@@ -1960,8 +2017,11 @@ impl eframe::App for App {
                 .exact_size(crate::tools_ui::BUTTON + 2.0 * f32::from(gap) + line)
                 .show(ui, |ui| self.tool_rail(ui));
         }
+        // The side panels keep the same margin at the top as at the sides.
+        let side = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(8));
         egui::Panel::left("templates")
             .resizable(true)
+            .frame(side)
             .default_size(180.0)
             .show(ui, |ui| self.templates_panel(ui));
         if self.tab.is_some() || !self.net.templates.is_empty() {
@@ -1969,6 +2029,7 @@ impl eframe::App for App {
         }
         egui::Panel::right("properties")
             .resizable(true)
+            .frame(side)
             .default_size(270.0)
             .show(ui, |ui| self.properties(ui));
         egui::CentralPanel::default()
@@ -1990,5 +2051,36 @@ impl eframe::App for App {
             self.history.commit(&self.document());
         }
         self.update_title(&ctx);
+    }
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use super::*;
+
+    #[test]
+    fn every_label_direction_gets_its_arrow_turned_its_way() {
+        use LabelPosition as L;
+        let expected = [
+            (L::North, false, 0),
+            (L::NorthEast, true, 0),
+            (L::East, false, 1),
+            (L::SouthEast, true, 1),
+            (L::South, false, 2),
+            (L::SouthWest, true, 2),
+            (L::West, false, 3),
+            (L::NorthWest, true, 3),
+        ];
+        for (position, diagonal, quarters) in expected {
+            let dir = labels::direction(position).unwrap();
+            let (icon, turns) = picker_arrow(dir);
+            let wanted = if diagonal {
+                crate::icons::ARROW_DIAGONAL
+            } else {
+                crate::icons::ARROW
+            };
+            assert!(icon == wanted, "{position:?}");
+            assert_eq!(turns, quarters, "{position:?}");
+        }
     }
 }
