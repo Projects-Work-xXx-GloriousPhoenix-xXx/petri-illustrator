@@ -1934,9 +1934,20 @@ impl eframe::App for App {
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         if self.mode == Mode::Edit {
+            // The buttons with the same gap on both sides: the panel's width is theirs, the two
+            // margins, and the separator line at its right edge.
+            let gap = crate::tools_ui::RAIL_GAP;
+            let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin {
+                left: gap,
+                right: gap,
+                top: 4,
+                bottom: 4,
+            });
+            let line = ui.visuals().widgets.noninteractive.bg_stroke.width;
             egui::Panel::left("tools")
                 .resizable(false)
-                .exact_size(48.0)
+                .frame(frame)
+                .exact_size(crate::tools_ui::BUTTON + 2.0 * f32::from(gap) + line)
                 .show(ui, |ui| self.tool_rail(ui));
         }
         egui::Panel::left("templates")

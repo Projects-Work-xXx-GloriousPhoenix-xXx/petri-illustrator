@@ -9,6 +9,7 @@ mod diagram;
 mod export;
 mod geometry;
 mod history;
+mod icons;
 mod labels;
 mod layout;
 mod mcp;
