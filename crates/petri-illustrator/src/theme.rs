@@ -11,6 +11,9 @@ pub(crate) fn strengthen_light(style: &mut egui::Style) {
     widgets.noninteractive.fg_stroke.color = Color32::from_gray(40);
     widgets.inactive.fg_stroke.color = Color32::from_gray(30);
     visuals.weak_text_color = Some(Color32::from_gray(100));
+    // Scroll bars drawn in the (now dark) text colour: faded, so they do not read as black bars.
+    style.spacing.scroll.active_handle_opacity = 0.35;
+    style.spacing.scroll.interact_handle_opacity = 0.55;
     // Borders: separators, frames and buttons get a visible edge.
     widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_gray(175));
     visuals.window_stroke = Stroke::new(1.0, Color32::from_gray(175));
