@@ -153,6 +153,8 @@ pub(crate) struct App {
     pub(crate) drag: Option<Drag>,
     /// First end of an arc drawn by two clicks.
     pub(crate) arc_from: Option<Node>,
+    /// The wheel of arc kinds while `A` is held (see [`crate::arc_wheel`]).
+    pub(crate) wheel: Option<crate::arc_wheel::Wheel>,
     pub(crate) fit_requested: bool,
     /// The origin of the grid is to be put in the middle of the canvas.
     pub(crate) home_requested: bool,
@@ -203,6 +205,7 @@ impl Default for App {
             view: View::default(),
             drag: None,
             arc_from: None,
+            wheel: None,
             fit_requested: false,
             home_requested: false,
             show_zero_parameters: false,
