@@ -2005,6 +2005,15 @@ impl App {
         if document.objects[o].template.is_some() {
             return Err(format!("o{o} is an instance already"));
         }
+        let nodes = crate::diagram::object_nodes(&document, ObjectId(index(o)));
+        let problems = crate::diagram::unfinished(&document, &self.registry, &nodes);
+        if !problems.is_empty() {
+            return Err(format!(
+                "o{o} is not a finished Petri object: {}. Every transition needs an input arc \
+                 that consumes tokens and an output arc; every place needs an arc",
+                problems.join("; ")
+            ));
+        }
         let (index, carried) = crate::templates::from_object(&mut document, ObjectId(index(o)))
             .ok_or("the object could not become a template")?;
         if let Some(name) = text(args, "name") {
@@ -2563,6 +2572,28 @@ mod tests {
         let undone = call(&mut app, "undo_model", json!({})).unwrap();
         assert_eq!(undone["steps"], 1);
         assert_eq!(app.document(), before);
+    }
+
+    #[test]
+    fn an_unfinished_object_makes_no_template() {
+        let mut app = built();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [
+                    { "op": "add_place", "key": "$a", "name": "A", "x": 0, "y": 300 },
+                    { "op": "add_transition", "key": "$t", "name": "T", "x": 100, "y": 300 },
+                    { "op": "add_arc", "from": "$a", "to": "$t", "kind": "information" },
+                    { "op": "add_object", "name": "Half", "members": ["$a", "$t"] },
+                ],
+            }),
+        )
+        .unwrap();
+        let refused = call(&mut app, "make_template", json!({ "object": "Half" })).unwrap_err();
+        assert!(refused.contains("T takes no tokens"), "{refused}");
+        assert!(refused.contains("T puts no tokens out"), "{refused}");
+        assert!(app.document().template("Half").is_none());
     }
 
     #[test]

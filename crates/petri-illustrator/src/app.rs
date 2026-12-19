@@ -697,6 +697,15 @@ impl App {
             self.info("Select the nodes or objects of the object first.");
             return;
         }
+        // Only a finished net becomes an object; it may be changed freely after.
+        let mut all = nodes.clone();
+        for &o in &objects {
+            all.extend(diagram::object_nodes(&self.net, o));
+        }
+        if let Some(problem) = self.unfinished_text(&all) {
+            self.error(format!("Not a Petri object yet: {problem}."));
+            return;
+        }
         let object = diagram::group(&mut self.net, &objects, &nodes);
         self.select(Some(Selection::Object(object)));
         let path = self.net.object_path(object);
@@ -708,6 +717,12 @@ impl App {
         self.info(format!(
             "{path} made of {parts}. Drag its name to move it; double-click the name to fold it."
         ));
+    }
+
+    /// What keeps `nodes` from being a finished Petri object, as one sentence, or `None`.
+    pub(crate) fn unfinished_text(&self, nodes: &[Node]) -> Option<String> {
+        let problems = diagram::unfinished(&self.net, &self.registry, nodes);
+        (!problems.is_empty()).then(|| problems.join("; "))
     }
 
     /// Selects just `item`, or nothing.

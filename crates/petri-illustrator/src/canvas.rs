@@ -163,6 +163,7 @@ impl App {
 
         self.keyboard(ui, rect, pointer);
         self.pointer(ui, &response, tf, tolerance);
+        self.context_menu(&response);
 
         // Recompute after the edits above, so the frame shows the new state.
         let paths = diagram::arc_paths(&self.net);
@@ -300,6 +301,53 @@ impl App {
         }
     }
 
+    /// The menu of a right click on the canvas: what can be done with the selection.
+    fn context_menu(&mut self, response: &egui::Response) {
+        if self.mode != Mode::Edit {
+            return;
+        }
+        egui::Popup::context_menu(response).show(|ui| {
+            let any = !self.selection.is_empty();
+            let item = |ui: &mut egui::Ui, enabled: bool, text: &str, keys: &str| {
+                ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(keys))
+            };
+            if item(ui, any, "Make Petri object", "Ctrl+G")
+                .on_hover_text("Put the selected nodes and objects into a new Petri object")
+                .clicked()
+            {
+                self.make_object();
+                ui.close();
+            }
+            let arrange = if any {
+                "Arrange selection"
+            } else {
+                "Arrange net"
+            };
+            if item(ui, true, arrange, "Ctrl+L").clicked() {
+                self.arrange();
+                ui.close();
+            }
+            ui.separator();
+            if item(ui, any, "Copy", "Ctrl+C").clicked() {
+                self.copy(ui.ctx());
+                ui.close();
+            }
+            if item(ui, any, "Duplicate", "Ctrl+D").clicked() {
+                self.duplicate();
+                ui.close();
+            }
+            if item(ui, true, "Select all", "Ctrl+A").clicked() {
+                self.selection = diagram::select_all(&self.net);
+                ui.close();
+            }
+            ui.separator();
+            if item(ui, any, "Delete", "Del").clicked() {
+                self.delete_selection();
+                ui.close();
+            }
+        });
+    }
+
     /// Copies the selected nodes and the arcs between them to the clipboard, as native JSON.
     fn copy(&mut self, ctx: &egui::Context) -> bool {
         let fragment = diagram::extract(&self.net, &self.selection);
@@ -364,6 +412,16 @@ impl App {
         };
 
         let shift = ui.input(|i| i.modifiers.shift);
+
+        // A right click on something not selected selects it, for the menu to act on.
+        if response.secondary_clicked()
+            && self.mode == Mode::Edit
+            && let Some(at) = response.interact_pointer_pos()
+            && let Some(item) = hit(self, at)
+            && !self.selection.contains(&item)
+        {
+            self.select(Some(item));
+        }
 
         // Start of a drag.
         if response.drag_started_by(PointerButton::Middle)

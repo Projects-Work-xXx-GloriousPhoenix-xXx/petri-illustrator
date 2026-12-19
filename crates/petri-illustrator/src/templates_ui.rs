@@ -1,11 +1,39 @@
 //! The templates panel, the tabs above the canvas, and the panels of templates and instances.
 
 use eframe::egui::{self, RichText};
-use petri_core::{Direction, Net, ObjectId, ParameterTarget, ParameterValue, PlaceId, Template};
+use petri_core::{
+    Direction, Net, ObjectId, ParameterTarget, ParameterValue, PlaceId, Template, TransitionId,
+};
 
 use crate::app::{App, Mode};
 use crate::diagram::{self, Node, Selection};
 use crate::templates;
+
+/// What "From object" makes a template of.
+#[derive(Clone, Copy)]
+enum TemplateSource {
+    /// A Petri object that is not an instance.
+    Object(ObjectId),
+    /// The selected nodes and objects, made one object first.
+    Selection,
+    /// With nothing selected: the nodes in no object, made one object first.
+    Loose,
+}
+
+/// What keeps `template` from being a finished Petri object, as one sentence, or `None`.
+fn template_unfinished(
+    registry: &petri_core::ArcKindRegistry,
+    template: &Template,
+) -> Option<String> {
+    let nodes = diagram::all_nodes(&template.net);
+    let problems = diagram::unfinished(&template.net, registry, &nodes);
+    (!problems.is_empty()).then(|| problems.join("; "))
+}
+
+/// A node's index as its id.
+fn index_u32(i: usize) -> u32 {
+    u32::try_from(i).unwrap_or(u32::MAX)
+}
 
 /// What is dragged from the Templates panel: a template of the net, or of the library.
 #[derive(Debug, Clone, Copy)]
@@ -37,7 +65,8 @@ impl App {
 
     pub(crate) fn templates_panel(&mut self, ui: &mut egui::Ui) {
         use crate::tools_ui::{
-            list_row, paint_bookmark, paint_plus, quiet_button, row_icons, section_heading,
+            list_row, paint_bookmark, paint_cross, paint_plus, quiet_button, row_icons,
+            section_heading,
         };
         ui.spacing_mut().item_spacing.y = 2.0;
         section_heading(
@@ -70,29 +99,32 @@ impl App {
                 self.new_template();
             }
             ui.label(RichText::new("·").weak());
-            let object = match self.selection.as_slice() {
-                [Selection::Object(o)] if self.tab.is_none() => Some(*o),
-                _ => None,
-            };
-            let plain = object.filter(|&o| {
-                self.net
-                    .objects
-                    .get(o.0 as usize)
-                    .is_some_and(|x| x.template.is_none())
-                    && !templates::inside_instance(&self.net, o)
-            });
-            if quiet_button(ui, editing && plain.is_some(), "From object")
-                .on_hover_text(
+            let source = self.template_source();
+            let hint = match &source {
+                Some(TemplateSource::Object(_)) => {
                     "A template made of the selected Petri object, which becomes its first \
-                     instance. Places of other objects it uses become inputs",
-                )
+                     instance. Places of other objects it uses become inputs"
+                }
+                Some(TemplateSource::Selection) => {
+                    "A template made of what is selected: it becomes a Petri object, the \
+                     template's first instance. Places of other objects it uses become inputs"
+                }
+                Some(TemplateSource::Loose) => {
+                    "A template made of the nodes that are in no Petri object: they become one, \
+                     the template's first instance"
+                }
+                None => "",
+            };
+            if quiet_button(ui, editing && source.is_some(), "From object")
+                .on_hover_text(hint)
                 .on_disabled_hover_text(
-                    "A template made of a Petri object: select one that is not an instance",
+                    "A template made of a Petri object, or of the selected nodes: select some \
+                     that are not in a template instance, on the Net tab",
                 )
                 .clicked()
-                && let Some(o) = plain
+                && let Some(source) = source
             {
-                self.template_from_object(o);
+                self.template_from(source);
             }
         });
         for (i, (name, count)) in names.iter().enumerate() {
@@ -116,7 +148,20 @@ impl App {
                     "Place an instance in the middle of the net",
                 ),
                 (paint_bookmark, keep),
+                (
+                    paint_cross,
+                    "Delete the template; its instances stay, as plain objects",
+                ),
             ];
+            let mut delete = false;
+            egui::Popup::context_menu(&row).show(|ui| {
+                if ui
+                    .add_enabled(editing, egui::Button::new("Delete template"))
+                    .clicked()
+                {
+                    delete = true;
+                }
+            });
             match row_icons(ui, row.rect, id.with("icons"), &icons) {
                 Some(0) if editing => {
                     let at = if self.tab.is_none() {
@@ -130,6 +175,7 @@ impl App {
                     self.place_instance_at(i, at);
                 }
                 Some(1) => self.save_to_library(i),
+                Some(2) if editing => delete = true,
                 _ => {
                     let row = row.on_hover_text(format!(
                         "{count} instances. Click to open it in its tab and edit it; drag onto \
@@ -139,6 +185,11 @@ impl App {
                         self.open_tab(if open { None } else { Some(i) });
                     }
                 }
+            }
+            if delete {
+                self.delete_template(i);
+                // The rows after it have moved up; draw them next frame.
+                break;
             }
         }
         if names.is_empty() {
@@ -256,6 +307,12 @@ impl App {
             return;
         };
         let name = template.name.clone();
+        if let Some(problem) = template_unfinished(&self.registry, &template) {
+            self.error(format!(
+                "{name} is not finished, so it is not kept: {problem}."
+            ));
+            return;
+        }
         // The templates its instances are made of go along, for nets that lack them.
         for inner in templates::inner_templates(&document.templates, &name) {
             if let Some(t) = document.template(&inner).cloned() {
@@ -338,6 +395,12 @@ impl App {
     }
 
     fn template_from_object(&mut self, o: ObjectId) {
+        let nodes = diagram::object_nodes(&self.net, o);
+        if let Some(problem) = self.unfinished_text(&nodes) {
+            let name = self.net.objects[o.0 as usize].name.clone();
+            self.error(format!("{name} is not a finished Petri object: {problem}."));
+            return;
+        }
         let Some((index, carried)) = templates::from_object(&mut self.net, o) else {
             return;
         };
@@ -367,11 +430,28 @@ impl App {
             if ui.selectable_label(self.tab.is_none(), "Net").clicked() {
                 self.open_tab(None);
             }
+            let editing = self.mode == Mode::Edit;
             for (i, name) in names.iter().enumerate() {
                 let open = self.tab == Some(i);
                 let response = ui.selectable_label(open, format!("Template: {name}"));
-                if response.clicked() && self.mode == Mode::Edit {
+                if response.clicked() && editing {
                     self.open_tab(Some(i));
+                }
+                let mut delete = false;
+                egui::Popup::context_menu(&response).show(|ui| {
+                    if open && ui.button("Close tab").clicked() {
+                        self.open_tab(None);
+                    }
+                    if ui
+                        .add_enabled(editing, egui::Button::new("Delete template"))
+                        .clicked()
+                    {
+                        delete = true;
+                    }
+                });
+                if delete {
+                    self.delete_template(i);
+                    break;
                 }
             }
         });
@@ -386,6 +466,16 @@ impl App {
             return;
         };
         ui.heading("Template");
+        // While it is edited it may be unfinished; it says what is left.
+        let all = diagram::all_nodes(&self.net);
+        if let Some(problem) = self.unfinished_text(&all) {
+            ui.label(
+                RichText::new(format!(
+                    "Not finished, so it cannot be placed or kept yet: {problem}."
+                ))
+                .color(ui.visuals().warn_fg_color),
+            );
+        }
         let mut name = template.name.clone();
         ui.horizontal(|ui| {
             ui.label("Name");
@@ -467,12 +557,119 @@ impl App {
                 .on_hover_text("Its instances stay, as plain objects")
                 .clicked()
             {
-                self.open_tab(None);
-                templates::remove_template(&mut self.net, index);
-                self.synced = self.net.clone();
+                self.delete_template(index);
             }
         });
         ui.separator();
+    }
+
+    /// What "From object" would make a template of, if anything.
+    fn template_source(&self) -> Option<TemplateSource> {
+        if self.tab.is_some() || self.mode != Mode::Edit {
+            return None;
+        }
+        let net = &self.net;
+        // Not a node or an object inside an instance: those follow their template.
+        let free = |o: Option<ObjectId>| {
+            o.is_none_or(|o| {
+                net.objects
+                    .get(o.0 as usize)
+                    .is_some_and(|x| x.template.is_none())
+                    && !templates::inside_instance(net, o)
+            })
+        };
+        match self.selection.as_slice() {
+            [] => {
+                let places = net.places.iter().map(|p| p.object);
+                let transitions = net.transitions.iter().map(|t| t.object);
+                places
+                    .chain(transitions)
+                    .any(|o| o.is_none())
+                    .then_some(TemplateSource::Loose)
+            }
+            [Selection::Object(o)] => free(Some(*o)).then_some(TemplateSource::Object(*o)),
+            items => {
+                let mut any = false;
+                for item in items {
+                    match *item {
+                        Selection::Node(n) if n.exists(net) => {
+                            if !free(n.object(net)) {
+                                return None;
+                            }
+                            any = true;
+                        }
+                        Selection::Object(o) => {
+                            if (o.0 as usize) >= net.objects.len()
+                                || templates::inside_instance(net, o)
+                            {
+                                return None;
+                            }
+                            any = true;
+                        }
+                        _ => {}
+                    }
+                }
+                any.then_some(TemplateSource::Selection)
+            }
+        }
+    }
+
+    /// Makes a template of `source`: the object as it is, or a new object of the selection or
+    /// of the loose nodes first.
+    fn template_from(&mut self, source: TemplateSource) {
+        let object = match source {
+            TemplateSource::Object(o) => o,
+            TemplateSource::Selection | TemplateSource::Loose => {
+                let loose: Vec<Selection> = if matches!(source, TemplateSource::Loose) {
+                    let net = &self.net;
+                    let places = (0..net.places.len())
+                        .filter(|&i| net.places[i].object.is_none())
+                        .map(|i| Selection::Node(Node::Place(PlaceId(index_u32(i)))));
+                    let transitions = (0..net.transitions.len())
+                        .filter(|&i| net.transitions[i].object.is_none())
+                        .map(|i| Selection::Node(Node::Transition(TransitionId(index_u32(i)))));
+                    places.chain(transitions).collect()
+                } else {
+                    Vec::new()
+                };
+                let before = self.selection.clone();
+                if matches!(source, TemplateSource::Loose) {
+                    self.selection = loose;
+                }
+                self.make_object();
+                match self.selection.as_slice() {
+                    [Selection::Object(o)] => *o,
+                    _ => {
+                        // Not finished: make_object said why; the selection stays as it was.
+                        self.selection = before;
+                        return;
+                    }
+                }
+            }
+        };
+        self.template_from_object(object);
+    }
+
+    /// Deletes template `index` (closing its tab, or any other, first); its instances stay, as
+    /// plain objects.
+    fn delete_template(&mut self, index: usize) {
+        self.open_tab(None);
+        let Some(template) = self.net.templates.get(index) else {
+            return;
+        };
+        let name = template.name.clone();
+        let kept = templates::instances(&self.net, &name).len();
+        templates::remove_template(&mut self.net, index);
+        self.selection.clear();
+        self.synced = self.net.clone();
+        self.info(if kept == 0 {
+            format!("Deleted template {name} (Ctrl+Z brings it back).")
+        } else {
+            format!(
+                "Deleted template {name}; its {kept} instances stay, as plain objects (Ctrl+Z \
+                 brings it back)."
+            )
+        });
     }
 
     /// Renames a parameter, and the instances' values with it.
@@ -507,6 +704,16 @@ impl App {
     /// Adds an instance of template `index` on the net, centred at `at`, and selects it.
     pub(crate) fn place_instance_at(&mut self, index: usize, at: egui::Pos2) {
         if self.mode != Mode::Edit {
+            return;
+        }
+        if let Some(template) = self.document().templates.get(index)
+            && let Some(problem) = template_unfinished(&self.registry, template)
+        {
+            let name = template.name.clone();
+            self.error(format!(
+                "{name} is not finished, so it has no instances yet: {problem}. Open it and \
+                 finish it first."
+            ));
             return;
         }
         if let Some(tab) = self.tab {

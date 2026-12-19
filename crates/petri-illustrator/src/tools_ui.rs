@@ -388,15 +388,31 @@ pub(crate) fn section_heading(ui: &mut egui::Ui, title: &str, about: &str) {
 
 /// A small frameless button in the colour of supporting text, as in "+ New · From object".
 pub(crate) fn quiet_button(ui: &mut egui::Ui, enabled: bool, text: &str) -> egui::Response {
-    let ink = if enabled {
-        ui.visuals().text_color()
-    } else {
-        ui.visuals().weak_text_color()
-    };
-    ui.add_enabled(
-        enabled,
-        egui::Button::new(egui::RichText::new(text).color(ink)).frame(false),
-    )
+    // In a disabled scope when not enabled, so that its disabled hover text shows.
+    ui.add_enabled_ui(enabled, |ui| {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+        let size = galley.size() + Vec2::new(4.0, 2.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        if ui.is_rect_visible(rect) {
+            let visuals = ui.visuals();
+            // Lit in the accent under the pointer, like the icons of the rows.
+            let ink = if !enabled {
+                visuals.weak_text_color()
+            } else if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                visuals.hyperlink_color
+            } else {
+                visuals.text_color()
+            };
+            ui.painter()
+                .galley(rect.center() - galley.size() / 2.0, galley, ink);
+        }
+        response
+    })
+    .inner
 }
 
 /// The height of a row of a side list.
@@ -470,15 +486,14 @@ pub(crate) fn row_icons(
         right -= 20.0;
         let response = ui.interact(rect, id.with(k), Sense::click());
         let visuals = ui.visuals();
+        // Only the icon itself lights up, in the accent, under the pointer.
         let ink = if response.hovered() {
-            visuals.strong_text_color()
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            visuals.hyperlink_color
         } else {
             visuals.weak_text_color()
         };
-        // A patch of the row's colour under the icon, over long names.
-        ui.painter()
-            .rect_filled(rect.expand(2.0), 3.0, visuals.widgets.hovered.weak_bg_fill);
-        paint(ui.painter(), rect.shrink(2.0), ink);
+        paint(ui.painter(), rect.shrink(1.0), ink);
         if response.on_hover_text(hint).clicked() {
             clicked = Some(k);
         }
