@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod arc_wheel;
 mod canvas;
 mod diagram;
 mod export;
