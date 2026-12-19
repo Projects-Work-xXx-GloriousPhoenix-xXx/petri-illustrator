@@ -141,9 +141,10 @@ fn tools() -> Vec<Tool> {
 - add_place {key?, name?, tokens?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, values?, bind?}: parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
+- update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, values?, rotation?, bind?}: parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
+- show_view {view}: net, objects or folded. A model with objects has three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all three.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
@@ -218,6 +219,7 @@ fn tools() -> Vec<Tool> {
                         "y": { "type": "number" },
                         "name": { "type": "string" },
                         "values": { "type": "object", "description": "Parameter values by parameter name." },
+                        "rotation": { "type": "number", "description": "Degrees clockwise to turn the template's layout (as edit_model update rotation)." },
                         "into": { "type": "string", "description": "A template of the net to place the instance in, making it a composite template; without it, the net." },
                         "expected_revision": { "type": "string" },
                     },
@@ -267,7 +269,7 @@ fn tools() -> Vec<Tool> {
                 json!({
                     "type": "object",
                     "properties": {
-                        "view": { "type": "string", "enum": ["model", "net", "links", "template"], "default": "model" },
+                        "view": { "type": "string", "enum": ["model", "folded", "net", "links", "template"], "default": "model", "description": "Each in its own layout: model (objects open), folded (objects as boxes), net." },
                         "template": { "type": "string" },
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
                         "scale": { "type": "number", "minimum": 0.25, "maximum": 2, "default": 1 },
@@ -284,7 +286,7 @@ fn tools() -> Vec<Tool> {
                     "type": "object",
                     "properties": {
                         "folder": { "type": "string", "description": "An absolute path; made if missing." },
-                        "items": { "type": "array", "items": { "type": "string", "enum": ["net", "model", "links", "templates", "objects"] }, "default": ["net", "model", "templates"] },
+                        "items": { "type": "array", "items": { "type": "string", "enum": ["net", "model", "folded", "links", "templates", "objects"] }, "default": ["net", "model", "templates"] },
                         "format": { "type": "string", "enum": ["png", "svg"], "default": "png" },
                         "scale": { "type": "number", "minimum": 1, "maximum": 4, "default": 2 },
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
@@ -471,6 +473,7 @@ fn describe(net: &Net) -> Value {
                 "template": o.template,
                 "values": o.values,
                 "folded": o.collapsed,
+                "rotation": o.rotation,
                 "parent": o.parent.map(|p| format!("o{}", p.0)),
                 "members": members,
             })
@@ -1114,7 +1117,10 @@ fn apply(
             let item = batch.item(net, required(op, "item")?)?;
             let only_object_fields = op.as_object().is_some_and(|m| {
                 m.keys().all(|k| {
-                    ["op", "item", "name", "priority", "folded", "values"].contains(&k.as_str())
+                    [
+                        "op", "item", "name", "priority", "folded", "values", "rotation",
+                    ]
+                    .contains(&k.as_str())
                 })
             });
             if !(matches!(item, Item::Object(_)) && only_object_fields) {
@@ -1212,6 +1218,20 @@ fn apply(
                     if let Some(folded) = op.get("folded").and_then(Value::as_bool) {
                         net.objects[i].collapsed = folded;
                     }
+                    if let Some(degrees) = op.get("rotation") {
+                        let degrees = degrees
+                            .as_f64()
+                            .filter(|d| d.is_finite())
+                            .ok_or("`rotation` is a number of degrees")?;
+                        if net.objects[i].template.is_none() {
+                            return Err(format!(
+                                "{} is not a template instance: only instances turn",
+                                item.id()
+                            ));
+                        }
+                        #[allow(clippy::cast_possible_truncation)]
+                        crate::templates::rotate(net, ObjectId(index(i)), degrees as f32);
+                    }
                     match op.get("parent") {
                         None => {}
                         Some(Value::Null) => net.objects[i].parent = None,
@@ -1278,7 +1298,10 @@ fn apply(
                         nodes.extend(diagram::members(net, ObjectId(index(o))));
                     }
                     item => {
-                        guard(net, item)?;
+                        // The view of the net has a layout of its own, instances included.
+                        if net.view != petri_core::View::Net {
+                            guard(net, item)?;
+                        }
                         nodes.extend(item.node());
                     }
                 }
@@ -1359,6 +1382,12 @@ fn apply(
                 Node::Place(r).set_position(net, at(op)?);
             }
             batch.remember(op, Item::Place(r.0 as usize))?;
+        }
+        "show_view" => {
+            let name = required(op, "view")?;
+            let view = petri_core::View::named(name)
+                .ok_or_else(|| format!("unknown view `{name}`: net, objects or folded"))?;
+            crate::views::show(net, view);
         }
         "link" => {
             let reference = batch.place(net, required(op, "reference")?)?;
@@ -1552,6 +1581,7 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
         textbook: text(args, "style") != Some("canvas"),
         net: items.contains(&"net"),
         model: items.contains(&"model"),
+        folded: items.contains(&"folded"),
         objects: items.contains(&"objects"),
         templates: items.contains(&"templates") || items.contains(&"template"),
         scheme: items.contains(&"links"),
@@ -1813,6 +1843,7 @@ impl App {
             None => describe(&document),
         };
         v["revision"] = json!(revision(&document));
+        v["view"] = json!(document.view.name());
         v["file"] = json!(self.file().map(|p| p.display().to_string()));
         v["unsaved"] = json!(self.unsaved());
         v["templates"] = json!(
@@ -2019,6 +2050,10 @@ impl App {
         let o = object.0 as usize;
         if let Some(new_name) = text(args, "name") {
             new_name.clone_into(&mut document.objects[o].name);
+        }
+        if let Some(degrees) = args.get("rotation").and_then(Value::as_f64) {
+            #[allow(clippy::cast_possible_truncation)]
+            crate::templates::rotate(&mut document, object, degrees as f32);
         }
         if let Some(values) = args.get("values") {
             let mut batch = Batch::new(&document, false);
@@ -2253,6 +2288,7 @@ impl App {
                 ("templates", Some(name.to_owned()))
             }
             "net" => ("net", None),
+            "folded" if !document.objects.is_empty() => ("folded", None),
             "links" => ("links", None),
             _ if document.objects.is_empty() => ("net", None),
             _ => ("model", None),
@@ -2321,7 +2357,8 @@ pub(crate) fn export_files(model: &str, folder: &str) -> Result<Vec<String>, Str
     let ctx = egui::Context::default();
     let mut result = None;
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        let args = json!({ "folder": folder, "format": "svg", "items": ["net", "model"] });
+        let args =
+            json!({ "folder": folder, "format": "svg", "items": ["net", "model", "folded"] });
         result = Some(app.run_tool(ui.ctx(), "export_pictures", &args));
     });
     output.textures_delta.clear();
@@ -2487,6 +2524,59 @@ mod tests {
         assert_eq!(net.place_name(net.resolve(reference)), "Position 1");
         // Statistics name the shared place once, by the place it stands for.
         assert_eq!(net.qualified_place_name(reference), "Server.Position 1");
+    }
+
+    #[test]
+    fn a_template_input_keeps_the_name_of_its_reference() {
+        let mut app = built();
+        let r = rev(&app);
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        let out = model["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["reference_to"].is_string())
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let generator = model["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["name"] == "Generator")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "expected_revision": r,
+                "operations": [{ "op": "update", "item": out, "name": "Out" }],
+            }),
+        )
+        .unwrap();
+        call(
+            &mut app,
+            "make_template",
+            json!({ "object": generator, "name": "Source" }),
+        )
+        .unwrap();
+        let template = call(&mut app, "get_model", json!({ "template": "Source" })).unwrap();
+        let names: Vec<&str> = template["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        assert!(names.contains(&"Out"), "{names:?}");
+        // The instance still calls it Out, and it still stands for Queue.
+        let net = app.document();
+        let i = out.trim_start_matches('p').parse::<usize>().unwrap();
+        assert_eq!(net.place_name(diagram::place_id(i)), "Out");
+        assert_eq!(net.place_name(net.resolve(diagram::place_id(i))), "Queue");
     }
 
     #[test]

@@ -35,6 +35,8 @@ pub(crate) enum Group {
     Net,
     /// The Petri-object model, in the folder itself.
     Model,
+    /// The Petri-object model with its objects folded, in the folder itself.
+    Folded,
     /// The scheme of links between the objects, in the folder itself.
     Scheme,
     /// A Petri object, in `objects/`.
@@ -46,7 +48,7 @@ pub(crate) enum Group {
 impl Group {
     fn folder(self) -> Option<&'static str> {
         match self {
-            Self::Net | Self::Model | Self::Scheme => None,
+            Self::Net | Self::Model | Self::Folded | Self::Scheme => None,
             Self::Object => Some("objects"),
             Self::Template => Some("templates"),
         }
@@ -498,9 +500,10 @@ pub(crate) struct Settings {
     pub(crate) textbook: bool,
     /// The Petri net the model stands for: references fused into their places, no objects.
     pub(crate) net: bool,
-    /// The Petri-object model: objects in frames, links between them.
+    /// The Petri-object model: objects in frames, links between them (its view of the objects).
     pub(crate) model: bool,
-    pub(crate) unfold: bool,
+    /// The Petri-object model folded: objects as boxes (its folded view).
+    pub(crate) folded: bool,
     pub(crate) objects: bool,
     pub(crate) templates: bool,
     pub(crate) scheme: bool,
@@ -516,7 +519,7 @@ impl Default for Settings {
             textbook: true,
             net: true,
             model: true,
-            unfold: false,
+            folded: false,
             objects: false,
             templates: true,
             scheme: false,
@@ -602,6 +605,7 @@ pub(crate) fn layout(
             let name = match picture.group {
                 Group::Net => "petri-net",
                 Group::Model => "petri-object-model",
+                Group::Folded => "petri-object-model-folded",
                 Group::Scheme => "object-links",
                 Group::Object | Group::Template => picture.name.as_str(),
             };
@@ -1194,11 +1198,11 @@ impl crate::app::App {
                     "The objects in their frames, with dashed lines from each reference place \
                      to its place",
                 );
-                ui.add_enabled_ui(settings.model && objects > 0, |ui| {
-                    ui.indent("model-options", |ui| {
-                        ui.checkbox(&mut settings.unfold, "Unfold folded objects");
-                    });
-                });
+                ui.add_enabled(
+                    objects > 0,
+                    egui::Checkbox::new(&mut settings.folded, "The Petri-object model, folded"),
+                )
+                .on_hover_text("The objects as boxes, laid out as in the Folded view");
                 ui.add_enabled(
                     objects > 0,
                     egui::Checkbox::new(
@@ -1246,6 +1250,7 @@ impl crate::app::App {
                 ui.separator();
                 let count = usize::from(settings.net)
                     + usize::from(settings.model && objects > 0)
+                    + usize::from(settings.folded && objects > 0)
                     + if settings.objects && objects > 0 {
                         objects
                     } else {
@@ -1338,24 +1343,25 @@ impl crate::app::App {
             self.stash.take(),
             self.tab.take(),
         );
-        let mut unfolded = document.clone();
-        for object in &mut unfolded.objects {
-            object.collapsed = false;
-        }
+        // Each picture of the model is drawn in its own view, with its own layout.
+        let unfolded = crate::views::in_view(document, petri_core::View::Objects);
         let mut pictures = Vec::new();
         if settings.net {
-            self.net = fused(document);
+            self.net = fused(&crate::views::in_view(document, petri_core::View::Net));
+            // Fused, the net has no references to hide: draw it as a plain net.
+            self.net.view = petri_core::View::Objects;
             let picture = self.picture(ctx, "", None, settings.textbook, false);
             pictures.extend(picture.map(|p| p.in_group(Group::Net)));
         }
         if settings.model && has_objects {
-            self.net = if settings.unfold {
-                unfolded.clone()
-            } else {
-                document.clone()
-            };
+            self.net = unfolded.clone();
             let picture = self.picture(ctx, "model", None, settings.textbook, true);
             pictures.extend(picture.map(|p| p.in_group(Group::Model)));
+        }
+        if settings.folded && has_objects {
+            self.net = crate::views::in_view(document, petri_core::View::Folded);
+            let picture = self.picture(ctx, "folded", None, settings.textbook, true);
+            pictures.extend(picture.map(|p| p.in_group(Group::Folded)));
         }
         if settings.objects && has_objects {
             self.net = unfolded.clone();
@@ -1440,6 +1446,7 @@ impl crate::app::App {
             let name = match only.group {
                 Group::Net => file_name(&[&base], extension),
                 Group::Model => file_name(&[&base, "model"], extension),
+                Group::Folded => file_name(&[&base, "model", "folded"], extension),
                 Group::Scheme => file_name(&[&base, "links"], extension),
                 Group::Object => file_name(&[&base, &only.name], extension),
                 Group::Template => file_name(&[&base, "template", &only.name], extension),

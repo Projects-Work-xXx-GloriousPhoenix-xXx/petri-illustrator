@@ -26,6 +26,7 @@ mod templates;
 mod templates_ui;
 mod theme;
 mod tools_ui;
+mod views;
 
 use eframe::egui;
 

@@ -106,8 +106,12 @@ impl Node {
         }
     }
 
-    /// False inside a collapsed object, or inside an object inside one.
+    /// False inside a collapsed object, or inside an object inside one; in the view of the net,
+    /// false for a reference place (it lies under the place it stands for).
     pub(crate) fn visible(self, net: &Net) -> bool {
+        if net.view == petri_core::View::Net {
+            return !matches!(self, Self::Place(id) if net.places[id.0 as usize].reference.is_some());
+        }
         self.folded_into(net).is_none()
     }
 
@@ -173,8 +177,12 @@ pub(crate) fn nodes_within(net: &Net, o: ObjectId) -> Vec<Node> {
         .collect()
 }
 
-/// The outermost collapsed object among `o` and the objects around it.
+/// The outermost collapsed object among `o` and the objects around it. The view of the net has
+/// no objects to fold.
 pub(crate) fn folded(net: &Net, o: ObjectId) -> Option<ObjectId> {
+    if net.view == petri_core::View::Net {
+        return None;
+    }
     std::iter::once(o)
         .chain(net.ancestors(o))
         .rfind(|x| net.objects.get(x.0 as usize).is_some_and(|x| x.collapsed))
@@ -221,7 +229,11 @@ fn member_bounds(net: &Net, o: ObjectId) -> Option<Rect> {
 
 /// Frames of the objects that have nodes, outer ones first (later ones on top). An object's
 /// frame holds the frames of the objects inside it; nothing inside a collapsed object has one.
+/// The view of the net has none.
 pub(crate) fn frames(net: &Net) -> Vec<Frame> {
+    if net.view == petri_core::View::Net {
+        return Vec::new();
+    }
     let id = |i: usize| ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
     let depth: Vec<usize> = (0..net.objects.len())
         .map(|i| net.ancestors(id(i)).len())
@@ -533,6 +545,30 @@ fn join(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
         reference: from,
         place: to,
     }
+}
+
+/// Whether the priority of `t` decides a conflict: another transition with a different priority
+/// takes tokens from a place `t` takes from (the same place through reference places too).
+pub(crate) fn priority_decides(net: &Net, t: TransitionId) -> bool {
+    let takes = |a: &Arc| a.direction == Direction::Input && a.kind == "standard";
+    let Some(own) = net.transitions.get(t.0 as usize).map(|x| x.priority) else {
+        return false;
+    };
+    let mine: Vec<PlaceId> = net
+        .arcs
+        .iter()
+        .filter(|a| a.transition == t && takes(a))
+        .map(|a| net.resolve(a.place))
+        .collect();
+    net.arcs.iter().any(|a| {
+        a.transition != t
+            && takes(a)
+            && mine.contains(&net.resolve(a.place))
+            && net
+                .transitions
+                .get(a.transition.0 as usize)
+                .is_some_and(|x| x.priority != own)
+    })
 }
 
 /// What drawing a line from one place to another did. Places are linked through reference
@@ -1041,6 +1077,7 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
         net.places.push(petri_core::Place {
             name,
             position: shifted(place.position),
+            layouts: petri_core::Layouts::default(),
             reference,
             object,
             ..place.clone()
@@ -1056,6 +1093,7 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
         net.transitions.push(petri_core::Transition {
             name,
             position: shifted(transition.position),
+            layouts: petri_core::Layouts::default(),
             object,
             ..transition.clone()
         });
@@ -1589,6 +1627,27 @@ mod tests {
                 place: b
             }
         );
+    }
+
+    #[test]
+    fn a_priority_decides_where_transitions_of_other_priorities_take_the_same_place() {
+        let mut net = Net::new("conflict");
+        let position = net.add_place("Position", 0);
+        let free = net.add_place("Free", 1);
+        let process = net.add_transition("Processing", 1);
+        let moving = net.add_transition("Moving", 0);
+        let other = net.add_transition("Other", 0);
+        net.add_input(position, process, 1, "standard");
+        net.add_input(free, process, 1, "standard");
+        net.add_input(position, moving, 1, "standard");
+        net.add_input(free, other, 1, "information");
+        assert!(priority_decides(&net, moving));
+        assert!(priority_decides(&net, process));
+        // Only reading Free: no conflict.
+        assert!(!priority_decides(&net, other));
+        // Equal priorities: nothing to decide.
+        net.transitions[process.0 as usize].priority = 0;
+        assert!(!priority_decides(&net, moving));
     }
 
     #[test]
