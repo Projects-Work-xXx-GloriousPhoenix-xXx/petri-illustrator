@@ -1533,3 +1533,188 @@ mod tests {
         );
     }
 }
+
+/// A node's index as its id.
+fn node_id(i: usize) -> u32 {
+    u32::try_from(i).unwrap_or(u32::MAX)
+}
+
+/// Every node of `net`.
+pub(crate) fn all_nodes(net: &Net) -> Vec<Node> {
+    let places = (0..net.places.len()).map(|i| Node::Place(PlaceId(node_id(i))));
+    let transitions =
+        (0..net.transitions.len()).map(|i| Node::Transition(TransitionId(node_id(i))));
+    places.chain(transitions).collect()
+}
+
+/// The nodes of `object` and of the objects inside it.
+pub(crate) fn object_nodes(net: &Net, object: ObjectId) -> Vec<Node> {
+    let inside = |o: Option<ObjectId>| o.is_some_and(|o| net.within(o, object));
+    let places = (0..net.places.len())
+        .filter(|&i| inside(net.places[i].object))
+        .map(|i| Node::Place(PlaceId(node_id(i))));
+    let transitions = (0..net.transitions.len())
+        .filter(|&i| inside(net.transitions[i].object))
+        .map(|i| Node::Transition(TransitionId(node_id(i))));
+    places.chain(transitions).collect()
+}
+
+/// What keeps `nodes` from being a finished Petri object, in words, or nothing. A finished one
+/// has nodes; every transition takes tokens by an input arc that consumes them (an information,
+/// inhibitor, hold or dynamic-priority arc takes none) and puts tokens out by an output arc;
+/// every place has an arc, or is used through a reference place that has one.
+pub(crate) fn unfinished(
+    net: &Net,
+    registry: &petri_core::ArcKindRegistry,
+    nodes: &[Node],
+) -> Vec<String> {
+    if nodes.is_empty() {
+        return vec!["it has no places or transitions".to_owned()];
+    }
+    let takes = |a: &Arc| {
+        a.direction == Direction::Input
+            && registry
+                .get(&a.kind)
+                .is_some_and(|k| k.consumes(a.weight, u64::MAX) > 0)
+    };
+    let mut no_input = Vec::new();
+    let mut no_output = Vec::new();
+    let mut loose = Vec::new();
+    for &node in nodes {
+        match node {
+            Node::Transition(t) => {
+                let Some(transition) = net.transitions.get(t.0 as usize) else {
+                    continue;
+                };
+                let arcs = || net.arcs.iter().filter(|a| a.transition == t);
+                if !arcs().any(takes) {
+                    no_input.push(transition.name.clone());
+                }
+                if !arcs().any(|a| a.direction == Direction::Output) {
+                    no_output.push(transition.name.clone());
+                }
+            }
+            Node::Place(p) => {
+                let Some(place) = net.places.get(p.0 as usize) else {
+                    continue;
+                };
+                // A reference place and the place it stands for are one place.
+                let real = place.reference.unwrap_or(p);
+                let same = |q: PlaceId| {
+                    q == real
+                        || net.places.get(q.0 as usize).and_then(|x| x.reference) == Some(real)
+                };
+                if !net.arcs.iter().any(|a| same(a.place)) {
+                    loose.push(place.name.clone());
+                }
+            }
+        }
+    }
+    let list = |names: &[String]| names.join(", ");
+    let mut problems = Vec::new();
+    if !no_input.is_empty() {
+        problems.push(format!(
+            "{} {} no tokens (an input arc that consumes them, not an information or a special one)",
+            list(&no_input),
+            if no_input.len() == 1 { "takes" } else { "take" }
+        ));
+    }
+    if !no_output.is_empty() {
+        problems.push(format!(
+            "{} {} no tokens out (an output arc)",
+            list(&no_output),
+            if no_output.len() == 1 { "puts" } else { "put" }
+        ));
+    }
+    if !loose.is_empty() {
+        problems.push(format!(
+            "{} {} connected to nothing",
+            list(&loose),
+            if loose.len() == 1 { "is" } else { "are" }
+        ));
+    }
+    problems
+}
+
+#[cfg(test)]
+mod unfinished_tests {
+    use super::*;
+    use petri_core::ArcKindRegistry;
+
+    fn arc(place: u32, transition: u32, direction: Direction, kind: &str) -> Arc {
+        Arc {
+            place: PlaceId(place),
+            transition: TransitionId(transition),
+            direction,
+            weight: 1,
+            kind: kind.to_owned(),
+            weight_symbol: None,
+        }
+    }
+
+    /// P0 → T0 → P1, all in no object.
+    fn chain() -> Net {
+        let mut net = Net::default();
+        net.add_place("P0", 1);
+        net.add_place("P1", 0);
+        net.add_transition("T0", 0);
+        net.arcs.push(arc(0, 0, Direction::Input, "standard"));
+        net.arcs.push(arc(1, 0, Direction::Output, "standard"));
+        net
+    }
+
+    fn all(net: &Net) -> Vec<Node> {
+        all_nodes(net)
+    }
+
+    #[test]
+    fn a_chain_is_finished() {
+        let net = chain();
+        assert!(unfinished(&net, &ArcKindRegistry::with_builtins(), &all(&net)).is_empty());
+    }
+
+    #[test]
+    fn nothing_is_not_an_object() {
+        let net = Net::default();
+        assert_eq!(
+            unfinished(&net, &ArcKindRegistry::with_builtins(), &[]).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn nodes_without_arcs_are_named() {
+        let mut net = Net::default();
+        net.add_place("P1", 0);
+        net.add_place("P2", 0);
+        net.add_transition("T1", 0);
+        let problems = unfinished(&net, &ArcKindRegistry::with_builtins(), &all(&net));
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert!(problems[0].starts_with("T1 takes no tokens"));
+        assert!(problems[1].starts_with("T1 puts no tokens out"));
+        assert!(problems[2].starts_with("P1, P2 are connected to nothing"));
+    }
+
+    #[test]
+    fn an_arc_that_takes_nothing_is_no_input() {
+        let registry = ArcKindRegistry::with_builtins();
+        for kind in ["information", "inhibitor", "hold", "dynamic-priority"] {
+            let mut net = chain();
+            net.arcs[0].kind = kind.to_owned();
+            let problems = unfinished(&net, &registry, &all(&net));
+            assert_eq!(problems.len(), 1, "{kind}: {problems:?}");
+            assert!(problems[0].starts_with("T0 takes no tokens"), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_place_used_through_a_reference_is_connected() {
+        let mut net = chain();
+        // P2 has no arc of its own; the reference R stands for it and has one.
+        net.add_place("P2", 0);
+        let r = net.add_place("R", 0);
+        net.places[r.0 as usize].reference = Some(PlaceId(2));
+        net.arcs.push(arc(r.0, 0, Direction::Input, "standard"));
+        assert!(unfinished(&net, &ArcKindRegistry::with_builtins(), &all(&net)).is_empty());
+    }
+}

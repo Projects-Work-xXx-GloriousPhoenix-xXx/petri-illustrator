@@ -9,6 +9,7 @@ mod diagram;
 mod export;
 mod geometry;
 mod history;
+mod icons;
 mod labels;
 mod layout;
 mod mcp;
@@ -67,6 +68,10 @@ fn main() -> eframe::Result {
             };
             app.show_zero_parameters = flag(app::SHOW_ZERO_KEY);
             app.show_links = flag(app::SHOW_LINKS_KEY);
+            app.sim.exact_moves = cc
+                .storage
+                .and_then(|s| eframe::get_value::<bool>(s, app::EXACT_MOVES_KEY))
+                .unwrap_or(true);
             app.library = cc
                 .storage
                 .and_then(|s| eframe::get_value::<String>(s, app::LIBRARY_KEY))

@@ -9,7 +9,12 @@ const TRACE_LIMIT: usize = 500;
 /// Time a long run may take per frame, so the window keeps responding.
 const FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis(12);
 /// Steps between looks at the clock.
-const CHUNK: u64 = 2000;
+const CHUNK: u64 = 256;
+/// Real time, in seconds, a run at a set speed stops for when firings end: their output tokens
+/// are shown in the places, even those that a firing starting at the same moment takes again.
+const SHOW_ENDS: f64 = 0.2;
+/// Least real time between two such stops, so that a fast run does not crawl.
+const SHOW_GAP: f64 = 0.4;
 
 /// Settings and the current run.
 #[derive(Debug)]
@@ -25,6 +30,14 @@ pub(crate) struct SimPanel {
     running: bool,
     /// How fast Run goes.
     speed: crate::speed::Speed,
+    /// Whether a run at a set speed stops where firings end (View → Show every token move).
+    pub(crate) exact_moves: bool,
+    /// Real time left to show the state between firings (see [`SHOW_ENDS`]).
+    showing: f64,
+    /// Model time that went by while it was shown, to make up afterwards.
+    owed: f64,
+    /// The model time of the last such stop.
+    shown_at: Option<f64>,
 }
 
 impl Default for SimPanel {
@@ -38,6 +51,10 @@ impl Default for SimPanel {
             stopped: None,
             running: false,
             speed: crate::speed::Speed::default(),
+            exact_moves: true,
+            showing: 0.0,
+            owed: 0.0,
+            shown_at: None,
         }
     }
 }
@@ -49,6 +66,9 @@ impl SimPanel {
         self.trace.clear();
         self.stopped = None;
         self.running = false;
+        self.showing = 0.0;
+        self.owed = 0.0;
+        self.shown_at = None;
     }
 
     pub(crate) fn is_running(&self) -> bool {
@@ -102,13 +122,43 @@ impl SimPanel {
             self.running = false;
             return Ok(true);
         };
+        let rate = self.speed.rate();
         // At a set speed the clock moves on by speed × real time, but never past the end.
-        let target = self
-            .speed
-            .rate()
-            .map_or(end, |rate| (run.time() + rate * seconds).min(end));
+        let mut advance = rate.map_or(f64::INFINITY, |rate| rate * seconds);
+        // Whether to stop where firings have ended: at a set speed, not while making up time.
+        let mut show = rate.is_some() && self.exact_moves;
+        if self.showing > 0.0 {
+            self.showing -= seconds;
+            self.owed += advance;
+            if self.showing > 0.0 {
+                return Ok(false);
+            }
+            advance = std::mem::take(&mut self.owed);
+            show = false;
+        }
+        let target = (run.time() + advance).min(end);
         let deadline = std::time::Instant::now() + FRAME_BUDGET;
         let result = loop {
+            if show {
+                // One step at a time, to stop between firings.
+                match run.run_until_bounded(target, registry, 1) {
+                    Ok(false) => {
+                        let gap = rate.unwrap_or_default() * SHOW_GAP;
+                        if run.between_firings()
+                            && self.shown_at.is_none_or(|at| run.time() - at >= gap)
+                        {
+                            self.shown_at = Some(run.time());
+                            self.showing = SHOW_ENDS;
+                            break Ok(false);
+                        }
+                        if std::time::Instant::now() >= deadline {
+                            break Ok(false);
+                        }
+                    }
+                    other => break other,
+                }
+                continue;
+            }
             match run.run_until_bounded(target, registry, CHUNK) {
                 Ok(false) if std::time::Instant::now() < deadline => {}
                 other => break other,
@@ -510,6 +560,59 @@ mod tests {
         frame(ctx, vec![egui::Event::PointerMoved(at)], delay);
         frame(ctx, vec![press(true)], delay);
         frame(ctx, vec![press(false)], delay);
+    }
+
+    /// The net in the picture: T1 takes P2's token for 0.25, then puts it back and one in P1.
+    fn loop_net() -> Net {
+        let mut net = Net::new("loop");
+        let p2 = net.add_place("P2", 1);
+        let p1 = net.add_place("P1", 0);
+        let t1 = net.add_transition("T1", 0);
+        net.add_input(p2, t1, 1, "standard");
+        net.add_output(t1, p2, 1);
+        net.add_output(t1, p1, 1);
+        net.transitions[t1.0 as usize].delay = Delay::Constant { value: 0.25 };
+        net
+    }
+
+    #[test]
+    fn a_run_at_a_set_speed_shows_the_tokens_put_out_before_they_are_taken_again() {
+        let registry = ArcKindRegistry::with_builtins();
+        let net = loop_net();
+        let mut sim = SimPanel::default(); // 1×
+        sim.run(&net, &registry).unwrap();
+        let frame = 0.05;
+        let mut seen = None;
+        for _ in 0..40 {
+            sim.tick(&net, &registry, frame).unwrap();
+            if sim.firing_count(TransitionId(0)) == 0 {
+                seen = Some(sim.marking().unwrap().as_slice().to_vec());
+                break;
+            }
+        }
+        // The token went back to P2 and one is in P1; T1 has not taken it yet.
+        assert_eq!(seen, Some(vec![1, 1]));
+        // The model clock keeps its pace: after a second of real time, 4 firings have ended.
+        for _ in 0..20 {
+            sim.tick(&net, &registry, frame).unwrap();
+        }
+        let p1 = sim.marking().unwrap().as_slice()[1];
+        assert!((4..=5).contains(&p1), "{p1} tokens in P1");
+    }
+
+    #[test]
+    fn without_exact_moves_a_run_does_not_stop_between_firings() {
+        let registry = ArcKindRegistry::with_builtins();
+        let net = loop_net();
+        let mut sim = SimPanel {
+            exact_moves: false,
+            ..SimPanel::default()
+        };
+        sim.run(&net, &registry).unwrap();
+        for _ in 0..40 {
+            sim.tick(&net, &registry, 0.05).unwrap();
+            assert_eq!(sim.firing_count(TransitionId(0)), 1);
+        }
     }
 
     #[test]

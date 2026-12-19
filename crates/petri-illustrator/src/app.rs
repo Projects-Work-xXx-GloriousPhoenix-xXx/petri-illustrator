@@ -149,6 +149,8 @@ pub(crate) struct App {
     /// First end of an arc drawn by two clicks.
     pub(crate) arc_from: Option<Node>,
     pub(crate) fit_requested: bool,
+    /// The origin of the grid is to be put in the middle of the canvas.
+    pub(crate) home_requested: bool,
     /// Show zero delays and priorities under transitions too.
     pub(crate) show_zero_parameters: bool,
     /// Always show the links of reference places, not only of the selected or hovered ones.
@@ -197,6 +199,7 @@ impl Default for App {
             drag: None,
             arc_from: None,
             fit_requested: false,
+            home_requested: false,
             show_zero_parameters: false,
             show_links: false,
             status: None,
@@ -223,6 +226,7 @@ pub(crate) const RECENT_KEY: &str = "recent-files";
 /// Storage keys of view options.
 pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
 pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
+pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
 
@@ -697,6 +701,15 @@ impl App {
             self.info("Select the nodes or objects of the object first.");
             return;
         }
+        // Only a finished net becomes an object; it may be changed freely after.
+        let mut all = nodes.clone();
+        for &o in &objects {
+            all.extend(diagram::object_nodes(&self.net, o));
+        }
+        if let Some(problem) = self.unfinished_text(&all) {
+            self.error(format!("Not a Petri object yet: {problem}."));
+            return;
+        }
         let object = diagram::group(&mut self.net, &objects, &nodes);
         self.select(Some(Selection::Object(object)));
         let path = self.net.object_path(object);
@@ -708,6 +721,12 @@ impl App {
         self.info(format!(
             "{path} made of {parts}. Drag its name to move it; double-click the name to fold it."
         ));
+    }
+
+    /// What keeps `nodes` from being a finished Petri object, as one sentence, or `None`.
+    pub(crate) fn unfinished_text(&self, nodes: &[Node]) -> Option<String> {
+        let problems = diagram::unfinished(&self.net, &self.registry, nodes);
+        (!problems.is_empty()).then(|| problems.join("; "))
     }
 
     /// Selects just `item`, or nothing.
@@ -958,6 +977,13 @@ impl App {
                 {
                     self.fit_requested = true;
                 }
+                if ui
+                    .add(egui::Button::new("Go to the origin").shortcut_text("H"))
+                    .on_hover_text("The origin of the grid to the middle of the canvas")
+                    .clicked()
+                {
+                    self.home_requested = true;
+                }
                 if ui.button("Zoom 100%").clicked() {
                     self.view.zoom = 1.0;
                 }
@@ -971,6 +997,12 @@ impl App {
                     .on_hover_text(
                         "A dashed line from every reference place to the place it stands for; \
                          otherwise only for the selected or hovered one",
+                    );
+                ui.checkbox(&mut self.sim.exact_moves, "Show every token move in a run")
+                    .on_hover_text(
+                        "At a set speed the run stops for a moment where firings end, so the \
+                         tokens they put out show in the places even when another firing takes \
+                         them at once. Off: a plain run, shown as it is at each frame",
                     );
                 ui.separator();
                 ui.label("Theme");
@@ -1055,29 +1087,6 @@ impl App {
                     }
                 }
             }
-            // The view: arranging and the zoom, at the right.
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let zoom = crate::tools_ui::bar_button(
-                    ui,
-                    &format!("{:.0}%", self.view.zoom * 100.0),
-                    crate::tools_ui::paint_zoom,
-                )
-                .on_hover_text("Fit the net to the window (F)");
-                if zoom.clicked() {
-                    self.fit_requested = true;
-                }
-                if self.mode == Mode::Edit {
-                    let arrange =
-                        crate::tools_ui::bar_button(ui, "Arrange", crate::tools_ui::paint_arrange)
-                            .on_hover_text(
-                                "Lay the nodes out along the flow, on the grid (Ctrl+L); with a \
-                         selection, only the selected ones",
-                            );
-                    if arrange.clicked() {
-                        self.arrange();
-                    }
-                }
-            });
         });
     }
 
@@ -1896,6 +1905,7 @@ impl eframe::App for App {
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);
+        eframe::set_value(storage, EXACT_MOVES_KEY, &self.sim.exact_moves);
         if let Ok(json) = serde_json::to_string(&self.library) {
             eframe::set_value(storage, LIBRARY_KEY, &json);
         }
@@ -1934,9 +1944,20 @@ impl eframe::App for App {
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         if self.mode == Mode::Edit {
+            // The buttons with the same gap on both sides: the panel's width is theirs, the two
+            // margins, and the separator line at its right edge.
+            let gap = crate::tools_ui::RAIL_GAP;
+            let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin {
+                left: gap,
+                right: gap,
+                top: 4,
+                bottom: 4,
+            });
+            let line = ui.visuals().widgets.noninteractive.bg_stroke.width;
             egui::Panel::left("tools")
                 .resizable(false)
-                .exact_size(48.0)
+                .frame(frame)
+                .exact_size(crate::tools_ui::BUTTON + 2.0 * f32::from(gap) + line)
                 .show(ui, |ui| self.tool_rail(ui));
         }
         egui::Panel::left("templates")

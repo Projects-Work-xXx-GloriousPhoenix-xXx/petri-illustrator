@@ -146,6 +146,10 @@ impl App {
             self.fit_to(rect);
             self.fit_requested = false;
         }
+        if self.home_requested {
+            self.view.pan = rect.size() / 2.0;
+            self.home_requested = false;
+        }
         self.zoom_and_scroll(ui, &response);
         let tf = Transform {
             origin: rect.min,
@@ -163,6 +167,7 @@ impl App {
 
         self.keyboard(ui, rect, pointer);
         self.pointer(ui, &response, tf, tolerance);
+        self.context_menu(&response);
 
         // Recompute after the edits above, so the frame shows the new state.
         let paths = diagram::arc_paths(&self.net);
@@ -171,6 +176,7 @@ impl App {
         let frames = diagram::frames(&self.net);
         let painter = painter.with_clip_rect(rect);
         draw_grid(&painter, rect, tf, &palette);
+        draw_origin(&painter, rect, tf, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, false, None);
         self.draw_arcs(&painter, tf, &paths, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, true, None);
@@ -189,8 +195,9 @@ impl App {
             );
         }
         if self.net.places.is_empty() && self.net.transitions.is_empty() {
+            // Below the middle, clear of the origin's sight when it is there.
             painter.text(
-                rect.center(),
+                rect.center() + Vec2::new(0.0, 48.0),
                 Align2::CENTER_CENTER,
                 "Empty net. Choose Place (P) or Transition (T) and click here.",
                 FontId::proportional(15.0),
@@ -206,6 +213,46 @@ impl App {
                 None if self.mode == Mode::Play => egui::CursorIcon::PointingHand,
                 None => egui::CursorIcon::Grab,
             });
+        }
+        self.canvas_controls(ui, rect);
+    }
+
+    /// The buttons of the view, over the canvas's corners: Arrange at the top left, the origin
+    /// at the top right, the zoom (a click fits the net) at the bottom right.
+    fn canvas_controls(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        use crate::tools_ui::{floating, paint_arrange, paint_home, paint_zoom};
+        let mut changed = false;
+        if self.mode == Mode::Edit {
+            let label = if self.selection.is_empty() {
+                "Arrange"
+            } else {
+                "Arrange selection"
+            };
+            let arrange = floating(ui, rect, Align2::LEFT_TOP, label, paint_arrange).on_hover_text(
+                "Lay the nodes out along the flow, on the grid (Ctrl+L); with a selection, \
+                     only the selected ones",
+            );
+            if arrange.clicked() {
+                self.arrange();
+                changed = true;
+            }
+        }
+        let home = floating(ui, rect, Align2::RIGHT_TOP, "", paint_home)
+            .on_hover_text("The origin of the grid to the middle of the canvas (H)");
+        if home.clicked() {
+            self.view.pan = rect.size() / 2.0;
+            changed = true;
+        }
+        let zoom_text = format!("{:.0}%", self.view.zoom * 100.0);
+        let zoom = floating(ui, rect, Align2::RIGHT_BOTTOM, &zoom_text, paint_zoom)
+            .on_hover_text("Fit the net to the window (F)");
+        if zoom.clicked() {
+            self.fit_to(rect);
+            changed = true;
+        }
+        if changed {
+            // The canvas was drawn before the click: draw it again with the new view.
+            ui.ctx().request_repaint();
         }
     }
 
@@ -255,6 +302,9 @@ impl App {
         if pressed(Key::F) {
             self.fit_to(rect);
         }
+        if pressed(Key::H) {
+            self.view.pan = rect.size() / 2.0;
+        }
         if self.mode != Mode::Edit {
             return;
         }
@@ -298,6 +348,53 @@ impl App {
                 _ => {}
             }
         }
+    }
+
+    /// The menu of a right click on the canvas: what can be done with the selection.
+    fn context_menu(&mut self, response: &egui::Response) {
+        if self.mode != Mode::Edit {
+            return;
+        }
+        egui::Popup::context_menu(response).show(|ui| {
+            let any = !self.selection.is_empty();
+            let item = |ui: &mut egui::Ui, enabled: bool, text: &str, keys: &str| {
+                ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(keys))
+            };
+            if item(ui, any, "Make Petri object", "Ctrl+G")
+                .on_hover_text("Put the selected nodes and objects into a new Petri object")
+                .clicked()
+            {
+                self.make_object();
+                ui.close();
+            }
+            let arrange = if any {
+                "Arrange selection"
+            } else {
+                "Arrange net"
+            };
+            if item(ui, true, arrange, "Ctrl+L").clicked() {
+                self.arrange();
+                ui.close();
+            }
+            ui.separator();
+            if item(ui, any, "Copy", "Ctrl+C").clicked() {
+                self.copy(ui.ctx());
+                ui.close();
+            }
+            if item(ui, any, "Duplicate", "Ctrl+D").clicked() {
+                self.duplicate();
+                ui.close();
+            }
+            if item(ui, true, "Select all", "Ctrl+A").clicked() {
+                self.selection = diagram::select_all(&self.net);
+                ui.close();
+            }
+            ui.separator();
+            if item(ui, any, "Delete", "Del").clicked() {
+                self.delete_selection();
+                ui.close();
+            }
+        });
     }
 
     /// Copies the selected nodes and the arcs between them to the clipboard, as native JSON.
@@ -364,6 +461,16 @@ impl App {
         };
 
         let shift = ui.input(|i| i.modifiers.shift);
+
+        // A right click on something not selected selects it, for the menu to act on.
+        if response.secondary_clicked()
+            && self.mode == Mode::Edit
+            && let Some(at) = response.interact_pointer_pos()
+            && let Some(item) = hit(self, at)
+            && !self.selection.contains(&item)
+        {
+            self.select(Some(item));
+        }
 
         // Start of a drag.
         if response.drag_started_by(PointerButton::Middle)
@@ -1259,6 +1366,25 @@ fn draw_grid(painter: &egui::Painter, rect: Rect, tf: Transform, palette: &Palet
     }
 }
 
+/// The origin of the grid: its two axes a little stronger than the grid, and a small sight at
+/// (0, 0), drawn at any zoom.
+fn draw_origin(painter: &egui::Painter, rect: Rect, tf: Transform, palette: &Palette) {
+    let o = tf.to_screen(Pos2::ZERO);
+    let axis = Stroke::new(1.0, palette.weak.gamma_multiply(0.3));
+    if rect.x_range().contains(o.x) {
+        painter.vline(o.x, rect.y_range(), axis);
+    }
+    if rect.y_range().contains(o.y) {
+        painter.hline(rect.x_range(), o.y, axis);
+    }
+    if rect.expand(12.0).contains(o) {
+        let sight = Stroke::new(1.5, palette.weak);
+        painter.circle_stroke(o, 5.0, sight);
+        painter.hline((o.x - 10.0)..=(o.x + 10.0), o.y, sight);
+        painter.vline(o.x, (o.y - 10.0)..=(o.y + 10.0), sight);
+    }
+}
+
 /// Firings in progress, drawn on the transition's bar: one dot each, up to three along the bar,
 /// more as a number. (A firing takes tokens from all its input places at once, so it is one
 /// dot, however many tokens it took.)
@@ -1290,14 +1416,42 @@ fn draw_firings(
             );
         }
     } else {
-        painter.text(
-            bar.center(),
-            Align2::CENTER_CENTER,
-            firings.to_string(),
-            FontId::proportional(tf.scale(10.0).clamp(6.0, 24.0)),
-            palette.background,
-        );
+        let size = tf.scale(10.0).clamp(6.0, 24.0);
+        let count = crate::numbers::compact(firings);
+        painter.add(firings_label(painter, bar, count, size, palette.background));
     }
+}
+
+/// The number of firings in progress inside a transition's bar: short (`456`, `1.2k`), along the
+/// bar (read upwards in an upright one), and smaller than `size` if it would not fit.
+fn firings_label(
+    painter: &egui::Painter,
+    bar: Rect,
+    text: String,
+    size: f32,
+    color: Color32,
+) -> egui::epaint::TextShape {
+    let upright = bar.height() > bar.width();
+    let (long, short) = if upright {
+        (bar.height(), bar.width())
+    } else {
+        (bar.width(), bar.height())
+    };
+    // Glyphs a little smaller than the font's line keep clear of the bar's sides.
+    let mut size = size.min(short * 0.9);
+    let mut galley = painter.layout_no_wrap(text.clone(), FontId::proportional(size), color);
+    let room = long * 0.85;
+    if galley.size().x > room {
+        size *= room / galley.size().x;
+        galley = painter.layout_no_wrap(text, FontId::proportional(size), color);
+    }
+    let angle = if upright {
+        -std::f32::consts::FRAC_PI_2
+    } else {
+        0.0
+    };
+    egui::epaint::TextShape::new(bar.center() - galley.size() / 2.0, galley, color)
+        .with_angle_and_anchor(angle, Align2::CENTER_CENTER)
 }
 
 /// The delay under a transition, as in the coursework figures: `d = 2`, `d = exp(2)`,
@@ -1575,5 +1729,56 @@ fn signed(n: i64) -> String {
         format!("\u{2212}{}", n.unsigned_abs())
     } else {
         n.to_string()
+    }
+}
+
+#[cfg(test)]
+mod firings_tests {
+    use super::*;
+
+    /// The rectangles of the label of `text` in bars of these sizes.
+    fn labels(text: &str, bars: &[Vec2]) -> Vec<(Rect, Rect)> {
+        let ctx = egui::Context::default();
+        let mut found = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for &size in bars {
+                let bar = Rect::from_center_size(Pos2::new(200.0, 200.0), size);
+                let label = firings_label(ui.painter(), bar, text.into(), 24.0, Color32::BLACK);
+                found.push((bar, label.visual_bounding_rect()));
+            }
+        });
+        output.textures_delta.clear();
+        found
+    }
+
+    #[test]
+    fn the_count_of_firings_stays_inside_the_bar() {
+        // Upright and lying bars, from the usual size to a small one, and a short count.
+        let bars = [
+            Vec2::new(15.0, 50.0),
+            Vec2::new(8.0, 30.0),
+            Vec2::new(50.0, 15.0),
+            Vec2::new(30.0, 8.0),
+        ];
+        for text in ["456", "1.2k", "999E", "8"] {
+            for (bar, label) in labels(text, &bars) {
+                assert!(
+                    label.width() > 0.0 && label.height() > 0.0,
+                    "{text} not drawn"
+                );
+                assert!(
+                    bar.contains_rect(label),
+                    "{text}: {label:?} outside {bar:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_count_runs_along_an_upright_bar() {
+        let [(_, label)] = labels("456", &[Vec2::new(15.0, 50.0)])[..] else {
+            unreachable!()
+        };
+        assert!(label.height() > label.width(), "{label:?}");
     }
 }
