@@ -69,7 +69,9 @@ PetriObjModelPaint: in a conflict each transition's own object priority counts, 
 objects around it. Names take the whole path, `Bank.Hall.Cashier 3.Serve`. A frame goes round the
 frames inside it; a folded object hides everything inside it, and its ports are its places, at any
 depth, linked to places outside it. Removing an object leaves its nodes and the objects inside it
-to the object around it.
+to the object around it. `diagram::group` makes an object of objects and nodes and puts it in the
+innermost object around all of them; copying an object copies the objects inside it, and
+deleting one deletes them.
 
 Templates: `Net::templates` holds each `Template`, a small net of its own with its inputs (roles
 of places each instance connects outside) and parameters (`ParameterTarget`: a field of a node or
@@ -104,7 +106,7 @@ them. A copied fragment carries the parameters it is bound to.
 - **Rows.** Each node moves level with its neighbours, without coming closer than one row to the node above it.
 - **Spacing.** Columns are 120 apart, rows 120, on the 20-unit grid. Parts not joined by arcs are stacked.
 
-Petri objects are blocks. Each object is laid out on its own; an instance keeps its template's shape. The blocks are then laid out the same way, by the flow between them: a block putting tokens into a shared place comes before the blocks taking them, and reading sets no direction. Each column of blocks is stacked and centred. What is arranged keeps its top-left corner. The editor's *Arrange* (`Ctrl+L`) and the MCP `arrange` operation call it.
+Petri objects are blocks. Each object is laid out on its own (`layout::level`): the objects directly inside it are blocks laid out the same way, beside its own nodes; an instance keeps its template's shape. A block gets room for its frame and title, so frames inside one frame do not overlap. The blocks are then laid out the same way, by the flow between them: a block putting tokens into a shared place comes before the blocks taking them, and reading sets no direction. Each column of blocks is stacked and centred. What is arranged keeps its top-left corner. The editor's *Arrange* (`Ctrl+L`) and the MCP `arrange` operation call it.
 
 ## Files
 

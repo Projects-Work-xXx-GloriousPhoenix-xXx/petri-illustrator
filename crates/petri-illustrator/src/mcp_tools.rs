@@ -121,7 +121,7 @@ fn tools() -> Vec<Tool> {
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
-- add_object {key?, name?, members?, priority?, parent?}; set_owner {items, object (null: none)}\n\
+- add_object {key?, name?, members?, priority?, parent?}: without parent it lies in the innermost object around all its members; set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, x?, y?}: a reference place in `object` standing for `place`.\n\
 - link {reference, place}: makes a reference place stand for another place.\n\
 - duplicate_object {object, key?, dx?, dy?}\n\

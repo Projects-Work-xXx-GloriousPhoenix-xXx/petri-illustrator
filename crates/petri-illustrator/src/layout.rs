@@ -491,7 +491,7 @@ struct Block {
 }
 
 impl Block {
-    fn new(net: &Net, nodes: Vec<Node>, rigid: bool, framed: bool) -> Self {
+    fn new(net: &Net, nodes: Vec<Node>, rigid: bool) -> Self {
         let at = if rigid {
             nodes.iter().map(|&n| (n, n.position(net))).collect()
         } else {
@@ -503,21 +503,97 @@ impl Block {
             shape = shape.translate(p - n.position(net));
             rect = rect.union(shape);
         }
-        // Room for labels below, and for an object's frame and title.
+        // Room for labels below.
         rect.max.y += 30.0;
-        if framed {
-            rect = rect.expand(30.0);
-            rect.min.y -= 20.0;
+        Self { nodes, at, rect }.normalized()
+    }
+
+    /// With room around it for an object's frame and title.
+    fn framed(mut self) -> Self {
+        self.rect = self.rect.expand(30.0);
+        self.rect.min.y -= 20.0;
+        self.normalized()
+    }
+
+    /// With its space starting at the origin.
+    fn normalized(mut self) -> Self {
+        let origin = self.rect.min.to_vec2();
+        for p in self.at.values_mut() {
+            *p -= origin;
         }
-        let origin = rect.min;
-        let at = at
-            .into_iter()
-            .map(|(n, p)| (n, p - origin.to_vec2()))
-            .collect();
-        Self {
-            nodes,
-            at,
-            rect: rect.translate(-origin.to_vec2()),
+        self.rect = self.rect.translate(-origin);
+        self
+    }
+
+    /// `blocks` put together at `offsets`.
+    fn joined(blocks: Vec<Self>, offsets: &[Vec2]) -> Self {
+        let mut joined = Self {
+            nodes: Vec::new(),
+            at: HashMap::new(),
+            rect: Rect::NOTHING,
+        };
+        for (block, &offset) in blocks.into_iter().zip(offsets) {
+            joined.rect = joined.rect.union(block.rect.translate(offset));
+            joined
+                .at
+                .extend(block.at.into_iter().map(|(n, p)| (n, p + offset)));
+            joined.nodes.extend(block.nodes);
+        }
+        joined.normalized()
+    }
+}
+
+/// The chosen nodes in `scope` (an object, or the whole net) laid out: the objects directly in it
+/// as blocks, each laid out the same way inside, and its own nodes, all by the flow between them.
+/// `None` when none of them is chosen.
+fn level(net: &Net, scope: Option<ObjectId>, chosen: &HashSet<Node>) -> Option<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    for o in net.children(scope) {
+        let block = if net.objects[o.0 as usize].template.is_some() {
+            // An instance keeps its template's shape.
+            let within: Vec<Node> = diagram::nodes_within(net, o)
+                .into_iter()
+                .filter(|n| chosen.contains(n))
+                .collect();
+            (!within.is_empty()).then(|| Block::new(net, within, true))
+        } else {
+            level(net, Some(o), chosen)
+        };
+        blocks.extend(block.map(Block::framed));
+    }
+    let own: Vec<Node> = diagram::nodes(net)
+        .filter(|n| chosen.contains(n) && n.object(net) == scope)
+        .collect();
+    if !own.is_empty() {
+        if blocks.is_empty() {
+            blocks.push(Block::new(net, own, false));
+        } else {
+            // Beside objects, the own nodes in parts of their own, so that the parts take their
+            // places along the flow.
+            let index: HashMap<Node, usize> =
+                own.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+            let edges: Vec<(usize, usize)> = net
+                .arcs
+                .iter()
+                .filter_map(|a| {
+                    Some((
+                        *index.get(&Node::Place(a.place))?,
+                        *index.get(&Node::Transition(a.transition))?,
+                    ))
+                })
+                .collect();
+            for part in components(own.len(), &edges) {
+                let nodes = part.into_iter().map(|i| own[i]).collect();
+                blocks.push(Block::new(net, nodes, false));
+            }
+        }
+    }
+    match blocks.len() {
+        0 => None,
+        1 => blocks.pop(),
+        _ => {
+            let offsets = arrange_blocks(net, &blocks);
+            Some(Block::joined(blocks, &offsets))
         }
     }
 }
@@ -556,56 +632,12 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
         before.extend_with(n.position(net));
     }
 
-    // Blocks: every object at the top level with the objects inside it, then the free nodes in
-    // parts joined by arcs.
-    let mut blocks: Vec<Block> = Vec::new();
-    for o in net.children(None) {
-        let i = o.0 as usize;
-        let members: Vec<Node> = diagram::nodes_within(net, o)
-            .into_iter()
-            .filter(|n| chosen.contains(n))
-            .collect();
-        if !members.is_empty() {
-            let rigid = net.objects[i].template.is_some();
-            blocks.push(Block::new(net, members, rigid, true));
-        }
-    }
-    let free: Vec<Node> = all
-        .iter()
-        .copied()
-        .filter(|n| chosen.contains(n) && n.object(net).is_none())
-        .collect();
-    if !free.is_empty() {
-        if blocks.is_empty() {
-            blocks.push(Block::new(net, free, false, false));
-        } else {
-            // Beside objects, free nodes in parts of their own, so that the parts take their
-            // places along the flow.
-            let index: HashMap<Node, usize> =
-                free.iter().enumerate().map(|(i, &n)| (n, i)).collect();
-            let edges: Vec<(usize, usize)> = net
-                .arcs
-                .iter()
-                .filter_map(|a| {
-                    Some((
-                        *index.get(&Node::Place(a.place))?,
-                        *index.get(&Node::Transition(a.transition))?,
-                    ))
-                })
-                .collect();
-            for part in components(free.len(), &edges) {
-                let nodes = part.into_iter().map(|i| free[i]).collect();
-                blocks.push(Block::new(net, nodes, false, false));
-            }
-        }
-    }
-
-    let placed = arrange_blocks(net, &blocks);
+    let Some(block) = level(net, None, &chosen) else {
+        return false;
+    };
     let mut after = Rect::NOTHING;
-    for (block, offset) in blocks.iter().zip(&placed) {
-        for p in block.at.values() {
-            after.extend_with(*p + *offset);
-        }
+    for p in block.at.values() {
+        after.extend_with(*p);
     }
     // Keep the top-left corner where it was, on the grid.
     let shift = Vec2::new(
@@ -613,14 +645,12 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
         snap(before.min.y - after.min.y),
     );
     let mut moved = false;
-    for (block, offset) in blocks.iter().zip(&placed) {
-        for &n in &block.nodes {
-            let p = block.at[&n] + *offset + shift;
-            let p = Pos2::new(snap(p.x), snap(p.y));
-            if p != n.position(net) {
-                n.set_position(net, p);
-                moved = true;
-            }
+    for &n in &block.nodes {
+        let p = block.at[&n] + shift;
+        let p = Pos2::new(snap(p.x), snap(p.y));
+        if p != n.position(net) {
+            n.set_position(net, p);
+            moved = true;
         }
     }
     moved
@@ -857,6 +887,59 @@ mod tests {
         // The generator comes first, and the frames do not overlap.
         assert!(rect(generator).max.x < rect(server).min.x);
         assert!(!rect(generator).intersects(rect(server)));
+    }
+
+    #[test]
+    fn nested_objects_are_laid_out_inside_their_frames() {
+        // A source outside; a bank with a queue and two cashiers taking from it.
+        let mut net = Net::new("bank");
+        let bank = net.add_object("Bank", 0);
+        let arrive = net.add_transition("Arrive", 0);
+        let queue = net.add_place("Queue", 0);
+        net.places[queue.0 as usize].object = Some(bank);
+        let ready = net.add_place("Ready", 1);
+        net.add_input(ready, arrive, 1, "standard");
+        net.add_output(arrive, ready, 1);
+        let entry = net.add_place("Queue", 0);
+        net.places[entry.0 as usize].reference = Some(queue);
+        net.add_output(arrive, entry, 1);
+        for k in 1..=2 {
+            let cashier = net.add_object(format!("Cashier {k}"), 0);
+            net.objects[cashier.0 as usize].parent = Some(bank);
+            let take = net.add_place("Queue", 0);
+            net.places[take.0 as usize].reference = Some(queue);
+            net.places[take.0 as usize].object = Some(cashier);
+            let serve = net.add_transition("Serve", 0);
+            net.transitions[serve.0 as usize].object = Some(cashier);
+            let done = net.add_place("Done", 0);
+            net.places[done.0 as usize].object = Some(cashier);
+            net.add_input(take, serve, 1, "standard");
+            net.add_output(serve, done, 1);
+        }
+        // All on one point.
+        for p in &mut net.places {
+            p.position = [100.0, 100.0];
+        }
+        for t in &mut net.transitions {
+            t.position = [100.0, 100.0];
+        }
+        assert!(arrange(&mut net, &[]));
+
+        let frames = diagram::frames(&net);
+        let space = |o: u32| {
+            let f = frames.iter().find(|f| f.object.0 == o).unwrap();
+            f.rect.union(f.title)
+        };
+        let (bank_frame, one, two) = (space(0), space(1), space(2));
+        assert!(bank_frame.contains_rect(one) && bank_frame.contains_rect(two));
+        assert!(!one.intersects(two), "{one:?} {two:?}");
+        // The source is outside the bank, before it along the flow.
+        let source = Node::Transition(arrive).position(&net);
+        assert!(!bank_frame.contains(source));
+        assert!(source.x < bank_frame.min.x);
+        // The bank's own queue is not inside either cashier.
+        let q = Node::Place(queue).position(&net);
+        assert!(bank_frame.contains(q) && !one.contains(q) && !two.contains(q));
     }
 
     #[test]

@@ -442,10 +442,38 @@ pub(crate) fn object_at(frames: &[Frame], p: Pos2) -> Option<ObjectId> {
         .map(|f| f.object)
 }
 
-/// Puts `nodes` into a new object and returns it.
+/// Puts `nodes` into a new object and returns it. It lies in the innermost object around all of
+/// them, if any.
 pub(crate) fn make_object(net: &mut Net, nodes: &[Node]) -> ObjectId {
+    group(net, &[], nodes)
+}
+
+/// Makes a new object holding `objects` (now inside it) and `nodes` (now its own), and returns
+/// it. It lies in the innermost object around all of them, if any. An object among `objects`
+/// that would end up inside itself is left where it is.
+pub(crate) fn group(net: &mut Net, objects: &[ObjectId], nodes: &[Node]) -> ObjectId {
+    // The objects around each item, nearest first.
+    let mut chains: Vec<Vec<ObjectId>> = objects.iter().map(|&o| net.ancestors(o)).collect();
+    for node in nodes {
+        chains.push(match node.object(net) {
+            Some(o) => std::iter::once(o).chain(net.ancestors(o)).collect(),
+            None => Vec::new(),
+        });
+    }
+    let around = chains.first().and_then(|first| {
+        first
+            .iter()
+            .copied()
+            .find(|o| chains.iter().all(|c| c.contains(o)) && !objects.contains(o))
+    });
     let name = unique_name("Object", net.objects.iter().map(|o| o.name.as_str()));
     let object = net.add_object(name, 0);
+    net.objects[object.0 as usize].parent = around;
+    for &o in objects {
+        if !net.within(object, o) {
+            net.objects[o.0 as usize].parent = Some(object);
+        }
+    }
     for &node in nodes {
         node.set_object(net, Some(object));
     }
@@ -505,18 +533,45 @@ pub(crate) fn link(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
 /// object named like it with the next free number. References to places of other objects stay
 /// references to the same places. Returns the new object.
 pub(crate) fn duplicate_object(net: &mut Net, o: ObjectId, offset: Vec2) -> Option<ObjectId> {
-    let object = net.objects.get(o.0 as usize)?.clone();
-    let items: Vec<Selection> = members(net, o).into_iter().map(Selection::Node).collect();
+    net.objects.get(o.0 as usize)?;
+    let items: Vec<Selection> = nodes_within(net, o)
+        .into_iter()
+        .map(Selection::Node)
+        .collect();
     let fragment = extract(net, &items);
+    // The copies keep the ids of the objects they came from, for now.
     let added = merge(net, &fragment, offset);
-    let name = free_name(&object.name, net.objects.iter().map(|o| o.name.as_str()));
-    let copy = net.add_object(name, object.priority);
+    // A copy of the object and of each object inside it, outer ones first; the copy lies
+    // beside the original, the ones inside it inside the copy.
+    let mut inner: Vec<ObjectId> = (0..net.objects.len())
+        .map(|i| ObjectId(u32::try_from(i).unwrap_or(u32::MAX)))
+        .filter(|&x| net.within(x, o))
+        .collect();
+    inner.sort_by_key(|&x| net.ancestors(x).len());
+    let mut copies: HashMap<ObjectId, ObjectId> = HashMap::new();
+    for old in inner {
+        let object = net.objects[old.0 as usize].clone();
+        let name = if old == o {
+            free_name(&object.name, net.objects.iter().map(|o| o.name.as_str()))
+        } else {
+            object.name.clone()
+        };
+        let copy = net.add_object(name, object.priority);
+        net.objects[copy.0 as usize].parent = if old == o {
+            object.parent
+        } else {
+            object.parent.and_then(|p| copies.get(&p).copied())
+        };
+        copies.insert(old, copy);
+    }
     for item in added {
-        if let Selection::Node(node) = item {
+        if let Selection::Node(node) = item
+            && let Some(copy) = node.object(net).and_then(|old| copies.get(&old).copied())
+        {
             node.set_object(net, Some(copy));
         }
     }
-    Some(copy)
+    copies.get(&o).copied()
 }
 
 /// How an arc is drawn: a polyline from the edge of its source to the edge of its target.
@@ -751,7 +806,12 @@ pub(crate) fn delete_all(net: &mut Net, items: &[Selection]) {
     for item in items {
         match *item {
             Selection::Arc(i) => arcs.push(i),
-            Selection::Object(o) => objects.push(o),
+            // With the objects inside it.
+            Selection::Object(o) => objects.extend(
+                (0..net.objects.len())
+                    .map(|i| ObjectId(u32::try_from(i).unwrap_or(u32::MAX)))
+                    .filter(|&x| net.within(x, o)),
+            ),
             Selection::Node(_) => {}
         }
     }
@@ -1329,6 +1389,81 @@ mod tests {
         assert!(frames[0].rect.contains_rect(frames[1].rect));
         assert!(Node::Place(queue).visible(&net));
         assert!(!Node::Transition(serve).visible(&net));
+    }
+
+    /// A bank: a hall with a queue, and a cashier in the hall serving from it.
+    fn bank() -> (Net, ObjectId, ObjectId) {
+        let mut net = Net::new("bank");
+        let hall = net.add_object("Hall", 0);
+        let cashier = net.add_object("Cashier", 2);
+        net.objects[cashier.0 as usize].parent = Some(hall);
+        let queue = net.add_place("Queue", 1);
+        net.places[queue.0 as usize].object = Some(hall);
+        let reference = net.add_place("Queue", 0);
+        net.places[reference.0 as usize].reference = Some(queue);
+        net.places[reference.0 as usize].object = Some(cashier);
+        let serve = net.add_transition("Serve", 0);
+        net.transitions[serve.0 as usize].object = Some(cashier);
+        net.add_input(reference, serve, 1, "standard");
+        (net, hall, cashier)
+    }
+
+    #[test]
+    fn grouping_objects_nests_them_where_they_were() {
+        let (mut net, hall, cashier) = bank();
+        // A second cashier beside the first, and both grouped: the group is in the hall.
+        let other = duplicate_object(&mut net, cashier, Vec2::new(0.0, 100.0)).unwrap();
+        assert_eq!(net.objects[other.0 as usize].parent, Some(hall));
+        let counter = group(&mut net, &[cashier, other], &[]);
+        assert_eq!(net.objects[counter.0 as usize].parent, Some(hall));
+        assert_eq!(net.objects[cashier.0 as usize].parent, Some(counter));
+        assert_eq!(net.objects[other.0 as usize].parent, Some(counter));
+        assert_eq!(net.object_path(cashier), "Hall.Object1.Cashier");
+        // The hall's queue and its counter: the new object is at the top level.
+        let queue = Node::Place(PlaceId(0));
+        let both = group(&mut net, &[counter], &[queue]);
+        assert_eq!(net.objects[both.0 as usize].parent, Some(hall));
+        // An object cannot go inside what lies inside it.
+        let outer = group(&mut net, &[hall], &[]);
+        assert_eq!(net.objects[outer.0 as usize].parent, None);
+        assert!(net.within(cashier, outer));
+        net.validate(&petri_core::ArcKindRegistry::with_builtins())
+            .unwrap();
+    }
+
+    #[test]
+    fn a_copy_takes_the_objects_inside_and_its_own_links() {
+        let (mut net, hall, cashier) = bank();
+        let copy = duplicate_object(&mut net, hall, Vec2::new(300.0, 0.0)).unwrap();
+        assert_eq!(net.objects.len(), 4);
+        assert_eq!(net.objects[copy.0 as usize].parent, None);
+        let inner = net.children(Some(copy));
+        assert_eq!(inner.len(), 1);
+        assert_eq!(net.objects[inner[0].0 as usize].name, "Cashier");
+        assert_eq!(net.objects[inner[0].0 as usize].priority, 2);
+        assert_eq!(nodes_within(&net, copy).len(), 3);
+        // The copied cashier takes from the copied queue, not the original one.
+        let reference = members(&net, inner[0])
+            .into_iter()
+            .find_map(|n| match n {
+                Node::Place(p) if net.places[p.0 as usize].reference.is_some() => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        let target = net.resolve(reference);
+        assert_eq!(Node::Place(target).object(&net), Some(copy));
+        assert_eq!(nodes_within(&net, hall).len(), 3);
+        let _ = cashier;
+    }
+
+    #[test]
+    fn deleting_an_object_deletes_what_is_inside() {
+        let (mut net, hall, _) = bank();
+        net.add_place("Outside", 0);
+        delete_all(&mut net, &[Selection::Object(hall)]);
+        assert!(net.objects.is_empty());
+        assert_eq!(net.places.len(), 1);
+        assert!(net.transitions.is_empty());
     }
 
     #[test]
