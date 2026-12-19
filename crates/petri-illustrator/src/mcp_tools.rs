@@ -86,10 +86,21 @@ and channels of a transition, the weight of an arc. get_model lists them under `
 and each element's `bind`. Prefer them when the user's task names quantities (N clients, λ, \
 μ) or asks to try several values.
 
-Lay nodes out on a 20-unit grid, about 80-120 apart, left to right along the flow; names go \
-under the nodes. Or place them roughly and end the batch with {\"op\":\"arrange\"}, which lays the \
-net out by its arcs (check with render_model); give `items` to arrange only part of it. Check your work with validate_model, simulate_model (statistics of a timed \
-run) and render_model (a picture you can look at).\n\n\
+LAYOUT: tidy and symmetric, in levels. Lay nodes out on a 20-unit grid, left to right along \
+the flow, names under the nodes:\n\
+- Columns: the nodes of one stage share an x, the columns about 100-140 apart.\n\
+- Rows: a chain that goes straight on stays on one y, so its arcs are horizontal.\n\
+- Forks and joins: where a node feeds several branches (or several feed one), give each \
+branch its own row, evenly spaced and symmetric about the row of that node (y-120, y, y+120; \
+for two, y-60 and y+60), and the same stage of every branch in the same column.\n\
+- Side places: a place that only loops with one transition (a resource, a counter, a source of \
+arrivals) goes on that transition's row, beyond it (right of it, or left of it at the start), \
+never between the branches.\n\
+- Like parts alike: repeated branches or objects get the same shape and spacing.\n\
+{\"op\":\"arrange\"} lays the net out by its arcs (give `items` to arrange only part of it), \
+but not always symmetrically: look at it with render_model and straighten it by these rules. \
+Check your work with validate_model, simulate_model (statistics of a timed run) and \
+render_model (a picture you can look at).\n\n\
 For many steps at once (a loop of edits, an edit then a simulation, reading only a few \
 numbers back), use run_script: one Rhai script that calls the tools, one call and one undo \
 step, all or nothing.";
@@ -3121,6 +3132,7 @@ mod tests {
         assert!(err.contains("line 3"), "{err}");
         assert!(err.contains("Nothing was changed"), "{err}");
         assert!(err.contains("It printed: one"), "{err}");
+        assert_eq!(err.matches("Nothing was changed").count(), 1, "{err}");
         assert_eq!(app.document(), before);
         // The step before the script is still the last one.
         let undone = call(&mut app, "undo_model", json!({})).unwrap();
