@@ -33,6 +33,10 @@ pub struct PetriObject {
     /// The object this one lies inside; `None` at the top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ObjectId>,
+    /// In a template's net: which object of the template this is. In an instance, an object
+    /// inside it has the role of the template's object it comes from (see [`Place::role`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<u32>,
     /// Drawn as one box instead of its contents. Not used by the firing rules.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
@@ -52,10 +56,12 @@ pub struct PetriObject {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Template {
     pub name: String,
-    /// The pattern. It has no objects and no templates of its own.
+    /// The pattern. It has no templates of its own. It may have objects, instances of other
+    /// templates among them: then its instances have objects inside them as well.
     pub net: Net,
-    /// Roles of the places that are inputs: each instance connects them to a place outside it
-    /// (they become reference places there), or leaves them as places of its own.
+    /// Roles of the places that are inputs (places of its own, outside its objects): each
+    /// instance connects them to a place outside it (they become reference places there), or
+    /// leaves them as places of its own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -153,7 +159,8 @@ pub struct Place {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<PlaceId>,
     /// In an instance of a template: which node of the template this is. Nodes with the same
-    /// role in instances of one template correspond.
+    /// role, in objects with the same role (see [`PetriObject::role`]), in instances of one
+    /// template correspond.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<u32>,
     /// The symbol its initial tokens are bound to (see [`Net::apply_symbols`]).
@@ -497,6 +504,7 @@ impl Net {
             name: name.into(),
             priority,
             parent: None,
+            role: None,
             collapsed: false,
             template: None,
             values: BTreeMap::new(),

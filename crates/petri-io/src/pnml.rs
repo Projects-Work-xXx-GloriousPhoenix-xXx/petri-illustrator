@@ -185,6 +185,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         let o = &mut net.objects[object.0 as usize];
         o.collapsed = info.and_then(|i| i.attribute("contentVisible")) == Some("false");
         o.template = tool_value(*page, OURS, "template");
+        o.role = tool_value(*page, OURS, "role").and_then(|v| v.trim().parse().ok());
         if let Some(values) = tool_value(*page, OURS, "values") {
             match serde_json::from_str(&values) {
                 Ok(values) => o.values = values,
@@ -667,14 +668,20 @@ impl Pages<'_> {
             );
             line(3, "</toolspecific>");
             if let Some(object) = page.map(|o| &net.objects[o.0 as usize])
-                && let Some(template) = &object.template
+                && (object.template.is_some() || object.role.is_some())
             {
                 line(3, self.ours);
-                line(4, &format!("<template>{}</template>", escape(template)));
+                if let Some(template) = &object.template {
+                    line(4, &format!("<template>{}</template>", escape(template)));
+                }
                 if !object.values.is_empty()
                     && let Ok(json) = serde_json::to_string(&object.values)
                 {
                     line(4, &format!("<values>{}</values>", escape(&json)));
+                }
+                // Which object of its instance's template it comes from.
+                if let Some(role) = object.role {
+                    line(4, &format!("<role>{role}</role>"));
                 }
                 line(3, "</toolspecific>");
             }
@@ -1386,5 +1393,39 @@ mod tests {
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
         assert_eq!(back.net.templates, net.templates);
         assert_eq!(back.net.objects, net.objects);
+    }
+
+    #[test]
+    fn a_template_of_objects_and_the_objects_in_its_instances_survive() {
+        use petri_core::Template;
+        let mut net = Net::new("bank");
+        // A hall template holding a cashier, an instance of another template.
+        let mut pattern = Net::new("Hall");
+        let cashier = pattern.add_object("Cashier", 1);
+        pattern.objects[cashier.0 as usize].role = Some(0);
+        pattern.objects[cashier.0 as usize].template = Some("Cashier".into());
+        let serve = pattern.add_transition("Serve", 0);
+        pattern.transitions[serve.0 as usize].object = Some(cashier);
+        pattern.transitions[serve.0 as usize].role = Some(0);
+        net.templates.push(Template {
+            name: "Hall".into(),
+            net: pattern,
+            ..Template::default()
+        });
+        let hall = net.add_object("Hall 1", 0);
+        net.objects[hall.0 as usize].template = Some("Hall".into());
+        let inner = net.add_object("Cashier", 1);
+        let o = &mut net.objects[inner.0 as usize];
+        o.parent = Some(hall);
+        o.role = Some(0);
+        o.template = Some("Cashier".into());
+        let t = net.add_transition("Serve", 0);
+        net.transitions[t.0 as usize].object = Some(inner);
+        net.transitions[t.0 as usize].role = Some(0);
+        let back = from_pnml(&to_pnml(&net)).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert_eq!(back.net.templates, net.templates);
+        assert_eq!(back.net.objects, net.objects);
+        assert_eq!(back.net.transitions, net.transitions);
     }
 }

@@ -584,8 +584,11 @@ impl App {
             {
                 template.net = self.net.clone();
                 crate::templates::tidy_template(template);
-                self.net = template.net.clone();
                 crate::templates::derive_all(document);
+                // Instances inside the template follow their own templates.
+                self.net = document.templates[i].net.clone();
+                let net = &self.net;
+                self.selection.retain(|s| s.exists(net));
             }
             self.synced = self.net.clone();
             return;
@@ -607,7 +610,7 @@ impl App {
                 .iter()
                 .filter_map(|s| match *s {
                     Selection::Node(n) => removed.remap(n).map(Selection::Node),
-                    Selection::Object(o) => Some(Selection::Object(o)),
+                    Selection::Object(o) => removed.remap_object(o).map(Selection::Object),
                     Selection::Arc(_) => None,
                 })
                 .collect();

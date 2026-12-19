@@ -82,6 +82,18 @@ undone. While a template is open in a tab, `App::net` is the template's net and 
 waits in `App::stash`. Older files with linked copies get a template made of the first copy. The
 firing rules ignore templates.
 
+A template's net may hold objects (`PetriObject::role` tells them apart), instances of other
+templates among them. An instance of it holds an object for each, made by `derive` with the
+template's name, priority, template and values; a node corresponds to the template's node with the
+same role in the object with the same role (the instance's own nodes, like the template's, in
+none). Objects inside an instance are part of it: they move and are derived with it
+(`templates::instance_root`). `derive_all` first makes the instances inside templates' nets what
+their templates say, a template after those it holds (`template_order`; templates in a cycle are
+left alone, and the editor refuses to make one), then the net's instances. Inputs and parameters
+are the template's own places and fields. Making a template of an object with objects inside
+(`from_object`) copies them; a place inside that stood for a place outside becomes a reference to
+a new input of the template.
+
 Delay laws (`Delay`): constant, uniform (mean ± spread), exponential, normal (negative samples
 count as 0), Erlang (the sum of `shape` exponential phases with the mean in all) and empirical
 (points of the distribution function, linear between them, sampled by its inverse). `sample`

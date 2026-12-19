@@ -120,11 +120,12 @@ impl App {
                 [Selection::Object(o)] if self.tab.is_none() => Some(*o),
                 _ => None,
             };
-            let plain = object.filter(|o| {
+            let plain = object.filter(|&o| {
                 self.net
                     .objects
                     .get(o.0 as usize)
-                    .is_some_and(|o| o.template.is_none())
+                    .is_some_and(|x| x.template.is_none())
+                    && !templates::inside_instance(&self.net, o)
             });
             if ui
                 .add_enabled(plain.is_some(), egui::Button::new("From object"))
@@ -194,10 +195,20 @@ impl App {
 
     /// Keeps template `i` of the net in the library, replacing one of the same name.
     fn save_to_library(&mut self, i: usize) {
-        let Some(template) = self.document().templates.get(i).cloned() else {
+        let document = self.document();
+        let Some(template) = document.templates.get(i).cloned() else {
             return;
         };
         let name = template.name.clone();
+        // The templates its instances are made of go along, for nets that lack them.
+        for inner in templates::inner_templates(&document.templates, &name) {
+            if let Some(t) = document.template(&inner).cloned() {
+                match self.library.iter_mut().find(|s| s.name == inner) {
+                    Some(stored) => *stored = t,
+                    None => self.library.push(t),
+                }
+            }
+        }
         if let Some(stored) = self.library.iter_mut().find(|t| t.name == name) {
             *stored = template;
             self.info(format!("{name} updated in the library."));
@@ -218,8 +229,19 @@ impl App {
                 let Some(template) = self.library.get(k).cloned() else {
                     return;
                 };
+                // The templates it is made of, which the net lacks, come from the library too.
+                let inner: Vec<Template> =
+                    templates::inner_templates(&self.library, &template.name)
+                        .iter()
+                        .filter_map(|n| self.library.iter().find(|t| t.name == *n).cloned())
+                        .collect();
                 let mut index = 0;
                 self.change_document(|net| {
+                    for t in inner {
+                        if net.template(&t.name).is_none() {
+                            net.templates.push(t);
+                        }
+                    }
                     if let Some(i) = net.templates.iter().position(|t| *t == template) {
                         index = i;
                         return;
@@ -431,7 +453,10 @@ impl App {
         if self.mode != Mode::Edit {
             return;
         }
-        self.open_tab(None);
+        if let Some(tab) = self.tab {
+            self.place_in_template(tab, index, at);
+            return;
+        }
         if let Some(o) = templates::place_instance(&mut self.net, index, at) {
             self.synced = self.net.clone();
             self.select(Some(Selection::Object(o)));
@@ -439,6 +464,35 @@ impl App {
             self.info(format!(
                 "{name} placed. Drag its name to move it. Connect its inputs (dashed) in its \
                  panel, or by a line from a dashed place to a place."
+            ));
+        }
+    }
+
+    /// Places an instance of template `index` in the net of template `tab`, shown on the canvas,
+    /// unless that would put a template inside itself.
+    fn place_in_template(&mut self, tab: usize, index: usize, at: egui::Pos2) {
+        let document = self.document();
+        let (Some(outer), Some(inner)) = (
+            document.templates.get(tab).map(|t| t.name.clone()),
+            document.templates.get(index).map(|t| t.name.clone()),
+        ) else {
+            return;
+        };
+        if templates::depends_on(&document, &inner, &outer) {
+            self.error(format!(
+                "{inner} cannot go into {outer}: a template would lie inside itself."
+            ));
+            return;
+        }
+        // The template's net knows the other templates while the instance is made.
+        self.net.templates = document.templates;
+        let placed = templates::place_instance(&mut self.net, index, at);
+        self.net.templates.clear();
+        if let Some(o) = placed {
+            self.select(Some(Selection::Object(o)));
+            let name = self.net.objects[o.0 as usize].name.clone();
+            self.info(format!(
+                "{name} placed in {outer}: its instances now hold one too."
             ));
         }
     }
@@ -455,6 +509,19 @@ impl App {
         };
         let mut targets: Vec<(&str, ParameterTarget)> = Vec::new();
         let mut input = None;
+        // Parameters and inputs are the template's own nodes, not those of objects in it.
+        let in_object = match selection {
+            Selection::Node(n) => n.object(&self.net).is_some(),
+            Selection::Arc(i) => self
+                .net
+                .arcs
+                .get(i)
+                .is_some_and(|a| Node::Transition(a.transition).object(&self.net).is_some()),
+            Selection::Object(_) => false,
+        };
+        if in_object {
+            return;
+        }
         match selection {
             Selection::Node(node @ Node::Transition(_)) => {
                 let Some(r) = role(node) else { return };
@@ -536,13 +603,16 @@ impl App {
     /// The instance whose node or arc `selection` is, if any.
     pub(crate) fn locked_instance(&self, selection: Selection) -> Option<ObjectId> {
         match selection {
-            Selection::Node(n) if templates::in_instance(&self.net, n) => n.object(&self.net),
+            Selection::Node(n) if templates::in_instance(&self.net, n) => n
+                .object(&self.net)
+                .and_then(|o| templates::instance_root(&self.net, o)),
             Selection::Arc(i) => {
                 let arc = self.net.arcs.get(i)?;
                 [Node::Transition(arc.transition), Node::Place(arc.place)]
                     .into_iter()
                     .find(|&n| templates::in_instance(&self.net, n))
                     .and_then(|n| n.object(&self.net))
+                    .and_then(|o| templates::instance_root(&self.net, o))
             }
             _ => None,
         }
@@ -798,6 +868,23 @@ impl App {
     /// The template part of an object's panel.
     pub(crate) fn template_section(&mut self, ui: &mut egui::Ui, o: ObjectId) {
         ui.separator();
+        if templates::inside_instance(&self.net, o)
+            && let Some(root) = templates::instance_root(&self.net, o)
+        {
+            let root_name = self.net.objects[root.0 as usize].name.clone();
+            let template = self.net.objects[root.0 as usize]
+                .template
+                .clone()
+                .unwrap_or_default();
+            ui.label(
+                RichText::new(format!(
+                    "Part of {root_name}, an instance of {template}: it comes from that template. \
+                     Open {template} to change it."
+                ))
+                .weak(),
+            );
+            return;
+        }
         let Some(template) = templates::template_of(&self.net, o).cloned() else {
             if ui
                 .button("Make template")

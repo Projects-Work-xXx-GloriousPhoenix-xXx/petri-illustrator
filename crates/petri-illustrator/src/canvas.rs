@@ -156,7 +156,6 @@ impl App {
         self.canvas_center = Some(tf.to_diagram(rect.center()));
         // A template dragged from the Templates panel and dropped here.
         if let Some(template) = response.dnd_release_payload::<crate::templates_ui::TemplateDrag>()
-            && self.tab.is_none()
             && let Some(at) = pointer
         {
             self.place_dragged(*template, at);
@@ -395,11 +394,11 @@ impl App {
                     // An instance moves as a whole: its layout comes from its template.
                     let instances: Vec<_> = nodes
                         .iter()
-                        .filter(|&&n| crate::templates::in_instance(net, n))
                         .filter_map(|n| n.object(net))
+                        .filter_map(|o| crate::templates::instance_root(net, o))
                         .collect();
                     for o in instances {
-                        for n in diagram::members(net, o) {
+                        for n in diagram::nodes_within(net, o) {
                             if !nodes.contains(&n) {
                                 nodes.push(n);
                             }
