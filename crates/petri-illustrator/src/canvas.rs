@@ -214,6 +214,46 @@ impl App {
                 None => egui::CursorIcon::Grab,
             });
         }
+        self.canvas_controls(ui, rect);
+    }
+
+    /// The buttons of the view, over the canvas's corners: Arrange at the top left, the origin
+    /// at the top right, the zoom (a click fits the net) at the bottom right.
+    fn canvas_controls(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        use crate::tools_ui::{floating, paint_arrange, paint_home, paint_zoom};
+        let mut changed = false;
+        if self.mode == Mode::Edit {
+            let label = if self.selection.is_empty() {
+                "Arrange"
+            } else {
+                "Arrange selection"
+            };
+            let arrange = floating(ui, rect, Align2::LEFT_TOP, label, paint_arrange).on_hover_text(
+                "Lay the nodes out along the flow, on the grid (Ctrl+L); with a selection, \
+                     only the selected ones",
+            );
+            if arrange.clicked() {
+                self.arrange();
+                changed = true;
+            }
+        }
+        let home = floating(ui, rect, Align2::RIGHT_TOP, "", paint_home)
+            .on_hover_text("The origin of the grid to the middle of the canvas (H)");
+        if home.clicked() {
+            self.view.pan = rect.size() / 2.0;
+            changed = true;
+        }
+        let zoom_text = format!("{:.0}%", self.view.zoom * 100.0);
+        let zoom = floating(ui, rect, Align2::RIGHT_BOTTOM, &zoom_text, paint_zoom)
+            .on_hover_text("Fit the net to the window (F)");
+        if zoom.clicked() {
+            self.fit_to(rect);
+            changed = true;
+        }
+        if changed {
+            // The canvas was drawn before the click: draw it again with the new view.
+            ui.ctx().request_repaint();
+        }
     }
 
     fn zoom_and_scroll(&mut self, ui: &egui::Ui, response: &egui::Response) {

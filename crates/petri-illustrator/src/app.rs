@@ -1080,37 +1080,6 @@ impl App {
                     }
                 }
             }
-            // The view: arranging and the zoom, at the right.
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let zoom = crate::tools_ui::bar_button(
-                    ui,
-                    &format!("{:.0}%", self.view.zoom * 100.0),
-                    crate::tools_ui::paint_zoom,
-                )
-                .on_hover_text("Fit the net to the window (F)");
-                if zoom.clicked() {
-                    self.fit_requested = true;
-                    ui.ctx().request_repaint();
-                }
-                let home = crate::tools_ui::bar_button(ui, "", crate::tools_ui::paint_home)
-                    .on_hover_text("The origin of the grid to the middle of the canvas (H)");
-                if home.clicked() {
-                    self.home_requested = true;
-                    // The canvas may be drawn already in this frame: one more for the move.
-                    ui.ctx().request_repaint();
-                }
-                if self.mode == Mode::Edit {
-                    let arrange =
-                        crate::tools_ui::bar_button(ui, "Arrange", crate::tools_ui::paint_arrange)
-                            .on_hover_text(
-                                "Lay the nodes out along the flow, on the grid (Ctrl+L); with a \
-                         selection, only the selected ones",
-                            );
-                    if arrange.clicked() {
-                        self.arrange();
-                    }
-                }
-            });
         });
     }
 

@@ -145,13 +145,17 @@ const SWITCH_RADIUS: u8 = 8;
 /// One part of a segmented control, or a button of the top bar: an icon and a word, with no
 /// frame of its own, padded 0.5 em by 1 em, filled edge to edge when hovered or chosen and
 /// rounded only at `corners` (the outer ones of the control).
-fn segment(
-    ui: &mut egui::Ui,
-    selected: bool,
-    text: &str,
-    paint: Paint,
-    corners: egui::CornerRadius,
-) -> egui::Response {
+/// The parts of a segment and its size.
+struct Measure {
+    galley: std::sync::Arc<egui::Galley>,
+    icon: Vec2,
+    gap: f32,
+    pad: Vec2,
+    size: Vec2,
+}
+
+/// Lays out a segment with `text`: padded 0.5 em by 1 em, an icon, a gap and the text.
+fn measure(ui: &egui::Ui, text: &str) -> Measure {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let em = font.size;
     let galley = ui
@@ -169,6 +173,29 @@ fn segment(
         pad.x * 2.0 + icon.x + gap + galley.size().x,
         galley.size().y.max(icon.y) + pad.y * 2.0,
     );
+    Measure {
+        galley,
+        icon,
+        gap,
+        pad,
+        size,
+    }
+}
+
+fn segment(
+    ui: &mut egui::Ui,
+    selected: bool,
+    text: &str,
+    paint: Paint,
+    corners: egui::CornerRadius,
+) -> egui::Response {
+    let Measure {
+        galley,
+        icon,
+        gap,
+        pad,
+        size,
+    } = measure(ui, text);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let visuals = ui.visuals();
@@ -353,6 +380,32 @@ impl App {
         egui::Popup::menu(&response).show(|ui| choose(ui, &kinds));
         egui::Popup::context_menu(arc).show(|ui| choose(ui, &kinds));
     }
+}
+
+/// A button floating over the canvas, in `corner` of `canvas` with the same margin from both
+/// edges: on a panel-coloured plate with a thin border, so it reads over the grid and the net.
+pub(crate) fn floating(
+    ui: &mut egui::Ui,
+    canvas: Rect,
+    corner: egui::Align2,
+    text: &str,
+    paint: Paint,
+) -> egui::Response {
+    const MARGIN: f32 = 8.0;
+    let size = measure(ui, text).size;
+    let rect = corner.align_size_within_rect(size, canvas.shrink(MARGIN));
+    let visuals = ui.visuals();
+    ui.painter().rect(
+        rect,
+        SWITCH_RADIUS,
+        visuals.panel_fill,
+        visuals.widgets.noninteractive.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+        bar_button(ui, text, paint)
+    })
+    .inner
 }
 
 /// A small button with an icon and a word, for the top bar.
