@@ -1649,23 +1649,56 @@ impl App {
         }
     }
 
+    /// Where the MCP server listens, or why it is off.
+    fn mcp_state(&self) -> Result<String, String> {
+        self.mcp
+            .as_ref()
+            .map_or_else(|| Err("off".to_owned()), |s| s.state.clone())
+    }
+
+    /// The MCP menu of the menu bar: whether the server runs, how to connect a client.
+    pub(crate) fn mcp_menu(&mut self, ui: &mut egui::Ui) {
+        match self.mcp_state() {
+            Ok(address) => ui.label(format!("Serving at {address}")).on_hover_text(
+                "While this program is open, a connected assistant can work on the net \
+                     shown here; nothing else needs to be open.",
+            ),
+            Err(e) => ui.colored_label(ui.visuals().error_fg_color, format!("Off: {e}")),
+        };
+        ui.separator();
+        if ui
+            .button("Connect an AI assistant…")
+            .on_hover_text("Let Claude or another MCP client read and edit the net")
+            .clicked()
+        {
+            self.mcp_help = true;
+        }
+        if ui
+            .button("Copy the Claude Code command")
+            .on_hover_text(claude_code_command())
+            .clicked()
+        {
+            ui.ctx().copy_text(claude_code_command());
+            self.info("Copied the command that adds this program to Claude Code.");
+        }
+        if ui
+            .button("Copy the Claude Desktop config")
+            .on_hover_text("For claude_desktop_config.json (Settings → Developer → Edit Config)")
+            .clicked()
+        {
+            ui.ctx().copy_text(claude_desktop_config());
+            self.info("Copied the entry for claude_desktop_config.json.");
+        }
+    }
+
     /// The window telling how to connect an AI assistant.
     pub(crate) fn mcp_window(&mut self, ctx: &egui::Context) {
         if !self.mcp_help {
             return;
         }
-        let exe = std::env::current_exe()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| "petri-illustrator".to_owned());
-        let state = self
-            .mcp
-            .as_ref()
-            .map_or_else(|| Err("off".to_owned()), |s| s.state.clone());
-        let desktop = serde_json::to_string_pretty(&json!({
-            "mcpServers": { "petri-illustrator": { "command": exe, "args": ["--mcp-stdio"] } }
-        }))
-        .unwrap_or_default();
-        let code = format!("claude mcp add petri-illustrator -- \"{exe}\" --mcp-stdio");
+        let state = self.mcp_state();
+        let desktop = claude_desktop_config();
+        let code = claude_code_command();
         let mut open = self.mcp_help;
         egui::Window::new("Connect an AI assistant")
             .open(&mut open)
@@ -1674,15 +1707,20 @@ impl App {
             .default_width(520.0)
             .show(ctx, |ui| {
                 match &state {
-                    Ok(address) => ui.label(format!("This window serves MCP at {address}.")),
+                    Ok(address) => ui.label(format!(
+                        "MCP is on at {address} for as long as this program is open; this window \
+                         only tells how to set up a client, and need not stay open."
+                    )),
                     Err(e) => {
                         ui.colored_label(ui.visuals().error_fg_color, format!("MCP is off: {e}"))
                     }
                 };
                 ui.label(
-                    "An assistant connected to it can read and edit the net open here, make \
-                     templates, simulate, save and export pictures. Every change shows at once \
-                     and can be undone.",
+                    "Set up the client once, as below. From then on it connects by itself when \
+                     you work with it, and if this program is closed it opens it. The assistant \
+                     works on the net open here: it can read and edit it, make templates, \
+                     simulate, save and export pictures; every change shows at once and can be \
+                     undone.",
                 );
                 ui.add_space(8.0);
                 ui.strong("Claude Desktop");
@@ -1693,9 +1731,10 @@ impl App {
                 copyable(ui, &code);
                 ui.add_space(8.0);
                 ui.label(
-                    "The assistant starts this program with --mcp-stdio; it passes messages on \
-                     to this window, and opens the window if it is closed. Another port: set \
-                     PETRI_ILLUSTRATOR_MCP_PORT.",
+                    "How it works: the client starts this program with --mcp-stdio, a bridge with \
+                     no window that passes messages on to the open window. The path above is \
+                     this copy of the program: if you move it or use another build, copy the \
+                     setup again. Another port: set PETRI_ILLUSTRATOR_MCP_PORT.",
                 );
             });
         self.mcp_help = open;
@@ -2252,6 +2291,29 @@ impl App {
 }
 
 /// Text to copy, with a button that copies it.
+/// This program's path, as a client starts it.
+fn executable() -> String {
+    std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "petri-illustrator".to_owned())
+}
+
+/// The command that adds this program to Claude Code.
+fn claude_code_command() -> String {
+    format!(
+        "claude mcp add petri-illustrator -- \"{}\" --mcp-stdio",
+        executable()
+    )
+}
+
+/// The entry for Claude Desktop's `claude_desktop_config.json`.
+fn claude_desktop_config() -> String {
+    serde_json::to_string_pretty(&json!({
+        "mcpServers": { "petri-illustrator": { "command": executable(), "args": ["--mcp-stdio"] } }
+    }))
+    .unwrap_or_default()
+}
+
 fn copyable(ui: &mut egui::Ui, text: &str) {
     ui.horizontal(|ui| {
         let mut shown = text.to_owned();

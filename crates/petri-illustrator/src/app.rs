@@ -141,6 +141,8 @@ pub(crate) struct App {
     pub(crate) mcp: Option<crate::mcp::Server>,
     /// The window telling how to connect an AI assistant.
     pub(crate) mcp_help: bool,
+    /// The help window open, if any.
+    pub(crate) help: Option<crate::help_ui::Help>,
     /// Minimize the window once it is shown (opened for an AI assistant).
     pub(crate) start_minimized: bool,
     pub(crate) mode: Mode,
@@ -198,6 +200,7 @@ impl Default for App {
             textbook: false,
             mcp: None,
             mcp_help: false,
+            help: None,
             start_minimized: false,
             mode: Mode::Edit,
             fired: 0,
@@ -929,13 +932,6 @@ impl App {
                 {
                     self.export.open = true;
                 }
-                if ui
-                    .button("Connect an AI assistant…")
-                    .on_hover_text("Let Claude or another MCP client read and edit the net")
-                    .clicked()
-                {
-                    self.mcp_help = true;
-                }
                 ui.separator();
                 if ui.button("Quit").clicked() {
                     self.request(&ctx, Pending::Quit);
@@ -1046,6 +1042,8 @@ impl App {
                     }
                 }
             });
+            ui.menu_button("MCP", |ui| self.mcp_menu(ui));
+            ui.menu_button("Help", |ui| self.help_menu(ui));
         });
     }
 
@@ -2061,6 +2059,7 @@ impl eframe::App for App {
         self.unsaved_dialog(&ctx);
         self.export_window(&ctx);
         self.mcp_window(&ctx);
+        self.help_window(&ctx);
 
         if self.mode == Mode::Edit {
             self.keep_consistent();
