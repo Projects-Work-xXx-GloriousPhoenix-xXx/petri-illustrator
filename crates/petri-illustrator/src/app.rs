@@ -577,6 +577,25 @@ impl App {
         net.symbols.iter().map(|s| s.name.clone()).collect()
     }
 
+    /// Where the undo steps are now (after committing what is pending).
+    pub(crate) fn history_mark(&mut self) -> usize {
+        self.commit_history();
+        self.history.mark()
+    }
+
+    /// Makes the steps since `mark` one undo step from `before`.
+    pub(crate) fn squash_history(&mut self, mark: usize, before: &Net) {
+        let document = self.document();
+        self.history.squash(mark, before, &document);
+    }
+
+    /// Puts `before` back and forgets the steps since `mark`.
+    pub(crate) fn roll_back(&mut self, mark: usize, before: Net) {
+        self.history.roll_back(mark, &before);
+        self.selection.clear();
+        self.set_document(before);
+    }
+
     pub(crate) fn commit_history(&mut self) {
         let document = self.document();
         self.history.commit(&document);
