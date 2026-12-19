@@ -1120,10 +1120,12 @@ impl App {
             }
             return;
         };
-        if self.tab.is_none()
-            && let Some(o) = self.locked_instance(selection)
-        {
+        if let Some(o) = self.locked_instance(selection) {
             self.instance_item(ui, selection, o);
+            // In a template, a field of an instance inside it may be the template's parameter.
+            if self.tab.is_some() {
+                self.per_instance(ui, selection);
+            }
             return;
         }
         let mut reverse = false;

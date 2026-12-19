@@ -90,7 +90,10 @@ none). Objects inside an instance are part of it: they move and are derived with
 (`templates::instance_root`). `derive_all` first makes the instances inside templates' nets what
 their templates say, a template after those it holds (`template_order`; templates in a cycle are
 left alone, and the editor refuses to make one), then the net's instances. Inputs and parameters
-are the template's own places and fields. Making a template of an object with objects inside
+are the template's own places. A parameter is a field of the template's own nodes, or, with
+`Parameter::objects`, of the nodes with the target's roles in each of these objects of it (the
+editor puts every instance of the same template there): an instance's value then sets them over
+what their own templates say. Making a template of an object with objects inside
 (`from_object`) copies them; a place inside that stood for a place outside becomes a reference to
 a new input of the template.
 

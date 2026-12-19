@@ -1378,6 +1378,7 @@ mod tests {
             parameters: vec![Parameter {
                 name: "Serve delay".into(),
                 target: ParameterTarget::Delay { transition: 0 },
+                objects: Vec::new(),
             }],
         });
         let o = net.add_object("Cashier 1", 2);

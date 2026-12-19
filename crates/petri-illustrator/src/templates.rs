@@ -311,16 +311,26 @@ pub(crate) fn tidy_template(template: &mut Template) {
     template.inputs.retain(|r| places.contains(r));
     template.inputs.sort_unstable();
     template.inputs.dedup();
-    template.parameters.retain(|p| match p.target {
-        ParameterTarget::Delay { transition }
-        | ParameterTarget::Priority { transition }
-        | ParameterTarget::Channels { transition } => transitions.contains(&transition),
-        ParameterTarget::Tokens { place } => places.contains(&place),
-        ParameterTarget::Weight {
-            place,
-            transition,
-            direction,
-        } => arc_of(&template.net, place, transition, direction).is_some(),
+    let net = &template.net;
+    for parameter in &mut template.parameters {
+        let target = parameter.target;
+        parameter
+            .objects
+            .retain(|&r| target_in(net, Some(r), target));
+        parameter.objects.sort_unstable();
+        parameter.objects.dedup();
+    }
+    template.parameters.retain(|p| {
+        if !p.objects.is_empty() {
+            return true;
+        }
+        match p.target {
+            ParameterTarget::Delay { transition }
+            | ParameterTarget::Priority { transition }
+            | ParameterTarget::Channels { transition } => transitions.contains(&transition),
+            ParameterTarget::Tokens { place } => places.contains(&place),
+            ParameterTarget::Weight { .. } => target_in(net, None, p.target),
+        }
     });
 }
 
@@ -332,25 +342,99 @@ fn object_role(net: &Net, node: Node) -> Option<u32> {
         .and_then(|o| o.role)
 }
 
-/// The place of a template's net itself (not of an object in it) with this role.
-fn place_by_role(net: &Net, role: u32) -> Option<PlaceId> {
-    net.places
-        .iter()
-        .position(|p| p.role == Some(role) && p.object.is_none())
-        .map(diagram::place_id)
+/// The place with this role in the template's object with role `object` (`None`: in the
+/// template itself).
+fn place_in(net: &Net, object: Option<u32>, role: u32) -> Option<PlaceId> {
+    (0..net.places.len()).map(diagram::place_id).find(|&p| {
+        net.places[p.0 as usize].role == Some(role)
+            && home_role(net, Node::Place(p)) == Some(object)
+    })
 }
 
-/// The transition of a template's net itself (not of an object in it) with this role.
-fn transition_by_role(net: &Net, role: u32) -> Option<TransitionId> {
-    net.transitions
-        .iter()
-        .position(|t| t.role == Some(role) && t.object.is_none())
+/// The transition with this role in the template's object with role `object`.
+fn transition_in(net: &Net, object: Option<u32>, role: u32) -> Option<TransitionId> {
+    (0..net.transitions.len())
         .map(diagram::transition_id)
+        .find(|&t| {
+            net.transitions[t.0 as usize].role == Some(role)
+                && home_role(net, Node::Transition(t)) == Some(object)
+        })
 }
 
-fn arc_of(net: &Net, place: u32, transition: u32, direction: Direction) -> Option<usize> {
-    let p = place_by_role(net, place)?;
-    let t = transition_by_role(net, transition)?;
+/// `Some(None)` for a node of the template itself, `Some(Some(r))` for one in its object with
+/// role `r`, `None` for one in an object without a role.
+fn home_role(net: &Net, node: Node) -> Option<Option<u32>> {
+    match node.object(net) {
+        None => Some(None),
+        Some(o) => net.objects.get(o.0 as usize)?.role.map(Some),
+    }
+}
+
+/// Where a parameter's nodes are: the template itself, or each of its objects.
+fn scopes(parameter: &Parameter) -> Vec<Option<u32>> {
+    if parameter.objects.is_empty() {
+        vec![None]
+    } else {
+        parameter.objects.iter().map(|&r| Some(r)).collect()
+    }
+}
+
+/// The elements of a template's net whose field `parameter` is, one in each of its objects (or
+/// the template's own): `p3`, `t1` or `a2`.
+pub(crate) fn parameter_items(template: &Template, parameter: &Parameter) -> Vec<String> {
+    let net = &template.net;
+    scopes(parameter)
+        .into_iter()
+        .filter_map(|at| match parameter.target {
+            ParameterTarget::Delay { transition }
+            | ParameterTarget::Priority { transition }
+            | ParameterTarget::Channels { transition } => {
+                transition_in(net, at, transition).map(|t| format!("t{}", t.0))
+            }
+            ParameterTarget::Tokens { place } => {
+                place_in(net, at, place).map(|p| format!("p{}", p.0))
+            }
+            ParameterTarget::Weight {
+                place,
+                transition,
+                direction,
+            } => arc_in(net, at, place, transition, direction).map(|a| format!("a{a}")),
+        })
+        .collect()
+}
+
+/// The template's own place with this role, as an input is.
+pub(crate) fn own_place(template: &Template, role: u32) -> Option<PlaceId> {
+    place_in(&template.net, None, role)
+}
+
+/// Whether `target` is a field of nodes the template has in `object` (`None`: itself).
+fn target_in(net: &Net, object: Option<u32>, target: ParameterTarget) -> bool {
+    match target {
+        ParameterTarget::Delay { transition }
+        | ParameterTarget::Priority { transition }
+        | ParameterTarget::Channels { transition } => {
+            transition_in(net, object, transition).is_some()
+        }
+        ParameterTarget::Tokens { place } => place_in(net, object, place).is_some(),
+        ParameterTarget::Weight {
+            place,
+            transition,
+            direction,
+        } => arc_in(net, object, place, transition, direction).is_some(),
+    }
+}
+
+/// The arc between the nodes with these roles in the template's object with role `object`.
+fn arc_in(
+    net: &Net,
+    object: Option<u32>,
+    place: u32,
+    transition: u32,
+    direction: Direction,
+) -> Option<usize> {
+    let p = place_in(net, object, place)?;
+    let t = transition_in(net, object, transition)?;
     net.arcs
         .iter()
         .position(|a| a.place == p && a.transition == t && a.direction == direction)
@@ -359,7 +443,9 @@ fn arc_of(net: &Net, place: u32, transition: u32, direction: Direction) -> Optio
 /// The value `parameter` has in the template itself.
 pub(crate) fn template_value(template: &Template, parameter: &Parameter) -> Option<ParameterValue> {
     let net = &template.net;
-    let transition = |r| transition_by_role(net, r).map(|t| &net.transitions[t.0 as usize]);
+    // The value in the first of its objects stands for all.
+    let at = scopes(parameter)[0];
+    let transition = |r| transition_in(net, at, r).map(|t| &net.transitions[t.0 as usize]);
     Some(match parameter.target {
         ParameterTarget::Delay { transition: r } => {
             ParameterValue::Delay(transition(r)?.delay.clone())
@@ -371,13 +457,15 @@ pub(crate) fn template_value(template: &Template, parameter: &Parameter) -> Opti
             ParameterValue::Channels(transition(r)?.channels)
         }
         ParameterTarget::Tokens { place } => {
-            ParameterValue::Tokens(net.places[place_by_role(net, place)?.0 as usize].initial_tokens)
+            ParameterValue::Tokens(net.places[place_in(net, at, place)?.0 as usize].initial_tokens)
         }
         ParameterTarget::Weight {
             place,
             transition,
             direction,
-        } => ParameterValue::Number(net.arcs[arc_of(net, place, transition, direction)?].weight),
+        } => {
+            ParameterValue::Number(net.arcs[arc_in(net, at, place, transition, direction)?].weight)
+        }
     })
 }
 
@@ -655,16 +743,22 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
 
     derive_arcs(net, pattern, &mine, &counterpart);
 
-    // The instance's own values of the parameters, which set the template's own nodes.
-    let own: Vec<Node> = counterpart
-        .iter()
-        .filter(|(s, _)| s.object(pattern).is_none())
-        .map(|(_, &t)| t)
-        .collect();
+    // The instance's own values of the parameters, which set its own nodes, or those of the
+    // objects inside it, over what those objects' templates say.
+    let mut homes: HashMap<Option<u32>, Vec<Node>> = HashMap::new();
+    for (&s, &t) in &counterpart {
+        if let Some(home) = home_role(pattern, s) {
+            homes.entry(home).or_default().push(t);
+        }
+    }
     let values: BTreeMap<String, ParameterValue> = net.objects[object.0 as usize].values.clone();
     for parameter in &template.parameters {
         if let Some(value) = values.get(&parameter.name) {
-            apply(net, &own, parameter.target, value.clone());
+            for scope in scopes(parameter) {
+                if let Some(nodes) = homes.get(&scope) {
+                    apply(net, nodes, parameter.target, value.clone());
+                }
+            }
         }
     }
 
@@ -1157,11 +1251,16 @@ pub(crate) fn arc_key(net: &Net, i: usize) -> Option<(PlaceId, TransitionId, Dir
 }
 
 /// A default name for a parameter of `target` in `template`.
-pub(crate) fn parameter_name(template: &Template, target: ParameterTarget) -> String {
+pub(crate) fn parameter_name(
+    template: &Template,
+    target: ParameterTarget,
+    object: Option<u32>,
+) -> String {
     let net = &template.net;
-    let t =
-        |r| transition_by_role(net, r).map_or("?", |t| net.transitions[t.0 as usize].name.as_str());
-    let p = |r| place_by_role(net, r).map_or("?", |p| net.places[p.0 as usize].name.as_str());
+    let t = |r| {
+        transition_in(net, object, r).map_or("?", |t| net.transitions[t.0 as usize].name.as_str())
+    };
+    let p = |r| place_in(net, object, r).map_or("?", |p| net.places[p.0 as usize].name.as_str());
     let base = match target {
         ParameterTarget::Delay { transition } => format!("{} delay", t(transition)),
         ParameterTarget::Priority { transition } => format!("{} priority", t(transition)),
@@ -1185,22 +1284,95 @@ pub(crate) fn parameter_name(template: &Template, target: ParameterTarget) -> St
         .unwrap_or(base)
 }
 
-/// The parameter of `template` for `target`, if it has one.
-pub(crate) fn parameter_for(template: &Template, target: ParameterTarget) -> Option<usize> {
-    template.parameters.iter().position(|p| p.target == target)
+/// The parameter of `template` for `target` in the template's own nodes (`objects` empty), or
+/// in every object with a role among `objects`, if it has one.
+pub(crate) fn parameter_for(
+    template: &Template,
+    target: ParameterTarget,
+    objects: &[u32],
+) -> Option<usize> {
+    template.parameters.iter().position(|p| {
+        p.target == target
+            && if objects.is_empty() {
+                p.objects.is_empty()
+            } else {
+                objects.iter().all(|r| p.objects.contains(r))
+            }
+    })
 }
 
-/// Makes `target` a parameter of `template`, or not.
-pub(crate) fn set_parameter(template: &mut Template, target: ParameterTarget, on: bool) {
-    match (parameter_for(template, target), on) {
+/// Makes `target` a parameter of `template`, or not: of its own nodes (`objects` empty), or of
+/// the nodes in its objects with these roles. Objects join the parameter of the same field in
+/// other objects, so one value sets them all.
+pub(crate) fn set_parameter(
+    template: &mut Template,
+    target: ParameterTarget,
+    objects: &[u32],
+    on: bool,
+) {
+    if objects.is_empty() {
+        match (parameter_for(template, target, &[]), on) {
+            (None, true) => {
+                let name = parameter_name(template, target, None);
+                template.parameters.push(Parameter {
+                    name,
+                    target,
+                    objects: Vec::new(),
+                });
+            }
+            (Some(i), false) => {
+                template.parameters.remove(i);
+            }
+            _ => {}
+        }
+        return;
+    }
+    let shared = template
+        .parameters
+        .iter()
+        .position(|p| p.target == target && !p.objects.is_empty());
+    match (shared, on) {
+        (Some(i), true) => {
+            let p = &mut template.parameters[i];
+            p.objects.extend_from_slice(objects);
+            p.objects.sort_unstable();
+            p.objects.dedup();
+        }
         (None, true) => {
-            let name = parameter_name(template, target);
-            template.parameters.push(Parameter { name, target });
+            let name = parameter_name(template, target, Some(objects[0]));
+            let mut objects = objects.to_vec();
+            objects.sort_unstable();
+            objects.dedup();
+            template.parameters.push(Parameter {
+                name,
+                target,
+                objects,
+            });
         }
         (Some(i), false) => {
-            template.parameters.remove(i);
+            template.parameters[i]
+                .objects
+                .retain(|r| !objects.contains(r));
+            if template.parameters[i].objects.is_empty() {
+                template.parameters.remove(i);
+            }
         }
-        _ => {}
+        (None, false) => {}
+    }
+}
+
+/// The roles of the objects of a template's net that a parameter set on a node of `object`
+/// reaches: every instance of the same template, or the object alone.
+pub(crate) fn kin(net: &Net, object: ObjectId) -> Vec<u32> {
+    let o = &net.objects[object.0 as usize];
+    match &o.template {
+        Some(t) => net
+            .objects
+            .iter()
+            .filter(|x| x.template.as_ref() == Some(t))
+            .filter_map(|x| x.role)
+            .collect(),
+        None => o.role.into_iter().collect(),
     }
 }
 
@@ -1386,13 +1558,18 @@ mod tests {
             .unwrap()
             .role
             .unwrap();
-        set_parameter(template, ParameterTarget::Delay { transition: role }, true);
+        set_parameter(
+            template,
+            ParameterTarget::Delay { transition: role },
+            &[],
+            true,
+        );
         let weight = ParameterTarget::Weight {
             place,
             transition: role,
             direction: Direction::Output,
         };
-        set_parameter(template, weight, true);
+        set_parameter(template, weight, &[], true);
         assert_eq!(template.parameters[0].name, "T1 delay");
         assert_eq!(
             template_value(template, &template.parameters[1]),
@@ -1568,6 +1745,60 @@ mod tests {
                 .filter(|t| t.name == "Serve")
                 .all(|t| t.delay == Delay::Constant { value: 5.0 })
         );
+    }
+
+    #[test]
+    fn a_parameter_of_the_whole_sets_the_objects_inside_each_instance() {
+        let (mut net, hall, _) = hall();
+        let (t, _) = from_object(&mut net, hall).unwrap();
+        let second = place_instance(&mut net, t, Pos2::new(0.0, 600.0)).unwrap();
+        derive_all(&mut net);
+        // The delay of Serve in a cashier of the hall's template, for every cashier.
+        let pattern = &net.templates[t].net;
+        let serve = pattern
+            .transitions
+            .iter()
+            .position(|t| t.name == "Serve")
+            .unwrap();
+        let role = pattern.transitions[serve].role.unwrap();
+        let cashier = pattern.transitions[serve].object.unwrap();
+        let objects = kin(pattern, cashier);
+        assert_eq!(objects.len(), 2);
+        let target = ParameterTarget::Delay { transition: role };
+        set_parameter(&mut net.templates[t], target, &objects[..1], true);
+        set_parameter(&mut net.templates[t], target, &objects[1..], true);
+        // Both cashiers join one parameter.
+        assert_eq!(net.templates[t].parameters.len(), 1);
+        let name = net.templates[t].parameters[0].name.clone();
+        assert_eq!(name, "Serve delay");
+        net.objects[second.0 as usize].values.insert(
+            name.clone(),
+            ParameterValue::Delay(Delay::Constant { value: 9.0 }),
+        );
+        derive_all(&mut net);
+        let delays = |o: ObjectId| -> Vec<Delay> {
+            diagram::nodes_within(&net, o)
+                .into_iter()
+                .filter_map(|n| match n {
+                    Node::Transition(t) => Some(net.transitions[t.0 as usize].delay.clone()),
+                    Node::Place(_) => None,
+                })
+                .collect()
+        };
+        assert_eq!(delays(second), vec![Delay::Constant { value: 9.0 }; 2]);
+        // The first hall keeps the template's value.
+        assert!(
+            delays(hall)
+                .iter()
+                .all(|d| *d != Delay::Constant { value: 9.0 })
+        );
+        assert_eq!(
+            template_value(&net.templates[t], &net.templates[t].parameters[0]),
+            Some(ParameterValue::Delay(net.transitions[0].delay.clone()))
+        );
+        // Turned off in both, it is gone.
+        set_parameter(&mut net.templates[t], target, &objects, false);
+        assert!(net.templates[t].parameters.is_empty());
     }
 
     #[test]
