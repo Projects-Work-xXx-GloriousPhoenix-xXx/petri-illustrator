@@ -56,7 +56,12 @@ Templates are patterns of objects. An instance (object with a template) is kept 
 template: change the template (edit_model with template: <name>), not the instance's nodes. \
 Template parameters (delay, priority, channels, tokens, arc weight) take values per instance \
 (update an object's values). A template's inputs are places its instances get from outside, as \
-reference places. insert_template places an instance; make_template turns an object into one.
+reference places. insert_template places an instance; make_template turns an object into one. \
+An object with objects inside (instances of other templates among them) makes a composite \
+template: its instances hold such objects too, made by it (change the template, not them), and a \
+change of an inner template reaches them. Its parameters and inputs are its own nodes, not those \
+of the objects in it; a place of an inner object that stood for a place outside becomes an input \
+of the template.
 
 Delays (a number is a constant): {\"law\":\"constant\",\"value\":v}, \
 {\"law\":\"uniform\",\"mean\":m,\"spread\":s} (m ± s), {\"law\":\"exponential\",\"mean\":m}, \
@@ -1895,6 +1900,14 @@ impl App {
                 .find(|t| t.name == name)
                 .cloned()
                 .ok_or_else(|| format!("no template `{name}` in the net or the library"))?;
+            // The templates it is made of come along, where the net lacks them.
+            for inner in crate::templates::inner_templates(&self.library, name) {
+                if document.template(&inner).is_none()
+                    && let Some(t) = self.library.iter().find(|t| t.name == inner)
+                {
+                    document.templates.push(t.clone());
+                }
+            }
             document.templates.push(stored);
         }
         let index = document
@@ -1962,9 +1975,17 @@ impl App {
             .and_then(Value::as_bool)
             .unwrap_or(false)
         {
-            match self.library.iter_mut().find(|t| t.name == template.name) {
-                Some(stored) => *stored = template.clone(),
-                None => self.library.push(template.clone()),
+            let document = self.document();
+            let inner = crate::templates::inner_templates(&document.templates, &template.name);
+            for t in inner
+                .iter()
+                .filter_map(|n| document.template(n))
+                .chain(std::iter::once(&template))
+            {
+                match self.library.iter_mut().find(|s| s.name == t.name) {
+                    Some(stored) => *stored = t.clone(),
+                    None => self.library.push(t.clone()),
+                }
             }
         }
         Ok(Output::Json(json!({
@@ -2499,6 +2520,65 @@ mod tests {
         let undone = call(&mut app, "undo_model", json!({})).unwrap();
         assert_eq!(undone["steps"], 1);
         assert_eq!(app.document(), before);
+    }
+
+    #[test]
+    fn a_template_of_instances_is_made_and_placed() {
+        let mut app = built();
+        call(&mut app, "make_template", json!({ "object": "Server" })).unwrap();
+        call(
+            &mut app,
+            "insert_template",
+            json!({ "template": "Server", "x": 500, "y": 300 }),
+        )
+        .unwrap();
+        call(
+            &mut app,
+            "edit_model",
+            json!({
+                "operations": [
+                    { "op": "add_object", "key": "$hall", "name": "Hall" },
+                    { "op": "update", "item": "o1", "parent": "$hall" },
+                    { "op": "update", "item": "o2", "parent": "$hall" },
+                ],
+            }),
+        )
+        .unwrap();
+        let made = call(
+            &mut app,
+            "make_template",
+            json!({ "object": "Hall", "library": true }),
+        )
+        .unwrap();
+        assert_eq!(made["template"], "Hall");
+        call(
+            &mut app,
+            "insert_template",
+            json!({ "template": "Hall", "x": 0, "y": 800 }),
+        )
+        .unwrap();
+        let net = app.document();
+        net.validate(&petri_core::ArcKindRegistry::with_builtins())
+            .unwrap();
+        let count = |t: &str| {
+            net.objects
+                .iter()
+                .filter(|o| o.template.as_deref() == Some(t))
+                .count()
+        };
+        assert_eq!(count("Hall"), 2);
+        assert_eq!(count("Server"), 4);
+        // The library keeps the hall with what it is made of.
+        assert!(app.library.iter().any(|t| t.name == "Server"));
+        assert!(app.library.iter().any(|t| t.name == "Hall"));
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        let parents = model["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["template"] == "Server" && !o["parent"].is_null())
+            .count();
+        assert_eq!(parents, 4);
     }
 
     #[test]

@@ -23,12 +23,14 @@ use crate::diagram::{self, Node};
 pub(crate) struct Removed {
     pub(crate) places: Vec<PlaceId>,
     pub(crate) transitions: Vec<TransitionId>,
+    /// Objects inside instances that their templates no longer have.
+    pub(crate) objects: Vec<ObjectId>,
 }
 
 impl Removed {
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.places.is_empty() && self.transitions.is_empty()
+        self.places.is_empty() && self.transitions.is_empty() && self.objects.is_empty()
     }
 
     fn extend(&mut self, other: Self) {
@@ -45,6 +47,7 @@ impl Removed {
         };
         let places: Vec<u32> = self.places.iter().map(|p| p.0).collect();
         let transitions: Vec<u32> = self.transitions.iter().map(|t| t.0).collect();
+        let objects: Vec<u32> = self.objects.iter().map(|o| o.0).collect();
         self.places
             .extend(other.places.iter().map(|p| PlaceId(back(&places, p.0))));
         self.transitions.extend(
@@ -53,8 +56,20 @@ impl Removed {
                 .iter()
                 .map(|t| TransitionId(back(&transitions, t.0))),
         );
+        self.objects
+            .extend(other.objects.iter().map(|o| ObjectId(back(&objects, o.0))));
         self.places.sort_unstable();
         self.transitions.sort_unstable();
+        self.objects.sort_unstable();
+    }
+
+    /// Where object `o` is after the removal, if it is still there.
+    pub(crate) fn remap_object(&self, o: ObjectId) -> Option<ObjectId> {
+        if self.objects.contains(&o) {
+            return None;
+        }
+        let below = self.objects.iter().filter(|g| g.0 < o.0).count();
+        Some(ObjectId(o.0 - u32::try_from(below).unwrap_or(0)))
     }
 
     /// Where `node` is after the removal, if it is still there.
@@ -90,13 +105,112 @@ pub(crate) fn instances(net: &Net, template: &str) -> Vec<ObjectId> {
         .collect()
 }
 
-/// Whether `node` is a node of an instance: its structure comes from a template.
+/// Whether `node` is a node of an instance (or of an object inside one): its structure comes
+/// from a template.
 pub(crate) fn in_instance(net: &Net, node: Node) -> bool {
     node.exists(net)
         && node
             .object(net)
-            .and_then(|o| net.objects.get(o.0 as usize))
-            .is_some_and(|o| o.template.is_some())
+            .and_then(|o| instance_root(net, o))
+            .is_some()
+}
+
+/// The outermost instance among `object` and the objects around it: what moves and is derived
+/// as a whole.
+pub(crate) fn instance_root(net: &Net, object: ObjectId) -> Option<ObjectId> {
+    std::iter::once(object)
+        .chain(net.ancestors(object))
+        .rfind(|o| {
+            net.objects
+                .get(o.0 as usize)
+                .is_some_and(|o| o.template.is_some())
+        })
+}
+
+/// Whether `object` lies inside an instance: it is part of it, made by its template.
+pub(crate) fn inside_instance(net: &Net, object: ObjectId) -> bool {
+    instance_root(net, object).is_some_and(|root| root != object)
+}
+
+/// The names of the templates whose instances lie in `net`, at any depth.
+fn used_templates(net: &Net) -> HashSet<String> {
+    net.objects
+        .iter()
+        .filter_map(|o| o.template.clone())
+        .collect()
+}
+
+/// The names of the templates among `templates` whose instances template `name` holds, at any
+/// depth, inner ones first; `name` itself is not among them.
+pub(crate) fn inner_templates(templates: &[Template], name: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut todo = vec![name.to_owned()];
+    while let Some(next) = todo.pop() {
+        let Some(t) = templates.iter().find(|t| t.name == next) else {
+            continue;
+        };
+        for inner in used_templates(&t.net) {
+            if inner != name && !found.contains(&inner) {
+                found.push(inner.clone());
+                todo.push(inner);
+            }
+        }
+    }
+    found.reverse();
+    found
+}
+
+/// Whether template `outer` holds an instance of `inner`, at any depth, or is it.
+pub(crate) fn depends_on(net: &Net, outer: &str, inner: &str) -> bool {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut todo = vec![outer.to_owned()];
+    while let Some(name) = todo.pop() {
+        if name == inner {
+            return true;
+        }
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if let Some(t) = net.template(&name) {
+            todo.extend(used_templates(&t.net));
+        }
+    }
+    false
+}
+
+/// The templates in an order where a template comes after those whose instances it holds.
+/// Templates in a cycle (one holding an instance of itself, through others) are left out.
+fn template_order(net: &Net) -> Vec<usize> {
+    let names: HashMap<&str, usize> = net
+        .templates
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.name.as_str(), i))
+        .collect();
+    let needs: Vec<Vec<usize>> = net
+        .templates
+        .iter()
+        .map(|t| {
+            used_templates(&t.net)
+                .iter()
+                .filter_map(|n| names.get(n.as_str()).copied())
+                .collect()
+        })
+        .collect();
+    let mut done = vec![false; net.templates.len()];
+    let mut order = Vec::new();
+    loop {
+        let ready: Vec<usize> = (0..needs.len())
+            .filter(|&i| !done[i] && needs[i].iter().all(|&j| done[j]))
+            .collect();
+        if ready.is_empty() {
+            return order;
+        }
+        for i in ready {
+            done[i] = true;
+            order.push(i);
+        }
+    }
 }
 
 /// The instance `object` is, with its template, if it is one.
@@ -119,10 +233,54 @@ fn set_role(net: &mut Net, node: Node, role: Option<u32>) {
     }
 }
 
-/// Gives the nodes of a template's net that have none (new ones) a role of their own, and drops
-/// the inputs and parameters whose nodes are gone.
+/// Gives the objects and nodes of a template's net that have none (new ones) a role of their own,
+/// and drops the inputs and parameters whose nodes are gone. Roles of nodes are told apart within
+/// one object; the nodes of an instance inside the template keep its template's roles.
 pub(crate) fn tidy_template(template: &mut Template) {
     let net = &mut template.net;
+    net.templates.clear();
+    // Objects: known parents, no cycles, roles of their own.
+    let count = net.objects.len();
+    for object in &mut net.objects {
+        if object.parent.is_some_and(|p| p.0 as usize >= count) {
+            object.parent = None;
+        }
+    }
+    for i in 0..count {
+        let id = object_id(i);
+        let mut at = net.objects[i].parent;
+        for _ in 0..=count {
+            match at {
+                Some(o) if o == id => {
+                    net.objects[i].parent = None;
+                    break;
+                }
+                Some(o) => at = net.objects[o.0 as usize].parent,
+                None => break,
+            }
+        }
+    }
+    let mut next = net
+        .objects
+        .iter()
+        .filter_map(|o| o.role)
+        .max()
+        .map_or(0, |r| r + 1);
+    let mut seen = HashSet::new();
+    for object in &mut net.objects {
+        if object.role.is_none_or(|r| !seen.insert(r)) {
+            object.role = Some(next);
+            seen.insert(next);
+            next += 1;
+        }
+    }
+    for place in &mut net.places {
+        place.object = place.object.filter(|o| (o.0 as usize) < count);
+    }
+    for t in &mut net.transitions {
+        t.object = t.object.filter(|o| (o.0 as usize) < count);
+    }
+    // Nodes: a role of their own within their object.
     let mut next = net
         .places
         .iter()
@@ -132,14 +290,24 @@ pub(crate) fn tidy_template(template: &mut Template) {
         .map_or(0, |r| r + 1);
     let mut seen = HashSet::new();
     for node in diagram::nodes(net).collect::<Vec<_>>() {
-        let key = (matches!(node, Node::Place(_)), role(net, node));
-        if key.1.is_none() || !seen.insert(key) {
+        let key = (
+            matches!(node, Node::Place(_)),
+            object_role(net, node),
+            role(net, node),
+        );
+        if key.2.is_none() || !seen.insert(key) {
             set_role(net, node, Some(next));
             next += 1;
         }
     }
-    let places: HashSet<u32> = net.places.iter().filter_map(|p| p.role).collect();
-    let transitions: HashSet<u32> = net.transitions.iter().filter_map(|t| t.role).collect();
+    let places: HashSet<u32> = (0..net.places.len())
+        .filter(|&i| net.places[i].object.is_none())
+        .filter_map(|i| net.places[i].role)
+        .collect();
+    let transitions: HashSet<u32> = (0..net.transitions.len())
+        .filter(|&i| net.transitions[i].object.is_none())
+        .filter_map(|i| net.transitions[i].role)
+        .collect();
     template.inputs.retain(|r| places.contains(r));
     template.inputs.sort_unstable();
     template.inputs.dedup();
@@ -154,28 +322,29 @@ pub(crate) fn tidy_template(template: &mut Template) {
             direction,
         } => arc_of(&template.net, place, transition, direction).is_some(),
     });
-    // A template has no objects or templates of its own, and inputs are plain places in it.
-    template.net.objects.clear();
-    template.net.templates.clear();
-    for place in &mut template.net.places {
-        place.object = None;
-    }
-    for t in &mut template.net.transitions {
-        t.object = None;
-    }
 }
 
+/// The role of the object `node` is in, within a template's net or an instance: `None` for a
+/// node of the template (or instance) itself.
+fn object_role(net: &Net, node: Node) -> Option<u32> {
+    node.object(net)
+        .and_then(|o| net.objects.get(o.0 as usize))
+        .and_then(|o| o.role)
+}
+
+/// The place of a template's net itself (not of an object in it) with this role.
 fn place_by_role(net: &Net, role: u32) -> Option<PlaceId> {
     net.places
         .iter()
-        .position(|p| p.role == Some(role))
+        .position(|p| p.role == Some(role) && p.object.is_none())
         .map(diagram::place_id)
 }
 
+/// The transition of a template's net itself (not of an object in it) with this role.
 fn transition_by_role(net: &Net, role: u32) -> Option<TransitionId> {
     net.transitions
         .iter()
-        .position(|t| t.role == Some(role))
+        .position(|t| t.role == Some(role) && t.object.is_none())
         .map(diagram::transition_id)
 }
 
@@ -263,38 +432,127 @@ fn apply(net: &mut Net, nodes: &[Node], target: ParameterTarget, value: Paramete
     }
 }
 
-/// Makes every instance what its template says. Instances of a template that is gone become
-/// plain objects. Returns the nodes it removed, so that a selection can follow.
+/// Makes every instance what its template says: first the instances inside templates' nets
+/// (a template holding instances of another follows it), then those of the net. Instances of a
+/// template that is gone become plain objects. Returns the nodes and objects it removed, so that
+/// a selection can follow.
 pub(crate) fn derive_all(net: &mut Net) -> Removed {
-    let mut removed = Removed::default();
-    for i in 0..net.objects.len() {
-        let object = object_id(i);
-        let Some(name) = net.objects[i].template.clone() else {
-            continue;
-        };
-        if net.template(&name).is_none() {
-            net.objects[i].template = None;
-            net.objects[i].values.clear();
-            continue;
-        }
-        removed.extend(derive(net, object, None));
-    }
+    derive_templates(net);
+    let removed = derive_instances(net);
     // Fields bound to symbols take their values last, over the instances' own values. A
     // problem (a missing symbol) leaves the field as it is; validation reports it.
     let _ = net.apply_symbols();
     removed
 }
 
-/// Makes `object` what its template says. `origin`, if given, is where the template's centre goes;
-/// otherwise the instance stays where it is.
+/// Makes the instances in the nets of the templates what their templates say, a template after
+/// those whose instances it holds.
+fn derive_templates(net: &mut Net) {
+    for i in template_order(net) {
+        if used_templates(&net.templates[i].net).is_empty() {
+            continue;
+        }
+        let mut inner = std::mem::take(&mut net.templates[i].net);
+        inner.templates = net.templates.clone();
+        derive_instances(&mut inner);
+        inner.templates.clear();
+        net.templates[i].net = inner;
+        tidy_template(&mut net.templates[i]);
+    }
+}
+
+/// Makes the instances of `net` (not those inside another instance, which their instance makes)
+/// what their templates say.
+fn derive_instances(net: &mut Net) -> Removed {
+    let mut removed = Removed::default();
+    let mut i = 0;
+    while i < net.objects.len() {
+        let object = object_id(i);
+        if let Some(name) = net.objects[i].template.clone()
+            && !inside_instance(net, object)
+        {
+            if net.template(&name).is_none() {
+                net.objects[i].template = None;
+                net.objects[i].values.clear();
+            } else {
+                let gone = derive(net, object, None);
+                // Objects removed before this one moved it down.
+                let below = gone.objects.iter().filter(|o| (o.0 as usize) < i).count();
+                removed.extend(gone);
+                i -= below;
+            }
+        }
+        i += 1;
+    }
+    removed
+}
+
+/// Makes `object` what its template says, with the objects inside it. `origin`, if given, is
+/// where the template's centre goes; otherwise the instance stays where it is. Objects it removes
+/// are reported by their ids before; `object` moves down by those before it.
 pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> Removed {
     let Some(template) = template_of(net, object).cloned() else {
         return Removed::default();
     };
     let pattern = &template.net;
-    let mine = diagram::members(net, object);
-    let key = |net: &Net, n: Node| (matches!(n, Node::Place(_)), role(net, n));
-    let mut by_role: HashMap<(bool, Option<u32>), Node> = HashMap::new();
+
+    // An object inside the instance for every object of the template, by role, outer ones first.
+    let inner: Vec<ObjectId> = (0..net.objects.len())
+        .map(object_id)
+        .filter(|&o| o != object && net.within(o, object))
+        .collect();
+    let mut by_object_role: HashMap<u32, ObjectId> = HashMap::new();
+    for &o in &inner {
+        if let Some(r) = net.objects[o.0 as usize].role {
+            by_object_role.entry(r).or_insert(o);
+        }
+    }
+    let mut outer_first: Vec<usize> = (0..pattern.objects.len()).collect();
+    outer_first.sort_by_key(|&k| pattern.ancestors(object_id(k)).len());
+    let mut objects: HashMap<ObjectId, ObjectId> = HashMap::new();
+    for k in outer_first {
+        let from = &pattern.objects[k];
+        let o = match from.role.and_then(|r| by_object_role.get(&r)) {
+            Some(&o) => o,
+            None => {
+                let o = net.add_object(from.name.clone(), from.priority);
+                net.objects[o.0 as usize].collapsed = from.collapsed;
+                o
+            }
+        };
+        let parent = from
+            .parent
+            .and_then(|p| objects.get(&p).copied())
+            .unwrap_or(object);
+        let to = &mut net.objects[o.0 as usize];
+        to.name.clone_from(&from.name);
+        to.priority = from.priority;
+        to.role = from.role;
+        to.parent = Some(parent);
+        to.template.clone_from(&from.template);
+        to.values.clone_from(&from.values);
+        objects.insert(object_id(k), o);
+    }
+
+    let mine = diagram::nodes_within(net, object);
+    // A node is known by its kind, the role of its object (none for the instance's own nodes, as
+    // for the template's) and its own role.
+    let key = |net: &Net, n: Node| {
+        let home = if n.object(net) == Some(object) {
+            None
+        } else {
+            object_role(net, n)
+        };
+        (matches!(n, Node::Place(_)), home, role(net, n))
+    };
+    let pattern_key = |n: Node| {
+        (
+            matches!(n, Node::Place(_)),
+            object_role(pattern, n),
+            role(pattern, n),
+        )
+    };
+    let mut by_role: HashMap<(bool, Option<u32>, Option<u32>), Node> = HashMap::new();
     for &n in &mine {
         if role(net, n).is_some() {
             by_role.entry(key(net, n)).or_insert(n);
@@ -309,7 +567,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
             .iter()
             .find_map(|&s| {
                 by_role
-                    .get(&key(pattern, s))
+                    .get(&pattern_key(s))
                     .map(|&t| t.position(net) - s.position(pattern))
             })
             .unwrap_or_else(|| {
@@ -326,21 +584,25 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
             }),
     };
 
-    // A node of the instance for every node of the template.
+    // A node of the instance for every node of the template, in the object it belongs in.
     let mut counterpart: HashMap<Node, Node> = HashMap::new();
     for &s in &template_nodes {
-        let t = match by_role.get(&key(pattern, s)) {
+        let home = s
+            .object(pattern)
+            .and_then(|o| objects.get(&o).copied())
+            .unwrap_or(object);
+        let t = match by_role.get(&pattern_key(s)) {
             Some(&t) => t,
             None => {
                 let t = match s {
                     Node::Place(_) => Node::Place(net.add_place("", 0)),
                     Node::Transition(_) => Node::Transition(net.add_transition("", 0)),
                 };
-                t.set_object(net, Some(object));
                 set_role(net, t, role(pattern, s));
                 t
             }
         };
+        t.set_object(net, Some(home));
         counterpart.insert(s, t);
     }
 
@@ -349,12 +611,15 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
         match (s, t) {
             (Node::Place(s), Node::Place(t)) => {
                 let from = &pattern.places[s.0 as usize];
-                let input = from.role.is_some_and(|r| template.inputs.contains(&r));
+                let input = from.object.is_none()
+                    && from.role.is_some_and(|r| template.inputs.contains(&r));
                 let reference = if input {
                     // Connected by the instance, to a place outside it (or not at all).
-                    net.places[t.0 as usize]
-                        .reference
-                        .filter(|r| Node::Place(*r).object(net) != Some(object))
+                    net.places[t.0 as usize].reference.filter(|r| {
+                        !Node::Place(*r)
+                            .object(net)
+                            .is_some_and(|m| net.within(m, object))
+                    })
                 } else {
                     from.reference
                         .and_then(|r| counterpart.get(&Node::Place(r)))
@@ -390,18 +655,31 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
 
     derive_arcs(net, pattern, &mine, &counterpart);
 
-    // The instance's own values of the parameters.
-    let nodes: Vec<Node> = counterpart.values().copied().collect();
+    // The instance's own values of the parameters, which set the template's own nodes.
+    let own: Vec<Node> = counterpart
+        .iter()
+        .filter(|(s, _)| s.object(pattern).is_none())
+        .map(|(_, &t)| t)
+        .collect();
     let values: BTreeMap<String, ParameterValue> = net.objects[object.0 as usize].values.clone();
     for parameter in &template.parameters {
         if let Some(value) = values.get(&parameter.name) {
-            apply(net, &nodes, parameter.target, value.clone());
+            apply(net, &own, parameter.target, value.clone());
         }
     }
 
     let kept: HashSet<Node> = counterpart.values().copied().collect();
     let extra: Vec<Node> = mine.into_iter().filter(|n| !kept.contains(n)).collect();
-    remove(net, &extra)
+    let mut removed = remove(net, &extra);
+    // Objects the template no longer has; what was in them is gone with them.
+    let wanted: HashSet<ObjectId> = objects.values().copied().collect();
+    let mut gone: Vec<ObjectId> = inner.into_iter().filter(|o| !wanted.contains(o)).collect();
+    gone.sort_unstable();
+    for &o in gone.iter().rev() {
+        let _ = net.remove_object(o);
+    }
+    removed.objects = gone;
+    removed
 }
 
 fn pattern_center(pattern: &Net) -> Pos2 {
@@ -497,6 +775,7 @@ fn remove(net: &mut Net, nodes: &[Node]) -> Removed {
     Removed {
         places: gone,
         transitions,
+        objects: Vec::new(),
     }
 }
 
@@ -535,17 +814,22 @@ pub(crate) struct Carried {
     pub(crate) dropped_arcs: usize,
 }
 
-/// Makes a template of `object`'s nodes and makes `object` its first instance. Places outside
-/// it that its transitions use (directly, or through reference places) become inputs, connected
-/// to those places in this instance. Returns the template's index.
+/// Makes a template of `object`, with the objects inside it (instances of other templates
+/// among them), and makes `object` its first instance. Places outside it that its nodes use
+/// (through arcs or reference places) become inputs of the template, connected to those places in
+/// this instance. Returns the template's index.
 pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Carried)> {
     let o = net.objects.get(object.0 as usize)?;
-    if o.template.is_some() {
+    if o.template.is_some() || inside_instance(net, object) {
         return None;
     }
     let name = template_name(net, &o.name.clone());
-    let mine = diagram::members(net, object);
-    let inside = |net: &Net, p: PlaceId| Node::Place(p).object(net) == Some(object);
+    let mine = diagram::nodes_within(net, object);
+    let inside = |net: &Net, p: PlaceId| {
+        Node::Place(p)
+            .object(net)
+            .is_some_and(|m| net.within(m, object))
+    };
 
     let mut template = Template {
         name: name.clone(),
@@ -553,49 +837,126 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
     };
     let pattern = &mut template.net;
     pattern.name.clone_from(&name);
+
+    // The objects inside it, outer ones first, with roles; the template has a copy of each.
+    let mut inner: Vec<ObjectId> = (0..net.objects.len())
+        .map(object_id)
+        .filter(|&x| x != object && net.within(x, object))
+        .collect();
+    inner.sort_by_key(|&x| net.ancestors(x).len());
+    let mut copies: HashMap<ObjectId, ObjectId> = HashMap::new();
+    for (k, &x) in inner.iter().enumerate() {
+        let role = u32::try_from(k).unwrap_or(u32::MAX);
+        let mut copy = net.objects[x.0 as usize].clone();
+        copy.parent = copy.parent.and_then(|p| copies.get(&p).copied());
+        copy.role = Some(role);
+        net.objects[x.0 as usize].role = Some(role);
+        pattern.objects.push(copy);
+        copies.insert(x, object_id(pattern.objects.len() - 1));
+    }
+    // Nodes of an instance inside keep the roles its template gave them.
+    let keeps_role = |net: &Net, n: Node| {
+        n.object(net)
+            .and_then(|m| instance_root(net, m))
+            .is_some_and(|root| root != object)
+    };
+    let mut next_role = mine
+        .iter()
+        .filter(|&&n| keeps_role(net, n))
+        .filter_map(|&n| role(net, n))
+        .max()
+        .map_or(0, |r| r + 1);
+
     let mut map: HashMap<Node, Node> = HashMap::new();
-    let mut next_role = 0;
     let mut connections: Vec<(u32, PlaceId)> = Vec::new();
+    // An input of the template for each place outside it, by that place.
+    let mut outside_inputs: HashMap<PlaceId, PlaceId> = HashMap::new();
+    let mut input_for = |net: &Net,
+                         pattern: &mut Net,
+                         inputs: &mut Vec<u32>,
+                         connections: &mut Vec<(u32, PlaceId)>,
+                         next_role: &mut u32,
+                         outside: PlaceId,
+                         near: PlaceId| {
+        *outside_inputs.entry(outside).or_insert_with(|| {
+            let mut place = net.places[outside.0 as usize].clone();
+            place.object = None;
+            place.reference = None;
+            place.role = Some(*next_role);
+            place.position = net.places[near.0 as usize].position;
+            inputs.push(*next_role);
+            connections.push((*next_role, outside));
+            *next_role += 1;
+            pattern.places.push(place);
+            diagram::place_id(pattern.places.len() - 1)
+        })
+    };
+    // References to places inside it, fixed once every place has its copy.
+    let mut references: Vec<(PlaceId, PlaceId)> = Vec::new();
     for &n in &mine {
+        let home = n.object(net).and_then(|m| copies.get(&m).copied());
+        let node_role = if keeps_role(net, n) {
+            role(net, n)
+        } else {
+            let r = next_role;
+            next_role += 1;
+            set_role(net, n, Some(r));
+            Some(r)
+        };
         let copy = match n {
             Node::Place(p) => {
                 let mut place = net.places[p.0 as usize].clone();
-                place.object = None;
-                place.role = Some(next_role);
-                if let Some(target) = place.reference
-                    && !inside(net, target)
-                {
-                    // A reference to another object's place: an input.
-                    place.name = net.place_name(target).to_owned();
-                    place.reference = None;
-                    template.inputs.push(next_role);
-                    connections.push((next_role, target));
+                place.object = home;
+                place.role = node_role;
+                place.reference = None;
+                let at = diagram::place_id(pattern.places.len());
+                match net.places[p.0 as usize].reference {
+                    Some(target) if inside(net, target) => references.push((at, target)),
+                    Some(target) if home.is_none() => {
+                        // A place of its own that stands for a place outside: an input.
+                        place.name = net.place_name(target).to_owned();
+                        if let Some(r) = node_role {
+                            template.inputs.push(r);
+                            connections.push((r, net.resolve(target)));
+                        }
+                    }
+                    Some(target) => {
+                        // Deeper inside: it stands for an input of the template.
+                        pattern.places.push(place);
+                        let input = input_for(
+                            net,
+                            pattern,
+                            &mut template.inputs,
+                            &mut connections,
+                            &mut next_role,
+                            net.resolve(target),
+                            p,
+                        );
+                        pattern.places[at.0 as usize].reference = Some(input);
+                        map.insert(n, Node::Place(at));
+                        continue;
+                    }
+                    None => {}
                 }
                 pattern.places.push(place);
-                Node::Place(diagram::place_id(pattern.places.len() - 1))
+                Node::Place(at)
             }
             Node::Transition(t) => {
                 let mut transition = net.transitions[t.0 as usize].clone();
-                transition.object = None;
-                transition.role = Some(next_role);
+                transition.object = home;
+                transition.role = node_role;
                 pattern.transitions.push(transition);
                 Node::Transition(diagram::transition_id(pattern.transitions.len() - 1))
             }
         };
-        set_role(net, n, Some(next_role));
-        next_role += 1;
         map.insert(n, copy);
     }
-    // References inside the object, to the copies.
-    for place in &mut pattern.places {
-        if let Some(r) = place.reference
-            && let Some(Node::Place(c)) = map.get(&Node::Place(r))
-        {
-            place.reference = Some(*c);
+    for (at, target) in references {
+        if let Some(Node::Place(c)) = map.get(&Node::Place(target)) {
+            pattern.places[at.0 as usize].reference = Some(*c);
         }
     }
     let mut carried = Carried::default();
-    let mut outside_inputs: HashMap<PlaceId, PlaceId> = HashMap::new();
     for arc in &net.arcs {
         let p = map.get(&Node::Place(arc.place)).copied();
         let t = map.get(&Node::Transition(arc.transition)).copied();
@@ -607,22 +968,15 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
             }),
             (None, Some(Node::Transition(t))) => {
                 // An arc to a place outside: through a new input of the template.
-                let outside = net.resolve(arc.place);
-                let input = *outside_inputs.entry(outside).or_insert_with(|| {
-                    let mut place = net.places[outside.0 as usize].clone();
-                    place.object = None;
-                    place.reference = None;
-                    place.role = Some(next_role);
-                    place.position = [
-                        net.places[arc.place.0 as usize].position[0],
-                        net.places[arc.place.0 as usize].position[1],
-                    ];
-                    template.inputs.push(next_role);
-                    connections.push((next_role, outside));
-                    next_role += 1;
-                    pattern.places.push(place);
-                    diagram::place_id(pattern.places.len() - 1)
-                });
+                let input = input_for(
+                    net,
+                    pattern,
+                    &mut template.inputs,
+                    &mut connections,
+                    &mut next_role,
+                    net.resolve(arc.place),
+                    arc.place,
+                );
                 pattern.arcs.push(Arc {
                     place: input,
                     transition: t,
@@ -753,10 +1107,14 @@ pub(crate) fn remove_template(net: &mut Net, index: usize) {
         return;
     }
     let name = net.templates.remove(index).name;
-    for object in &mut net.objects {
-        if object.template.as_deref() == Some(name.as_str()) {
-            object.template = None;
-            object.values.clear();
+    let nets = std::iter::once(&mut net.objects)
+        .chain(net.templates.iter_mut().map(|t| &mut t.net.objects));
+    for objects in nets {
+        for object in objects.iter_mut() {
+            if object.template.as_deref() == Some(name.as_str()) {
+                object.template = None;
+                object.values.clear();
+            }
         }
     }
 }
@@ -772,9 +1130,13 @@ pub(crate) fn rename_template(net: &mut Net, index: usize, name: &str) {
     };
     let old = std::mem::replace(&mut template.name, name.to_owned());
     template.net.name = name.to_owned();
-    for object in &mut net.objects {
-        if object.template.as_deref() == Some(old.as_str()) {
-            object.template = Some(name.to_owned());
+    let nets = std::iter::once(&mut net.objects)
+        .chain(net.templates.iter_mut().map(|t| &mut t.net.objects));
+    for objects in nets {
+        for object in objects.iter_mut() {
+            if object.template.as_deref() == Some(old.as_str()) {
+                object.template = Some(name.to_owned());
+            }
         }
     }
 }
@@ -1089,11 +1451,164 @@ mod tests {
         assert_eq!(net.arcs, before.arcs);
     }
 
+    /// A hall: a queue and two cashiers taking from it, both instances of a template `Cashier`.
+    /// Returns the net, the hall and the Cashier template's index.
+    fn hall() -> (Net, ObjectId, usize) {
+        let mut net = Net::new("bank");
+        let queue = add_place(&mut net, Pos2::new(0.0, 0.0));
+        let Node::Place(q) = queue else {
+            unreachable!()
+        };
+        let serve = add_transition(&mut net, Pos2::new(200.0, 0.0));
+        let done = add_place(&mut net, Pos2::new(300.0, 0.0));
+        let cashier = make_object(&mut net, &[serve, done]);
+        let take = add_reference(&mut net, q, Some(cashier));
+        connect(&mut net, Node::Place(take), serve, "standard");
+        connect(&mut net, serve, done, "standard");
+        net.transitions[0].name = "Serve".into();
+        net.objects[cashier.0 as usize].name = "Cashier".into();
+        let (cashier_template, _) = from_object(&mut net, cashier).unwrap();
+        let other = place_instance(&mut net, cashier_template, Pos2::new(250.0, 200.0)).unwrap();
+        let input = net.templates[cashier_template].inputs[0];
+        connect_inputs(&mut net, other, &[(input, q)]);
+        derive_all(&mut net);
+        let hall = diagram::group(&mut net, &[cashier, other], &[queue]);
+        net.objects[hall.0 as usize].name = "Hall".into();
+        (net, hall, cashier_template)
+    }
+
+    #[test]
+    fn a_template_of_objects_has_instances_with_objects_inside() {
+        let (mut net, hall, _) = hall();
+        let (t, _) = from_object(&mut net, hall).unwrap();
+        let template = &net.templates[t];
+        assert_eq!(template.name, "Hall");
+        // Its cashiers are instances inside it; the queue is its own, no input.
+        assert_eq!(template.net.objects.len(), 2);
+        assert!(
+            template
+                .net
+                .objects
+                .iter()
+                .all(|o| o.template.as_deref() == Some("Cashier"))
+        );
+        assert!(template.inputs.is_empty());
+        assert!(depends_on(&net, "Hall", "Cashier") && !depends_on(&net, "Cashier", "Hall"));
+        assert_eq!(inner_templates(&net.templates, "Hall"), ["Cashier"]);
+        assert!(inner_templates(&net.templates, "Cashier").is_empty());
+
+        let second = place_instance(&mut net, t, Pos2::new(0.0, 600.0)).unwrap();
+        derive_all(&mut net);
+        net.validate(&ArcKindRegistry::with_builtins()).unwrap();
+        let cashiers = net.children(Some(second));
+        assert_eq!(cashiers.len(), 2);
+        for &c in &cashiers {
+            let o = &net.objects[c.0 as usize];
+            assert_eq!(o.template.as_deref(), Some("Cashier"));
+            assert!(inside_instance(&net, c));
+            // Each takes from the second hall's own queue.
+            let reference = diagram::members(&net, c)
+                .into_iter()
+                .find_map(|n| match n {
+                    Node::Place(p) if net.places[p.0 as usize].reference.is_some() => Some(p),
+                    _ => None,
+                })
+                .unwrap();
+            let queue = net.resolve(reference);
+            assert_eq!(Node::Place(queue).object(&net), Some(second));
+        }
+        assert_eq!(diagram::nodes_within(&net, second).len(), 7);
+        let serve = net
+            .transitions
+            .iter()
+            .position(|t| t.object == Some(cashiers[0]) && t.name == "Serve")
+            .unwrap();
+        assert!(in_instance(
+            &net,
+            Node::Transition(diagram::transition_id(serve))
+        ));
+        assert_eq!(
+            instance_root(&net, cashiers[0]),
+            Some(second),
+            "a cashier of the hall moves with the hall"
+        );
+    }
+
+    #[test]
+    fn a_change_of_an_inner_template_reaches_every_instance_through_the_outer_one() {
+        let (mut net, hall, cashier) = hall();
+        let (t, _) = from_object(&mut net, hall).unwrap();
+        place_instance(&mut net, t, Pos2::new(0.0, 600.0)).unwrap();
+        derive_all(&mut net);
+        let serve = net.templates[cashier]
+            .net
+            .transitions
+            .iter()
+            .position(|t| t.name == "Serve")
+            .unwrap();
+        net.templates[cashier].net.transitions[serve].delay = Delay::Constant { value: 5.0 };
+        derive_all(&mut net);
+        let serves: Vec<_> = net
+            .transitions
+            .iter()
+            .filter(|t| t.name == "Serve")
+            .collect();
+        assert_eq!(serves.len(), 4);
+        assert!(
+            serves
+                .iter()
+                .all(|t| t.delay == Delay::Constant { value: 5.0 })
+        );
+        // The hall's template follows too.
+        assert!(
+            net.templates[t]
+                .net
+                .transitions
+                .iter()
+                .filter(|t| t.name == "Serve")
+                .all(|t| t.delay == Delay::Constant { value: 5.0 })
+        );
+    }
+
+    #[test]
+    fn an_object_the_template_drops_goes_from_its_instances() {
+        let (mut net, hall, _) = hall();
+        let (t, _) = from_object(&mut net, hall).unwrap();
+        let second = place_instance(&mut net, t, Pos2::new(0.0, 600.0)).unwrap();
+        derive_all(&mut net);
+        let before = net.objects.len();
+        // The template loses its second cashier and the nodes in it.
+        let pattern = &mut net.templates[t].net;
+        let places: Vec<PlaceId> = (0..pattern.places.len())
+            .filter(|&i| pattern.places[i].object == Some(ObjectId(1)))
+            .map(diagram::place_id)
+            .collect();
+        pattern.remove_places(&places);
+        while let Some(i) = pattern
+            .transitions
+            .iter()
+            .position(|t| t.object == Some(ObjectId(1)))
+        {
+            pattern
+                .remove_transition(diagram::transition_id(i))
+                .unwrap();
+        }
+        pattern.remove_object(ObjectId(1)).unwrap();
+        let removed = derive_all(&mut net);
+        assert_eq!(net.objects.len(), before - 2);
+        assert_eq!(removed.objects.len(), 2);
+        net.validate(&ArcKindRegistry::with_builtins()).unwrap();
+        let second = removed.remap_object(second).unwrap();
+        assert_eq!(net.children(Some(second)).len(), 1);
+        assert_eq!(diagram::nodes_within(&net, second).len(), 4);
+    }
+
     #[test]
     fn removed_nodes_shift_the_ids_after_them() {
         let removed = Removed {
             places: vec![PlaceId(1), PlaceId(3)],
             transitions: Vec::new(),
+            objects: Vec::new(),
         };
         assert_eq!(
             removed.remap(Node::Place(PlaceId(0))),
@@ -1107,12 +1622,22 @@ mod tests {
         let mut more = Removed {
             places: vec![PlaceId(1)],
             transitions: Vec::new(),
+            objects: Vec::new(),
         };
         // Then place 1 of what is left: place 2 before.
         more.extend(Removed {
             places: vec![PlaceId(1)],
             transitions: Vec::new(),
+            objects: Vec::new(),
         });
         assert_eq!(more.places, [PlaceId(1), PlaceId(2)]);
+        // Objects too, by their ids before.
+        let gone = Removed {
+            objects: vec![ObjectId(1), ObjectId(4)],
+            ..Removed::default()
+        };
+        assert_eq!(gone.remap_object(ObjectId(0)), Some(ObjectId(0)));
+        assert_eq!(gone.remap_object(ObjectId(1)), None);
+        assert_eq!(gone.remap_object(ObjectId(5)), Some(ObjectId(3)));
     }
 }
