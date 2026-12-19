@@ -1520,9 +1520,19 @@ impl App {
             .filter(|&p| self.net.places[p.0 as usize].reference.is_none())
             .map(|p| (p, self.net.qualified_place_name(p)))
             .collect();
-        properties_ui::header(ui, "Reference place", &original_name, paint_place);
+        let shown = self.net.place_name(id).to_owned();
+        let its_name = self.net.place_name(original).to_owned();
+        properties_ui::header(ui, "Reference place", &shown, paint_place);
         let place = &mut self.net.places[id.0 as usize];
         properties_ui::group(ui, "reference-place", "General", |ui| {
+            ui.label("Name").on_hover_text(
+                "What it is called in its object. Leave it empty to call it as the place it \
+                 stands for",
+            );
+            crate::tools_ui::field(ui, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut place.name).hint_text(its_name.as_str()))
+            });
+            ui.end_row();
             ui.label("Stands for").on_hover_text(
                 "It shares the tokens of this place. In an instance of a template, each instance \
                  keeps its own choice of an outside place",
@@ -1548,10 +1558,8 @@ impl App {
             ui.end_row();
         });
         ui.label(
-            RichText::new(
-                "Its name and tokens are those of the place it stands for: change them there.",
-            )
-            .weak(),
+            RichText::new("Its tokens are those of the place it stands for: change them there.")
+                .weak(),
         );
         let mut delete = false;
         ui.horizontal(|ui| {

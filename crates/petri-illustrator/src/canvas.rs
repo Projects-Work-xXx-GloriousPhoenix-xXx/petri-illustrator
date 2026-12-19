@@ -759,10 +759,22 @@ impl App {
                 let name = self.net.qualified_place_name(place);
                 self.info(format!("The reference place now stands for {name}."));
             }
+            Link::Joined { reference, place } => {
+                self.select(Some(Selection::Node(Node::Place(reference))));
+                let name = self.net.qualified_place_name(place);
+                self.info(format!(
+                    "Linked: this place now stands for {name}, one place with one marking; \
+                     each keeps its name."
+                ));
+            }
             Link::Already => self.info("These places are linked already."),
             Link::BothReal => self.error(
-                "An arc joins a place and a transition. To share a place with another object, \
-                 select it and choose the object under Use in: a reference place appears there.",
+                "An arc joins a place and a transition. Places link only between different \
+                 objects: draw the line from a place of one object to a place of another.",
+            ),
+            Link::BothMarked => self.error(
+                "Both places have tokens: a linked place has one marking. Leave tokens in only \
+                 one of them, then draw the line again.",
             ),
         }
     }
