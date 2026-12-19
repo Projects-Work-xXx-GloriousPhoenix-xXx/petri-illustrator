@@ -226,6 +226,7 @@ pub(crate) const RECENT_KEY: &str = "recent-files";
 /// Storage keys of view options.
 pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
 pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
+pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
 
@@ -996,6 +997,12 @@ impl App {
                     .on_hover_text(
                         "A dashed line from every reference place to the place it stands for; \
                          otherwise only for the selected or hovered one",
+                    );
+                ui.checkbox(&mut self.sim.exact_moves, "Show every token move in a run")
+                    .on_hover_text(
+                        "At a set speed the run stops for a moment where firings end, so the \
+                         tokens they put out show in the places even when another firing takes \
+                         them at once. Off: a plain run, shown as it is at each frame",
                     );
                 ui.separator();
                 ui.label("Theme");
@@ -1898,6 +1905,7 @@ impl eframe::App for App {
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);
+        eframe::set_value(storage, EXACT_MOVES_KEY, &self.sim.exact_moves);
         if let Ok(json) = serde_json::to_string(&self.library) {
             eframe::set_value(storage, LIBRARY_KEY, &json);
         }

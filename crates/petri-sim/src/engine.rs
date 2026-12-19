@@ -139,6 +139,8 @@ pub struct Simulation {
     trace: bool,
     /// Rounds handled at the current time, to catch zero-delay cycles.
     rounds: u32,
+    /// Whether a firing ended at the current time and none has started since.
+    just_ended: bool,
 }
 
 impl Simulation {
@@ -166,6 +168,7 @@ impl Simulation {
             events: Vec::new(),
             trace: false,
             rounds: 0,
+            just_ended: false,
         })
     }
 
@@ -219,6 +222,15 @@ impl Simulation {
     /// The events since the last call, if tracing is on.
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Whether the run is between firings: the firings due now have all ended and none has
+    /// started since. Their output tokens are in the places, even those that a firing starting at
+    /// the same moment takes again: the state that lasts no model time, which a continuous run
+    /// stops at to show (see [`Simulation::step`]).
+    #[must_use]
+    pub fn between_firings(&self) -> bool {
+        self.just_ended && self.firings.iter().flatten().all(|f| f.end > self.time)
     }
 
     /// When the next firing ends, if any is in progress.
@@ -348,6 +360,7 @@ impl Simulation {
             return;
         }
         self.rounds = 0;
+        self.just_ended = false;
         if self.time < self.warmup && until >= self.warmup {
             // The warm-up ends within this stretch: counting starts from the state at its end.
             self.max = self.marking.as_slice().to_vec();
@@ -377,6 +390,7 @@ impl Simulation {
     /// longer allow them.
     fn start(&mut self, t: TransitionId, registry: &ArcKindRegistry) -> Result<(), SimError> {
         let taken = self.net.start_firing(t, &mut self.marking, registry)?;
+        self.just_ended = false;
         let rng = &mut self.rng;
         let delay = self.net.transition(t)?.delay.sample(&mut || rng.unit());
         self.firings[t.0 as usize].push(Firing {
@@ -398,6 +412,7 @@ impl Simulation {
             }
             self.record(t, EventKind::End);
             self.update_max();
+            self.just_ended = true;
         }
         Ok(())
     }
@@ -562,6 +577,23 @@ mod tests {
         constant(&mut net, t0, 2.0);
         constant(&mut net, t1, 3.0);
         (net, t0, t1)
+    }
+
+    #[test]
+    fn a_run_is_between_firings_after_the_ends_due_and_before_the_next_start() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (net, _, _) = cycle();
+        let mut sim = Simulation::new(&net, &registry, 1).unwrap();
+        assert!(!sim.between_firings());
+        sim.step(&registry).unwrap(); // T0 starts at 0
+        assert!(!sim.between_firings());
+        sim.step(&registry).unwrap(); // T0 ends at 2: its token is in P1
+        assert!(sim.between_firings());
+        assert!(close(sim.time(), 2.0));
+        assert_eq!(sim.marking().as_slice(), &[0, 1]);
+        sim.step(&registry).unwrap(); // T1 takes it at once
+        assert!(!sim.between_firings());
+        assert_eq!(sim.marking().as_slice(), &[0, 0]);
     }
 
     #[test]
