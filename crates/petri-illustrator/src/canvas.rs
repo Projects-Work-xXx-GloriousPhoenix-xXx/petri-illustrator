@@ -549,20 +549,9 @@ impl App {
                         }
                     }
                     let net = &self.net;
-                    let mut nodes = diagram::selected_nodes(net, &self.selection);
-                    // An instance moves as a whole: its layout comes from its template.
-                    let instances: Vec<_> = nodes
-                        .iter()
-                        .filter_map(|n| n.object(net))
-                        .filter_map(|o| crate::templates::instance_root(net, o))
-                        .collect();
-                    for o in instances {
-                        for n in diagram::nodes_within(net, o) {
-                            if !nodes.contains(&n) {
-                                nodes.push(n);
-                            }
-                        }
-                    }
+                    // A node of an instance dragged alone changes its template (see
+                    // `templates::adopt_moves`); its frame moves the whole instance.
+                    let nodes = diagram::selected_nodes(net, &self.selection);
                     self.moving = nodes.into_iter().map(|n| (n, n.position(net))).collect();
                     Drag::Move {
                         grabbed: node,
@@ -1283,7 +1272,8 @@ impl App {
             if all || transition.delay.mean() != 0.0 {
                 lines.push((delay_text(&transition.delay), true));
             }
-            if all || transition.priority != 0 {
+            // A priority of 0 too where it decides a conflict, as against a higher one.
+            if all || transition.priority != 0 || diagram::priority_decides(&self.net, id) {
                 lines.push((format!("p = {}", transition.priority), true));
             }
             #[allow(clippy::float_cmp)]

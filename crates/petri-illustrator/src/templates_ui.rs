@@ -1208,6 +1208,29 @@ impl App {
             let all: Vec<usize> = (0..template.parameters.len()).collect();
             self.values_editor(ui, o, &template, &all);
         }
+        let turn = self.net.objects[o.0 as usize].rotation;
+        let mut degrees = turn;
+        ui.horizontal(|ui| {
+            ui.label("Rotation");
+            crate::tools_ui::number(
+                ui,
+                egui::DragValue::new(&mut degrees)
+                    .speed(1.0)
+                    .range(0.0..=359.0)
+                    .suffix("°"),
+            )
+            .on_hover_text("Turns the template's layout in this instance, clockwise");
+            if ui.button("−90°").clicked() {
+                degrees -= 90.0;
+            }
+            if ui.button("+90°").clicked() {
+                degrees += 90.0;
+            }
+        });
+        if degrees != turn {
+            templates::rotate(&mut self.net, o, degrees);
+            self.expected = true;
+        }
         self.template_buttons(ui, o, &template.name);
     }
 }

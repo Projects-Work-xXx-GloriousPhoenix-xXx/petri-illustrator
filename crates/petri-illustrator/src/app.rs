@@ -375,6 +375,11 @@ impl App {
     fn load(&mut self, mut net: Net, path: Option<PathBuf>) {
         crate::templates::adopt_linked_copies(&mut net);
         crate::templates::derive_all(&mut net);
+        // A model opens folded: its objects first.
+        if !net.objects.is_empty() {
+            crate::views::show(&mut net, petri_core::View::Folded);
+            crate::templates::derive_all(&mut net);
+        }
         self.history = History::new(&net);
         self.synced = net.clone();
         self.tab = None;
@@ -644,6 +649,10 @@ impl App {
             self.synced = self.net.clone();
             return;
         }
+        crate::views::follow_references(&mut self.net);
+        // A node of an instance dragged apart from the rest moves in its template.
+        let adopted = crate::templates::adopt_moves(&mut self.net, &self.synced);
+        let expected = expected || adopted;
         let before = self.net.clone();
         let arcs: Vec<_> = self
             .selection
@@ -1063,9 +1072,57 @@ impl App {
         });
     }
 
+    /// The three drawings of a net with objects, each with its own layout.
+    fn view_switch(&mut self, ui: &mut egui::Ui) {
+        use petri_core::View as Drawing;
+        if self.tab.is_some() || self.net.objects.is_empty() {
+            return;
+        }
+        ui.separator();
+        for (view, name, hint) in [
+            (
+                Drawing::Net,
+                "Petri net",
+                "The net the model stands for: no objects, references drawn as their places",
+            ),
+            (
+                Drawing::Objects,
+                "Objects",
+                "The Petri objects with their contents",
+            ),
+            (
+                Drawing::Folded,
+                "Folded",
+                "The Petri objects folded into boxes",
+            ),
+        ] {
+            if ui
+                .selectable_label(self.net.view == view, name)
+                .on_hover_text(format!("{hint}. Each view keeps its own layout."))
+                .clicked()
+            {
+                self.show_view(view);
+            }
+        }
+    }
+
+    /// Shows one of the three drawings of the net (see [`crate::views`]).
+    pub(crate) fn show_view(&mut self, view: petri_core::View) {
+        if self.net.view == view {
+            return;
+        }
+        crate::views::show(&mut self.net, view);
+        crate::templates::derive_all(&mut self.net);
+        crate::views::follow_references(&mut self.net);
+        self.synced = self.net.clone();
+        self.selection.clear();
+        self.fit_requested = true;
+    }
+
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             self.mode_switch(ui);
+            self.view_switch(ui);
             // In Edit the bar holds only the switch (the tools are in the rail): nothing to set
             // apart from it.
             if self.mode != Mode::Edit {

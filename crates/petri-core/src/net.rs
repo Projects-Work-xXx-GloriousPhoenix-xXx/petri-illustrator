@@ -48,6 +48,19 @@ pub struct PetriObject {
     /// without a value here has the template's value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, ParameterValue>,
+    /// For an instance: how far its template's layout is turned, in degrees, clockwise on the
+    /// screen. Not used by the firing rules.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotation: f32,
+    /// For an object at the top level: how far its box in the folded view lies from where its
+    /// nodes are in the view of the objects. Not used by the firing rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folded_offset: Option<[f32; 2]>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(x: &f32) -> bool {
+    *x == 0.0
 }
 
 /// A pattern for Petri objects: a small net of its own, and the parameters each instance may set
@@ -145,14 +158,91 @@ pub enum Orientation {
     Horizontal,
 }
 
+/// Which drawing of the net is shown: the net has three, and the nodes' `position` is that of the
+/// one shown (see [`Net::view`]); the others are kept in [`Layouts`]. Not used by the firing
+/// rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum View {
+    /// The Petri net the model stands for: no objects, each reference place drawn as the place it
+    /// stands for.
+    Net,
+    /// The Petri objects with their contents.
+    #[default]
+    Objects,
+    /// The Petri objects folded into boxes.
+    Folded,
+}
+
+impl View {
+    pub const ALL: [View; 3] = [View::Net, View::Objects, View::Folded];
+
+    /// A lowercase name, as files and tools spell it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Net => "net",
+            View::Objects => "objects",
+            View::Folded => "folded",
+        }
+    }
+
+    /// The view named `name` (see [`View::name`]).
+    #[must_use]
+    pub fn named(name: &str) -> Option<View> {
+        View::ALL.into_iter().find(|v| v.name() == name)
+    }
+}
+
+/// Where a node is drawn in the views not shown (see [`View`]); `None` where it has no place
+/// of its own there yet. In the folded view a node inside an object lies where its object's box
+/// puts it (see [`PetriObject::folded_offset`]); only the others have a place of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Layouts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objects: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folded: Option<[f32; 2]>,
+}
+
+impl Layouts {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    #[must_use]
+    pub fn get(&self, view: View) -> Option<[f32; 2]> {
+        match view {
+            View::Net => self.net,
+            View::Objects => self.objects,
+            View::Folded => self.folded,
+        }
+    }
+
+    pub fn set(&mut self, view: View, at: Option<[f32; 2]>) {
+        match view {
+            View::Net => self.net = at,
+            View::Objects => self.objects = at,
+            View::Folded => self.folded = at,
+        }
+    }
+}
+
 /// A place and its initial number of tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
     pub name: String,
     pub initial_tokens: u64,
-    /// Where the place is drawn (centre, in diagram units). Not used by the firing rules.
+    /// Where the place is drawn (centre, in diagram units) in the view shown. Not used by the
+    /// firing rules.
     #[serde(default)]
     pub position: [f32; 2],
+    /// Where it is drawn in the other views.
+    #[serde(default, skip_serializing_if = "Layouts::is_empty")]
+    pub layouts: Layouts,
     /// Where its name is drawn.
     #[serde(default)]
     pub label: LabelPosition,
@@ -291,9 +381,13 @@ pub struct Transition {
     pub name: String,
     #[serde(default)]
     pub priority: i64,
-    /// Where the transition is drawn (centre, in diagram units). Not used by the firing rules.
+    /// Where the transition is drawn (centre, in diagram units) in the view shown. Not used by
+    /// the firing rules.
     #[serde(default)]
     pub position: [f32; 2],
+    /// Where it is drawn in the other views.
+    #[serde(default, skip_serializing_if = "Layouts::is_empty")]
+    pub layouts: Layouts,
     /// Where its name is drawn.
     #[serde(default)]
     pub label: LabelPosition,
@@ -408,6 +502,14 @@ pub struct Net {
     /// Symbolic parameters: named numbers that fields are bound to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symbols: Vec<Symbol>,
+    /// The view the nodes' positions are of.
+    #[serde(default, skip_serializing_if = "is_objects")]
+    pub view: View,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_objects(v: &View) -> bool {
+    *v == View::Objects
 }
 
 impl Net {
@@ -426,6 +528,7 @@ impl Net {
             name: name.into(),
             initial_tokens,
             position: [0.0; 2],
+            layouts: Layouts::default(),
             label: LabelPosition::Auto,
             object: None,
             reference: None,
@@ -441,6 +544,7 @@ impl Net {
             name: name.into(),
             priority,
             position: [0.0; 2],
+            layouts: Layouts::default(),
             label: LabelPosition::Auto,
             orientation: Orientation::Vertical,
             delay: Delay::default(),
@@ -515,6 +619,8 @@ impl Net {
             collapsed: false,
             template: None,
             values: BTreeMap::new(),
+            rotation: 0.0,
+            folded_offset: None,
         });
         ObjectId(index(self.objects.len() - 1))
     }

@@ -135,6 +135,9 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         .or_else(|| net_node.attribute("id").map(str::to_owned))
         .unwrap_or_default();
     let mut net = Net::new(name);
+    if let Some(view) = tool_value(net_node, OURS, "view") {
+        net.view = petri_core::View::named(view.trim()).unwrap_or_default();
+    }
     if let Some(templates) = tool_value(net_node, OURS, "templates") {
         match serde_json::from_str(&templates) {
             Ok(templates) => net.templates = templates,
@@ -186,6 +189,11 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         o.collapsed = info.and_then(|i| i.attribute("contentVisible")) == Some("false");
         o.template = tool_value(*page, OURS, "template");
         o.role = tool_value(*page, OURS, "role").and_then(|v| v.trim().parse().ok());
+        o.rotation = tool_value(*page, OURS, "rotation")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0.0);
+        o.folded_offset =
+            tool_value(*page, OURS, "foldedOffset").and_then(|v| serde_json::from_str(&v).ok());
         if let Some(values) = tool_value(*page, OURS, "values") {
             match serde_json::from_str(&values) {
                 Ok(values) => o.values = values,
@@ -242,6 +250,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         }
         p.object = object_of(*node);
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
+        p.layouts = layouts_of(*node);
         p.tokens_symbol = symbol_name(*node, "initialMarkingParameter");
         place_ids.insert(id, place);
     }
@@ -279,6 +288,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.position = position(*node);
         p.object = object_of(*node);
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
+        p.layouts = layouts_of(*node);
         if let Some(label) = tool_value(*node, OURS, "label").and_then(|v| kebab(&v)) {
             p.label = label;
         }
@@ -325,6 +335,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         };
         t.object = object_of(*node);
         t.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
+        t.layouts = layouts_of(*node);
         transition_ids.insert(id, transition);
     }
 
@@ -535,6 +546,12 @@ pub fn to_pnml(net: &Net) -> String {
         line(3, &format!("<templates>{}</templates>", escape(&json)));
         line(2, "</toolspecific>");
     }
+    // Which of the three drawings the positions are of.
+    if net.view != petri_core::View::Objects {
+        line(2, &ours);
+        line(3, &format!("<view>{}</view>", net.view.name()));
+        line(2, "</toolspecific>");
+    }
     // PetriObjModelPaint names parameters at their fields but keeps no values.
     if !net.symbols.is_empty()
         && let Ok(json) = serde_json::to_string(&net.symbols)
@@ -671,7 +688,9 @@ impl Pages<'_> {
             );
             line(3, "</toolspecific>");
             if let Some(object) = page.map(|o| &net.objects[o.0 as usize])
-                && (object.template.is_some() || object.role.is_some())
+                && (object.template.is_some()
+                    || object.role.is_some()
+                    || object.folded_offset.is_some())
             {
                 line(3, self.ours);
                 if let Some(template) = &object.template {
@@ -681,6 +700,12 @@ impl Pages<'_> {
                     && let Ok(json) = serde_json::to_string(&object.values)
                 {
                     line(4, &format!("<values>{}</values>", escape(&json)));
+                }
+                if object.rotation != 0.0 {
+                    line(4, &format!("<rotation>{}</rotation>", object.rotation));
+                }
+                if let Some([x, y]) = object.folded_offset {
+                    line(4, &format!("<foldedOffset>[{x},{y}]</foldedOffset>"));
                 }
                 // Which object of its instance's template it comes from.
                 if let Some(role) = object.role {
@@ -822,6 +847,7 @@ fn write_page(
                 .then(|| format!("<orientation>{}</orientation>", kebab_name(&t.orientation))),
             t.channels.map(|c| format!("<channels>{c}</channels>")),
             t.role.map(|r| format!("<role>{r}</role>")),
+            layouts_extra(&t.layouts),
             t.symbols
                 .channels
                 .as_ref()
@@ -911,12 +937,29 @@ fn write_page(
     }
 }
 
+/// Where a node is drawn in the views not shown, as this program's own element.
+fn layouts_extra(layouts: &petri_core::Layouts) -> Option<String> {
+    if layouts.is_empty() {
+        return None;
+    }
+    serde_json::to_string(layouts)
+        .ok()
+        .map(|json| format!("<layouts>{}</layouts>", escape(&json)))
+}
+
+fn layouts_of(node: Node<'_, '_>) -> petri_core::Layouts {
+    tool_value(node, OURS, "layouts")
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default()
+}
+
 /// The `toolspecific` of this program for a place: label position and role.
 fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ours: &str) {
     let extras = [
         (place.label != LabelPosition::Auto)
             .then(|| format!("<label>{}</label>", kebab_name(&place.label))),
         place.role.map(|r| format!("<role>{r}</role>")),
+        layouts_extra(&place.layouts),
     ];
     if extras.iter().any(Option::is_some) {
         line(4, ours);
@@ -1385,6 +1428,12 @@ mod tests {
             net.transitions[t.0 as usize].role = Some(7);
             net.add_output(t, p, 1);
         }
+        // A turned instance stays turned; the three views keep their layouts.
+        net.objects[1].rotation = 72.5;
+        net.objects[0].folded_offset = Some([20.0, -40.0]);
+        net.places[0].layouts.net = Some([100.0, 60.0]);
+        net.transitions[1].layouts.objects = Some([-20.0, 0.0]);
+        net.view = petri_core::View::Folded;
         let back = from_pnml(&to_pnml(&net)).unwrap();
         assert_eq!(back.net, net);
 

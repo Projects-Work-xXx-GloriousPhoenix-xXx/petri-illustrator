@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use eframe::egui::{Pos2, Rect, Vec2};
 use petri_core::{
-    Arc, Direction, Net, ObjectId, Parameter, ParameterTarget, ParameterValue, PlaceId, Template,
-    TransitionId,
+    Arc, Direction, Net, ObjectId, Orientation, Parameter, ParameterTarget, ParameterValue,
+    PlaceId, Template, TransitionId,
 };
 
 use crate::diagram::{self, Node};
@@ -648,15 +648,18 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
     }
     let template_nodes: Vec<Node> = diagram::nodes(pattern).collect();
 
-    // Where the instance is: around a node it shares with the template, or at `origin`.
-    let offset = match origin {
-        Some(at) => at - pattern_center(pattern),
+    // Where the instance is: around a node it shares with the template, or at `origin`. Its
+    // template's layout is turned by its rotation: a node of the template goes where `at` says.
+    let turn = Turn::new(net.objects[object.0 as usize].rotation);
+    let center = pattern_center(pattern);
+    let (from, to) = match origin {
+        Some(at) => (center, at),
         None => template_nodes
             .iter()
             .find_map(|&s| {
                 by_role
                     .get(&pattern_key(s))
-                    .map(|&t| t.position(net) - s.position(pattern))
+                    .map(|&t| (s.position(pattern), t.position(net)))
             })
             .unwrap_or_else(|| {
                 // No node in common (all were replaced): keep the instance's centre.
@@ -664,14 +667,19 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 for &n in &mine {
                     bounds.extend_with(n.position(net));
                 }
-                if bounds.is_finite() {
-                    bounds.center() - pattern_center(pattern)
-                } else {
-                    Vec2::ZERO
-                }
+                (
+                    center,
+                    if bounds.is_finite() {
+                        bounds.center()
+                    } else {
+                        center
+                    },
+                )
             }),
     };
+    let at = |s: Pos2| turn.snap(to + turn.apply(s - from));
 
+    let mut created: HashSet<Node> = HashSet::new();
     // A node of the instance for every node of the template, in the object it belongs in.
     let mut counterpart: HashMap<Node, Node> = HashMap::new();
     for &s in &template_nodes {
@@ -687,6 +695,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                     Node::Transition(_) => Node::Transition(net.add_transition("", 0)),
                 };
                 set_role(net, t, role(pattern, s));
+                created.insert(t);
                 t
             }
         };
@@ -694,8 +703,14 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
         counterpart.insert(s, t);
     }
 
+    // The view of the net has a layout of its own: the template sets only where new nodes go.
+    let keep = net.view == petri_core::View::Net;
     for (&s, &t) in &counterpart {
-        let at = s.position(pattern) + offset;
+        let at = if keep && !created.contains(&t) {
+            t.position(net)
+        } else {
+            at(s.position(pattern))
+        };
         match (s, t) {
             (Node::Place(s), Node::Place(t)) => {
                 let from = &pattern.places[s.0 as usize];
@@ -737,7 +752,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 transition.name.clone_from(&from.name);
                 transition.priority = from.priority;
                 transition.label = from.label;
-                transition.orientation = from.orientation;
+                transition.orientation = turn.orientation(from.orientation);
                 transition.delay = from.delay.clone();
                 transition.channels = from.channels;
                 transition.probability = from.probability;
@@ -782,6 +797,201 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
     removed.objects = gone;
     removed
 }
+
+/// Turns instance `object` to `degrees` (clockwise on the screen) around its centre.
+pub(crate) fn rotate(net: &mut Net, object: ObjectId, degrees: f32) -> Removed {
+    let Some(o) = net.objects.get_mut(object.0 as usize) else {
+        return Removed::default();
+    };
+    o.rotation = degrees.rem_euclid(360.0);
+    if o.rotation >= 359.995 {
+        o.rotation = 0.0;
+    }
+    let mut bounds = Rect::NOTHING;
+    for n in diagram::nodes_within(net, object) {
+        bounds.extend_with(n.position(net));
+    }
+    let center = if bounds.is_finite() {
+        Some(bounds.center())
+    } else {
+        None
+    };
+    derive(net, object, center)
+}
+
+/// The key a node of an instance shares with its node in the template: its kind, the role of
+/// its object inside the instance (none for the instance's own nodes) and its own role.
+type NodeKey = (bool, Option<u32>, Option<u32>);
+
+fn instance_key(net: &Net, instance: ObjectId, n: Node) -> NodeKey {
+    let home = if n.object(net) == Some(instance) {
+        None
+    } else {
+        object_role(net, n)
+    };
+    (matches!(n, Node::Place(_)), home, role(net, n))
+}
+
+fn pattern_node_key(pattern: &Net, n: Node) -> NodeKey {
+    (
+        matches!(n, Node::Place(_)),
+        object_role(pattern, n),
+        role(pattern, n),
+    )
+}
+
+/// Nodes of an instance that moved apart from the rest of it (since `before`, the same net with
+/// the nodes elsewhere) move in its template instead: every instance of it changes its layout
+/// alike, each turned its own way. Returns whether a template changed.
+pub(crate) fn adopt_moves(net: &mut Net, before: &Net) -> bool {
+    if net.view != before.view
+        || net.places.len() != before.places.len()
+        || net.transitions.len() != before.transitions.len()
+        || net.objects.len() != before.objects.len()
+    {
+        return false;
+    }
+    let close = |a: Vec2, b: Vec2| (a - b).length() < 0.01;
+    let mut changed = false;
+    // Instances that followed a moved node here: their nodes moved by the template.
+    let mut followed: HashSet<ObjectId> = HashSet::new();
+    for i in 0..net.objects.len() {
+        let object = object_id(i);
+        let Some(name) = net.objects[i].template.clone() else {
+            continue;
+        };
+        if net.view == petri_core::View::Net
+            || followed.contains(&object)
+            || inside_instance(net, object)
+            || before.objects[i].template.as_ref() != Some(&name)
+            || before.objects[i].rotation != net.objects[i].rotation
+        {
+            continue;
+        }
+        let nodes = diagram::nodes_within(net, object);
+        let deltas: Vec<Vec2> = nodes
+            .iter()
+            .map(|&n| n.position(net) - n.position(before))
+            .collect();
+        // What the instance as a whole did: the delta most of its nodes share, staying put when
+        // it is a tie.
+        let count = |d: Vec2| deltas.iter().filter(|&&e| close(d, e)).count();
+        let mut whole = Vec2::ZERO;
+        for &d in &deltas {
+            if count(d) > count(whole) {
+                whole = d;
+            }
+        }
+        let moved: Vec<(Node, Vec2)> = nodes
+            .iter()
+            .zip(&deltas)
+            .filter(|&(_, &d)| !close(d, whole))
+            .map(|(&n, &d)| (n, d - whole))
+            .collect();
+        let Some(t) = net.templates.iter().position(|t| t.name == name) else {
+            continue;
+        };
+        let turn = Turn::new(net.objects[i].rotation);
+        for (n, d) in moved {
+            let key = instance_key(net, object, n);
+            let pattern = &net.templates[t].net;
+            let Some(s) = diagram::nodes(pattern).find(|&s| pattern_node_key(pattern, s) == key)
+            else {
+                continue;
+            };
+            let from = s.position(pattern);
+            let to = turn.snap(from + turn.undo(d));
+            let step = to - from;
+            if step == Vec2::ZERO {
+                // Too short a move for the template's grid: the node stays where it was.
+                n.set_position(net, n.position(before) + whole);
+                continue;
+            }
+            s.set_position(&mut net.templates[t].net, to);
+            changed = true;
+            for j in instances(net, &name) {
+                if inside_instance(net, j) {
+                    continue;
+                }
+                followed.insert(j);
+                let turn = Turn::new(net.objects[j.0 as usize].rotation);
+                for m in diagram::nodes_within(net, j) {
+                    if instance_key(net, j, m) == key {
+                        let start = if j == object {
+                            m.position(before) + whole
+                        } else {
+                            m.position(net)
+                        };
+                        m.set_position(net, turn.snap(start + turn.apply(step)));
+                    }
+                }
+            }
+        }
+    }
+    changed
+}
+
+/// The turn of an instance's layout: a rotation by whole degrees, clockwise on the screen.
+#[derive(Clone, Copy)]
+pub(crate) struct Turn {
+    degrees: f32,
+    cos: f32,
+    sin: f32,
+}
+
+impl Turn {
+    pub(crate) fn new(degrees: f32) -> Self {
+        let degrees = degrees.rem_euclid(360.0);
+        let (sin, cos) = match degrees {
+            // Quarter turns exactly, without rounding errors.
+            0.0 => (0.0, 1.0),
+            90.0 => (1.0, 0.0),
+            180.0 => (0.0, -1.0),
+            270.0 => (-1.0, 0.0),
+            _ => degrees.to_radians().sin_cos(),
+        };
+        Self { degrees, cos, sin }
+    }
+
+    /// `v` turned (y points down, so a positive angle turns clockwise on the screen).
+    pub(crate) fn apply(self, v: Vec2) -> Vec2 {
+        Vec2::new(
+            v.x * self.cos - v.y * self.sin,
+            v.x * self.sin + v.y * self.cos,
+        )
+    }
+
+    /// `v` turned back.
+    pub(crate) fn undo(self, v: Vec2) -> Vec2 {
+        Vec2::new(
+            v.x * self.cos + v.y * self.sin,
+            -v.x * self.sin + v.y * self.cos,
+        )
+    }
+
+    /// A turned node lies on the grid, rounded to the nearest point; an unturned one stays
+    /// where its template puts it.
+    pub(crate) fn snap(self, p: Pos2) -> Pos2 {
+        if self.degrees == 0.0 {
+            p
+        } else {
+            (p / GRID).round() * GRID
+        }
+    }
+
+    /// A transition's bar turned to the nearest of the two orientations.
+    pub(crate) fn orientation(self, o: Orientation) -> Orientation {
+        let quarters = (self.degrees / 90.0).round() as i32;
+        match (quarters % 2 == 1, o) {
+            (false, o) => o,
+            (true, Orientation::Vertical) => Orientation::Horizontal,
+            (true, Orientation::Horizontal) => Orientation::Vertical,
+        }
+    }
+}
+
+/// The grid that turned instances lie on.
+const GRID: f32 = 20.0;
 
 fn pattern_center(pattern: &Net) -> Pos2 {
     diagram::center(pattern).unwrap_or(Pos2::ZERO)
@@ -1014,8 +1224,9 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
                 match net.places[p.0 as usize].reference {
                     Some(target) if inside(net, target) => references.push((at, target)),
                     Some(target) if home.is_none() => {
-                        // A place of its own that stands for a place outside: an input.
-                        place.name = net.place_name(target).to_owned();
+                        // A place of its own that stands for a place outside: an input, called
+                        // as the reference was (its own name, or its place's).
+                        place.name = net.place_name(p).to_owned();
                         if let Some(r) = node_role {
                             template.inputs.push(r);
                             connections.push((r, net.resolve(target)));
@@ -1147,7 +1358,7 @@ pub(crate) fn adopt_linked_copies(net: &mut Net) {
                         && Node::Place(r).object(net) != Some(first)
                     {
                         place.reference = None;
-                        place.name = net.place_name(r).to_owned();
+                        place.name = net.place_name(p).to_owned();
                         if let Some(role) = place.role {
                             template.inputs.push(role);
                         }
@@ -1502,6 +1713,88 @@ mod tests {
         let before = net.clone();
         derive_all(&mut net);
         assert_eq!(net, before);
+        net.validate(&ArcKindRegistry::with_builtins()).unwrap();
+    }
+
+    /// Where the cashier's place after the service lies, from its service.
+    fn done_from_serve(net: &Net, o: ObjectId) -> Vec2 {
+        let serve = serve_of(net, o);
+        let done = net
+            .arcs
+            .iter()
+            .find(|a| a.transition == serve && a.direction == Direction::Output)
+            .unwrap()
+            .place;
+        Node::Place(done).position(net) - Node::Transition(serve).position(net)
+    }
+
+    #[test]
+    fn a_turned_instance_keeps_its_centre_and_lies_on_the_grid() {
+        let (mut net, cashier, _, _) = bank();
+        let (index, _) = from_object(&mut net, cashier).unwrap();
+        let second = place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+        let centre = |net: &Net| {
+            let mut r = Rect::NOTHING;
+            for n in diagram::nodes_within(net, second) {
+                r.extend_with(n.position(net));
+            }
+            r.center()
+        };
+        let before = centre(&net);
+        rotate(&mut net, second, 90.0);
+        assert_eq!(done_from_serve(&net, second), Vec2::new(0.0, 80.0));
+        let serve = serve_of(&net, second);
+        assert_eq!(
+            net.transitions[serve.0 as usize].orientation,
+            Orientation::Horizontal
+        );
+        assert!((centre(&net) - before).length() <= GRID);
+        // The first instance is as its template says.
+        assert_eq!(done_from_serve(&net, cashier), Vec2::new(80.0, 0.0));
+
+        rotate(&mut net, second, 72.0);
+        assert_eq!(net.objects[second.0 as usize].rotation, 72.0);
+        for n in diagram::nodes_within(&net, second) {
+            let p = n.position(&net);
+            assert_eq!(p, (p / GRID).round() * GRID);
+        }
+        // Deriving again changes nothing.
+        let turned = net.clone();
+        derive_all(&mut net);
+        assert_eq!(net, turned);
+        net.validate(&ArcKindRegistry::with_builtins()).unwrap();
+    }
+
+    #[test]
+    fn a_node_moved_in_an_instance_moves_in_its_template() {
+        let (mut net, cashier, _, _) = bank();
+        let (index, _) = from_object(&mut net, cashier).unwrap();
+        let second = place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+        rotate(&mut net, second, 90.0);
+
+        // The whole instance moved: the template stays.
+        let before = net.clone();
+        for n in diagram::nodes_within(&net, cashier) {
+            let p = n.position(&net);
+            n.set_position(&mut net, p + Vec2::new(20.0, 40.0));
+        }
+        assert!(!adopt_moves(&mut net, &before));
+
+        // One node moved: the template and every instance, each turned its own way.
+        let before = net.clone();
+        let serve = serve_of(&net, cashier);
+        let done = Node::Transition(serve).position(&net) + done_from_serve(&net, cashier);
+        let node = diagram::nodes_within(&net, cashier)
+            .into_iter()
+            .find(|n| matches!(n, Node::Place(_)) && n.position(&net) == done)
+            .unwrap();
+        node.set_position(&mut net, done + Vec2::new(40.0, 0.0));
+        assert!(adopt_moves(&mut net, &before));
+        assert_eq!(done_from_serve(&net, cashier), Vec2::new(120.0, 0.0));
+        assert_eq!(done_from_serve(&net, second), Vec2::new(0.0, 120.0));
+        let moved = net.clone();
+        derive_all(&mut net);
+        assert_eq!(net, moved);
         net.validate(&ArcKindRegistry::with_builtins()).unwrap();
     }
 
