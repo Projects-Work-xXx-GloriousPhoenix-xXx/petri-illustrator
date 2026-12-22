@@ -153,6 +153,8 @@ pub(crate) struct App {
     pub(crate) export_job: Option<crate::export::Job>,
     /// Drawing a picture in the style of the coursework figures.
     pub(crate) textbook: bool,
+    /// Tool calls of AI assistants that wait for the next frame.
+    pub(crate) calls: std::collections::VecDeque<crate::mcp::Call>,
     /// The MCP server, for AI assistants; `None` until the window starts it.
     pub(crate) mcp: Option<crate::mcp::Server>,
     /// The window telling how to connect an AI assistant.
@@ -216,6 +218,7 @@ impl Default for App {
             export: crate::export::Settings::default(),
             export_job: None,
             textbook: false,
+            calls: std::collections::VecDeque::new(),
             mcp: None,
             mcp_help: false,
             help: None,
@@ -2330,6 +2333,28 @@ fn shortcut_button_enabled(
     ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(shortcut))
 }
 
+impl App {
+    /// What must happen in a minimized window too: asking about unsaved changes before it closes,
+    /// and answering AI assistants.
+    pub(crate) fn before_frame(&mut self, ctx: &egui::Context) {
+        let hidden = ctx.input(|i| i.viewport().visible()) == Some(false);
+        if ctx.input(|i| i.viewport().close_requested()) && self.dirty() && !self.allow_close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.pending = Some(Pending::Quit);
+            if hidden {
+                // To show the question.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
+        if self.receive_calls() && hidden {
+            // The tools work within a frame: ask for one though nobody sees it.
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+            ctx.request_repaint();
+        }
+    }
+}
+
 impl eframe::App for App {
     /// The window's background under the panels: their own colour. eframe's default is a
     /// near-black, which shows as a dark seam where a panel's edge falls between two pixels
@@ -2353,13 +2378,14 @@ impl eframe::App for App {
         }
     }
 
+    /// Runs before each frame, and alone, without `ui`, while the window is minimized.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.before_frame(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
-        if ctx.input(|i| i.viewport().close_requested()) && self.dirty() && !self.allow_close {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.pending = Some(Pending::Quit);
-        }
         if self.start_minimized && ctx.cumulative_frame_nr() >= 1 {
             // The window exists only after the first frame.
             self.start_minimized = false;

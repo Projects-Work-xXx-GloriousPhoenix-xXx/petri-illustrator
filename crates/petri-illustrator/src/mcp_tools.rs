@@ -1608,15 +1608,17 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
 }
 
 impl App {
-    /// Runs the tool calls that came in, as the user's edits are.
+    /// Takes in the tool calls that came; whether any wait.
+    pub(crate) fn receive_calls(&mut self) -> bool {
+        if let Some(server) = &self.mcp {
+            self.calls.extend(server.calls.try_iter());
+        }
+        !self.calls.is_empty()
+    }
+
+    /// Runs the tool calls that wait, as the user's edits are.
     pub(crate) fn serve_mcp(&mut self, ctx: &egui::Context) {
-        loop {
-            let Some(server) = &self.mcp else {
-                return;
-            };
-            let Ok(call) = server.calls.try_recv() else {
-                return;
-            };
+        while let Some(call) = self.calls.pop_front() {
             // Assistants read English, whatever the language of the interface.
             let result = i18n::in_english(|| self.run_tool(ctx, &call.tool, &call.arguments));
             match &result {
@@ -3194,6 +3196,55 @@ mod tests {
         assert!(e.contains("edit the template"), "{e}");
         let list = call(&mut app, "list_templates", json!({})).unwrap();
         assert_eq!(list["templates"][0]["parameters"][0]["name"], "service");
+    }
+
+    /// Without a frame, as eframe runs a minimized window: a waiting call asks for one, and an
+    /// unsaved net is not closed without the question.
+    #[test]
+    fn a_minimized_window_answers_and_asks_before_closing() {
+        use egui::ViewportCommand as Command;
+        let commands = |app: &mut App, minimized: bool, close: bool| {
+            let mut input = egui::RawInput::default();
+            let info = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            info.minimized = Some(minimized);
+            info.occluded = Some(false);
+            if close {
+                info.events.push(egui::ViewportEvent::Close);
+            }
+            let output = egui::Context::default().run_logic(&input, |ctx| app.before_frame(ctx));
+            (output
+                .viewport_commands
+                .get(&egui::ViewportId::ROOT)
+                .cloned())
+            .unwrap_or_default()
+        };
+        let mut app = App::default();
+        assert!(commands(&mut app, true, false).is_empty());
+        assert!(commands(&mut app, true, true).is_empty(), "nothing to save");
+
+        let (reply, _result) = std::sync::mpsc::channel();
+        app.calls.push_back(crate::mcp::Call {
+            tool: "get_model".to_owned(),
+            arguments: json!({}),
+            reply,
+        });
+        assert!(commands(&mut app, false, false).is_empty(), "a frame comes");
+        assert_eq!(
+            commands(&mut app, true, false),
+            [Command::RequestPaintWhileHidden]
+        );
+        app.calls.clear();
+
+        diagram::add_place(&mut app.net, egui::Pos2::ZERO);
+        assert_eq!(
+            commands(&mut app, true, true),
+            [
+                Command::CancelClose,
+                Command::Minimized(false),
+                Command::Focus
+            ]
+        );
+        assert_eq!(commands(&mut app, false, true), [Command::CancelClose]);
     }
 
     /// The scheme of links is drawn in every view; without objects the error says why.
