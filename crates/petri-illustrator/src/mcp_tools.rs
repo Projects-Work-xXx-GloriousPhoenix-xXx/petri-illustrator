@@ -4,6 +4,7 @@
 //! (transition), `a5` (arc), `o1` (object). A batch of edits may also name elements by unique
 //! name (`Queue`, or `Cashier 1.Queue`), and new elements by keys it gives them (`$q`).
 
+use crate::i18n::{self, tr, trf};
 use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, Pos2, Vec2};
@@ -291,6 +292,7 @@ fn tools() -> Vec<Tool> {
                         "scale": { "type": "number", "minimum": 1, "maximum": 4, "default": 2 },
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
                         "transparent": { "type": "boolean", "default": false },
+                        "language": { "type": "string", "enum": ["en", "uk"], "default": "en", "description": "Of the words added to the pictures (\"an instance of\")." },
                     },
                     "required": ["folder"],
                 })
@@ -1594,6 +1596,7 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
             .get("transparent")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        language: text(args, "language").and_then(i18n::Language::from_code),
         ..crate::export::Settings::default()
     };
     if let Some(scale) = args.get("scale").and_then(Value::as_f64) {
@@ -1614,10 +1617,18 @@ impl App {
             let Ok(call) = server.calls.try_recv() else {
                 return;
             };
-            let result = self.run_tool(ctx, &call.tool, &call.arguments);
+            // Assistants read English, whatever the language of the interface.
+            let result = i18n::in_english(|| self.run_tool(ctx, &call.tool, &call.arguments));
             match &result {
-                Ok(_) => self.info(format!("AI assistant: {}.", call.tool.replace('_', " "))),
-                Err(e) => self.error(format!("AI assistant: {} failed: {e}", call.tool)),
+                Ok(_) => self.info(trf!(
+                    "AI assistant: {tool}.",
+                    tool = call.tool.replace('_', " ")
+                )),
+                Err(e) => self.error(trf!(
+                    "AI assistant: {tool} failed: {e}",
+                    tool = call.tool,
+                    e
+                )),
             }
             let _ = call.reply.send(result);
         }
@@ -1705,41 +1716,50 @@ impl App {
     fn mcp_state(&self) -> Result<String, String> {
         self.mcp
             .as_ref()
-            .map_or_else(|| Err("off".to_owned()), |s| s.state.clone())
+            .map_or_else(|| Err(tr("off").to_owned()), |s| s.state.clone())
     }
 
     /// The MCP menu of the menu bar: whether the server runs, how to connect a client.
     pub(crate) fn mcp_menu(&mut self, ui: &mut egui::Ui) {
         match self.mcp_state() {
-            Ok(address) => ui.label(format!("Serving at {address}")).on_hover_text(
-                "While this program is open, a connected assistant can work on the net \
+            Ok(address) => ui
+                .label(trf!("Serving at {address}", address))
+                .on_hover_text(tr(
+                    "While this program is open, a connected assistant can work on the net \
                      shown here; nothing else needs to be open.",
+                )),
+            Err(e) => ui.colored_label(
+                ui.visuals().error_fg_color,
+                trf!("Off: {e}", e = crate::i18n::problem(&e)),
             ),
-            Err(e) => ui.colored_label(ui.visuals().error_fg_color, format!("Off: {e}")),
         };
         ui.separator();
         if ui
-            .button("Connect an AI assistant…")
-            .on_hover_text("Let Claude or another MCP client read and edit the net")
+            .button(tr("Connect an AI assistant…"))
+            .on_hover_text(tr("Let Claude or another MCP client read and edit the net"))
             .clicked()
         {
             self.mcp_help = true;
         }
         if ui
-            .button("Copy the Claude Code command")
+            .button(tr("Copy the Claude Code command"))
             .on_hover_text(claude_code_command())
             .clicked()
         {
             ui.ctx().copy_text(claude_code_command());
-            self.info("Copied the command that adds this program to Claude Code.");
+            self.info(tr(
+                "Copied the command that adds this program to Claude Code.",
+            ));
         }
         if ui
-            .button("Copy the Claude Desktop config")
-            .on_hover_text("For claude_desktop_config.json (Settings → Developer → Edit Config)")
+            .button(tr("Copy the Claude Desktop config"))
+            .on_hover_text(tr(
+                "For claude_desktop_config.json (Settings → Developer → Edit Config)",
+            ))
             .clicked()
         {
             ui.ctx().copy_text(claude_desktop_config());
-            self.info("Copied the entry for claude_desktop_config.json.");
+            self.info(tr("Copied the entry for claude_desktop_config.json."));
         }
     }
 
@@ -1752,41 +1772,38 @@ impl App {
         let desktop = claude_desktop_config();
         let code = claude_code_command();
         let mut open = self.mcp_help;
-        egui::Window::new("Connect an AI assistant")
+        egui::Window::new(tr("Connect an AI assistant"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .default_width(520.0)
             .show(ctx, |ui| {
                 match &state {
-                    Ok(address) => ui.label(format!(
-                        "MCP is on at {address} for as long as this program is open; this window \
-                         only tells how to set up a client, and need not stay open."
-                    )),
+                    Ok(address) => ui.label(trf!("MCP is on at {address} for as long as this program is open; this window only tells how to set up a client, and need not stay open.", address)),
                     Err(e) => {
-                        ui.colored_label(ui.visuals().error_fg_color, format!("MCP is off: {e}"))
+                        ui.colored_label(ui.visuals().error_fg_color, trf!("MCP is off: {e}", e = crate::i18n::problem(&e)))
                     }
                 };
                 ui.label(
-                    "Set up the client once, as below. From then on it connects by itself when \
+                    tr("Set up the client once, as below. From then on it connects by itself when \
                      you work with it, and if this program is closed it opens it. The assistant \
                      works on the net open here: it can read and edit it, make templates, \
                      simulate, save and export pictures; every change shows at once and can be \
-                     undone.",
+                     undone."),
                 );
                 ui.add_space(8.0);
                 ui.strong("Claude Desktop");
-                ui.label("Add to claude_desktop_config.json (Settings → Developer → Edit Config):");
+                ui.label(tr("Add to claude_desktop_config.json (Settings → Developer → Edit Config):"));
                 copyable(ui, &desktop);
                 ui.add_space(8.0);
                 ui.strong("Claude Code");
                 copyable(ui, &code);
                 ui.add_space(8.0);
                 ui.label(
-                    "How it works: the client starts this program with --mcp-stdio, a bridge with \
+                    tr("How it works: the client starts this program with --mcp-stdio, a bridge with \
                      no window that passes messages on to the open window. The path above is \
                      this copy of the program: if you move it or use another build, copy the \
-                     setup again. Another port: set PETRI_ILLUSTRATOR_MCP_PORT.",
+                     setup again. Another port: set PETRI_ILLUSTRATOR_MCP_PORT."),
                 );
             });
         self.mcp_help = open;
@@ -2411,7 +2428,7 @@ fn copyable(ui: &mut egui::Ui, text: &str) {
                 .desired_rows(1)
                 .desired_width(420.0),
         );
-        if ui.button("Copy").clicked() {
+        if ui.button(tr("Copy")).clicked() {
             ui.ctx().copy_text(text.to_owned());
         }
     });

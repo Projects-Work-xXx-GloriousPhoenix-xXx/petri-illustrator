@@ -1,5 +1,6 @@
 //! The Simulation mode: a timed run of the net with its statistics.
 
+use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
 use petri_core::{ArcKindRegistry, Delay, Marking, Net, TransitionId};
 use petri_sim::{EventKind, SimError, Simulation};
@@ -213,9 +214,9 @@ impl SimPanel {
         for event in &events[skip..] {
             let name = net.qualified_transition_name(event.transition);
             let what = match event.kind {
-                EventKind::Start => "starts",
-                EventKind::End => "ends",
-                EventKind::Interrupt => "is interrupted",
+                EventKind::Start => tr("starts"),
+                EventKind::End => tr("ends"),
+                EventKind::Interrupt => tr("is interrupted"),
             };
             self.trace
                 .push(format!("{:>10.3}  {name} {what}", event.time));
@@ -234,64 +235,73 @@ impl SimPanel {
 
     /// Until, Warm-up and Seed, as input boxes (see [`crate::tools_ui::number`]).
     fn fields(&mut self, ui: &mut egui::Ui) {
-        ui.label("Until");
+        ui.label(tr("Until"));
         crate::tools_ui::number(
             ui,
             egui::DragValue::new(&mut self.end)
                 .speed(1.0)
                 .range(0.0..=f64::MAX),
         )
-        .on_hover_text("Model time to run to");
-        ui.label("Warm-up");
+        .on_hover_text(tr("Model time to run to"));
+        ui.label(tr("Warm-up"));
         crate::tools_ui::number(
             ui,
             egui::DragValue::new(&mut self.warmup)
                 .speed(1.0)
                 .range(0.0..=f64::MAX),
         )
-        .on_hover_text("Statistics are kept only after this time");
-        ui.label("Seed");
+        .on_hover_text(tr("Statistics are kept only after this time"));
+        ui.label(tr("Seed"));
         crate::tools_ui::number(ui, egui::DragValue::new(&mut self.seed).speed(1.0))
-            .on_hover_text("The same seed repeats the same run");
+            .on_hover_text(tr("The same seed repeats the same run"));
     }
 
     /// The results in the side panel.
     pub(crate) fn results(&self, ui: &mut egui::Ui, net: &Net) {
         let Some(run) = &self.run else {
-            ui.heading("Simulation");
+            ui.heading(tr("Simulation"));
             ui.label(
-                RichText::new(
+                RichText::new(tr(
                     "Run goes to the end time; Step goes from one event to the next. \
                      Delays are set on transitions in Edit mode.",
-                )
+                ))
                 .weak(),
             );
             return;
         };
         let stats = run.statistics();
-        ui.heading(format!("Time {:.3}", run.time()));
+        ui.heading(trf!("Time {time}", time = format!("{:.3}", run.time())));
         if self.running && self.end > 0.0 {
             #[allow(clippy::cast_possible_truncation)]
             let done = (run.time() / self.end).clamp(0.0, 1.0) as f32;
             ui.add(egui::ProgressBar::new(done).show_percentage());
         }
         if let Some(reason) = &self.stopped {
-            ui.colored_label(ui.visuals().error_fg_color, format!("Stopped: {reason}."));
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                trf!("Stopped: {reason}.", reason = crate::i18n::problem(&reason)),
+            );
             ui.label(
-                RichText::new("Reset to start again after changing the net.")
+                RichText::new(tr("Reset to start again after changing the net."))
                     .weak()
                     .small(),
             );
         }
-        ui.label(RichText::new(format!("Statistics over {:.3} time units", stats.period)).weak());
+        ui.label(
+            RichText::new(trf!(
+                "Statistics over {period} time units",
+                period = format!("{:.3}", stats.period)
+            ))
+            .weak(),
+        );
         ui.separator();
 
-        ui.strong("Places");
+        ui.strong(tr("Places"));
         egui::Grid::new("place-stats").striped(true).show(ui, |ui| {
-            ui.label(RichText::new("Name").weak());
-            ui.label(RichText::new("Now").weak());
-            ui.label(RichText::new("Mean").weak());
-            ui.label(RichText::new("Max").weak());
+            ui.label(RichText::new(tr("Name")).weak());
+            ui.label(RichText::new(tr("Now")).weak());
+            ui.label(RichText::new(tr("Mean")).weak());
+            ui.label(RichText::new(tr("Max")).weak());
             ui.end_row();
             // Grouped by object; reference places share the row of their place.
             let mut rows: Vec<usize> = (0..net.places.len())
@@ -310,17 +320,17 @@ impl SimPanel {
         });
         ui.separator();
 
-        ui.strong("Transitions");
+        ui.strong(tr("Transitions"));
         egui::Grid::new("transition-stats")
             .striped(true)
             .show(ui, |ui| {
-                ui.label(RichText::new("Name").weak());
-                ui.label(RichText::new("Busy").weak()).on_hover_text(
+                ui.label(RichText::new(tr("Name")).weak());
+                ui.label(RichText::new(tr("Busy")).weak()).on_hover_text(tr(
                     "Mean number of firings in progress; with one channel, the share of the \
                      time it was firing",
-                );
-                ui.label(RichText::new("Ended").weak());
-                ui.label(RichText::new("Interrupted").weak());
+                ));
+                ui.label(RichText::new(tr("Ended")).weak());
+                ui.label(RichText::new(tr("Interrupted")).weak());
                 ui.end_row();
                 let mut rows: Vec<usize> = (0..net.transitions.len()).collect();
                 rows.sort_by_key(|&i| net.transitions[i].object);
@@ -335,7 +345,7 @@ impl SimPanel {
             });
         ui.separator();
 
-        egui::CollapsingHeader::new(format!("Trace (last {TRACE_LIMIT})"))
+        egui::CollapsingHeader::new(trf!("Trace (last {TRACE_LIMIT})", TRACE_LIMIT))
             .default_open(false)
             .show(ui, |ui| {
                 for line in &self.trace {
@@ -391,23 +401,23 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
             });
         };
         match delay {
-            Delay::Constant { value } => number(ui, "value", value),
+            Delay::Constant { value } => number(ui, tr("value"), value),
             Delay::Uniform { mean, spread } => {
-                number(ui, "mean", mean);
-                number(ui, "± spread", spread);
+                number(ui, tr("mean"), mean);
+                number(ui, tr("± spread"), spread);
             }
-            Delay::Exponential { mean } => number(ui, "mean", mean),
+            Delay::Exponential { mean } => number(ui, tr("mean"), mean),
             Delay::Normal { mean, deviation } => {
-                number(ui, "mean", mean);
-                number(ui, "deviation", deviation);
+                number(ui, tr("mean"), mean);
+                number(ui, tr("deviation"), deviation);
             }
             Delay::Erlang { mean, shape } => {
-                number(ui, "mean", mean);
+                number(ui, tr("mean"), mean);
                 ui.horizontal(|ui| {
-                    ui.label("phases").on_hover_text(
+                    ui.label(tr("phases")).on_hover_text(tr(
                         "The shape k: k exponential phases one after another. 1 is the \
                          exponential law; more phases, less spread.",
-                    );
+                    ));
                     crate::tools_ui::number(
                         ui,
                         egui::DragValue::new(shape).speed(0.1).range(1..=1000),
@@ -419,7 +429,7 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
         if !delay.is_valid() {
             ui.colored_label(
                 ui.visuals().error_fg_color,
-                "Values and probabilities must not decrease; probabilities go from 0 to 1.",
+                tr("Values and probabilities must not decrease; probabilities go from 0 to 1."),
             );
         }
     });
@@ -432,8 +442,8 @@ fn empirical_editor(ui: &mut egui::Ui, points: &mut Vec<[f64; 2]>) {
         .num_columns(3)
         .spacing([6.0, 2.0])
         .show(ui, |ui| {
-            ui.label("value");
-            ui.label("P(d ≤ value)");
+            ui.label(tr("value"));
+            ui.label(tr("P(d ≤ value)"));
             ui.end_row();
             let n = points.len();
             for (i, [x, p]) in points.iter_mut().enumerate() {
@@ -452,8 +462,8 @@ fn empirical_editor(ui: &mut egui::Ui, points: &mut Vec<[f64; 2]>) {
                         .max_decimals(4),
                 );
                 if n > 2
-                    && crate::tools_ui::quiet_icon(ui, crate::tools_ui::paint_cross, "Remove")
-                        .on_hover_text("Remove the point")
+                    && crate::tools_ui::quiet_icon(ui, crate::tools_ui::paint_cross, tr("Remove"))
+                        .on_hover_text(tr("Remove the point"))
                         .clicked()
                 {
                     remove = Some(i);
@@ -464,11 +474,11 @@ fn empirical_editor(ui: &mut egui::Ui, points: &mut Vec<[f64; 2]>) {
     if let Some(i) = remove {
         points.remove(i);
     }
-    if crate::tools_ui::quiet_button(ui, true, "＋ point")
-        .on_hover_text(
+    if crate::tools_ui::quiet_button(ui, true, tr("＋ point"))
+        .on_hover_text(tr(
             "Puts back a missing end (probability 0 or 1), or else a point halfway across the \
              widest step of probability",
-        )
+        ))
         .clicked()
     {
         add_point(points);
@@ -510,8 +520,8 @@ fn add_point(points: &mut Vec<[f64; 2]>) {
 pub(crate) fn channels_editor(ui: &mut egui::Ui, channels: &mut Option<u32>) {
     ui.horizontal(|ui| {
         let mut unlimited = channels.is_none();
-        if crate::tools_ui::check(ui, &mut unlimited, "unlimited")
-            .on_hover_text("As many firings at once as the tokens allow")
+        if crate::tools_ui::check(ui, &mut unlimited, tr("unlimited"))
+            .on_hover_text(tr("As many firings at once as the tokens allow"))
             .changed()
         {
             *channels = if unlimited { None } else { Some(1) };
@@ -524,12 +534,12 @@ pub(crate) fn channels_editor(ui: &mut egui::Ui, channels: &mut Option<u32>) {
 
 fn law_name(delay: &Delay) -> &'static str {
     match delay {
-        Delay::Constant { .. } => "constant",
-        Delay::Uniform { .. } => "uniform",
-        Delay::Exponential { .. } => "exponential",
-        Delay::Normal { .. } => "normal",
-        Delay::Erlang { .. } => "Erlang",
-        Delay::Empirical { .. } => "empirical",
+        Delay::Constant { .. } => tr("constant"),
+        Delay::Uniform { .. } => tr("uniform"),
+        Delay::Exponential { .. } => tr("exponential"),
+        Delay::Normal { .. } => tr("normal"),
+        Delay::Erlang { .. } => tr("Erlang"),
+        Delay::Empirical { .. } => tr("empirical"),
     }
 }
 

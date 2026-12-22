@@ -1,6 +1,7 @@
 //! Where node names are drawn: in a fixed direction chosen by the user, or automatically on the
 //! side least covered by arcs, other nodes and other labels.
 
+use crate::i18n::tr;
 use eframe::egui::{Pos2, Rect, Vec2};
 use petri_core::{LabelPosition, Net};
 
@@ -47,15 +48,15 @@ pub(crate) const PICKER: [[LabelPosition; 3]; 3] = [
 
 pub(crate) fn describe(position: LabelPosition) -> &'static str {
     match position {
-        LabelPosition::Auto => "Automatic: the side not covered by arcs or other nodes",
-        LabelPosition::North => "Above",
-        LabelPosition::NorthEast => "Above right",
-        LabelPosition::East => "Right",
-        LabelPosition::SouthEast => "Below right",
-        LabelPosition::South => "Below",
-        LabelPosition::SouthWest => "Below left",
-        LabelPosition::West => "Left",
-        LabelPosition::NorthWest => "Above left",
+        LabelPosition::Auto => tr("Automatic: the side not covered by arcs or other nodes"),
+        LabelPosition::North => tr("Above"),
+        LabelPosition::NorthEast => tr("Above right"),
+        LabelPosition::East => tr("Right"),
+        LabelPosition::SouthEast => tr("Below right"),
+        LabelPosition::South => tr("Below"),
+        LabelPosition::SouthWest => tr("Below left"),
+        LabelPosition::West => tr("Left"),
+        LabelPosition::NorthWest => tr("Above left"),
     }
 }
 

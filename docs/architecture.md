@@ -181,6 +181,12 @@ written to standard output; if no window listens, it answers the greeting and th
 itself, so that a client starting up opens nothing, and for a tool call it starts the window as a
 detached process and waits for it.
 
+The interface speaks English or Ukrainian (`i18n`). The code holds the English texts, in `tr("…")`
+or, with values, `trf!("… {name} …", name)`; `i18n/uk.rs` maps each to its translation. A test reads
+the sources and fails on a text without one, on one no longer used, and on values that differ.
+Errors of the other crates stay English there and are recognised by their fixed parts when shown
+(`i18n::problem`). Tool calls run in English (`i18n::in_english`).
+
 `mcp_tools` holds the tools. Elements have ids of the revision read (`p3`, `t0`, `a5`, `o1`);
 the revision is a hash of the document, and an edit given an older one is refused. An
 `edit_model` batch is applied to a copy, with ids mapped as removals shift indexes and new

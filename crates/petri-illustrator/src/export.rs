@@ -3,6 +3,7 @@
 //! A picture is drawn by the same code as the canvas, onto a layer of its own; the shapes it
 //! leaves there are written as SVG. A PNG is that SVG rasterized.
 
+use crate::i18n::{Language, in_language, language, tr, trf};
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -510,6 +511,9 @@ pub(crate) struct Settings {
     pub(crate) png: bool,
     pub(crate) scale: f32,
     pub(crate) transparent: bool,
+    /// The language of the words added to the pictures ("an instance of"); `None`: the
+    /// interface's.
+    pub(crate) language: Option<Language>,
 }
 
 impl Default for Settings {
@@ -526,6 +530,7 @@ impl Default for Settings {
             png: false,
             scale: 2.0,
             transparent: false,
+            language: None,
         }
     }
 }
@@ -1181,84 +1186,99 @@ impl crate::app::App {
         let mut open = true;
         let mut go = false;
         let settings = &mut self.export;
-        egui::Window::new("Export picture")
+        egui::Window::new(tr("Export picture"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Style");
-                    ui.selectable_value(&mut settings.textbook, true, "Figure")
-                        .on_hover_text(
+                    ui.label(tr("Style"));
+                    ui.selectable_value(&mut settings.textbook, true, tr("Figure"))
+                        .on_hover_text(tr(
                             "As figures in a report: black on white, places shared with other \
                              objects shaded, parameters in italics, DejaVu Sans",
-                        );
-                    ui.selectable_value(&mut settings.textbook, false, "As on the canvas")
-                        .on_hover_text("As the editor draws it, in the light theme");
+                        ));
+                    ui.selectable_value(&mut settings.textbook, false, tr("As on the canvas"))
+                        .on_hover_text(tr("As the editor draws it, in the light theme"));
                 });
                 ui.separator();
-                ui.label(egui::RichText::new("What").strong());
-                ui.checkbox(&mut settings.net, "The Petri net")
-                    .on_hover_text(
+                ui.label(egui::RichText::new(tr("What")).strong());
+                ui.checkbox(&mut settings.net, tr("The Petri net"))
+                    .on_hover_text(tr(
                         "The one net the model stands for: every reference place fused into its \
                      place, without objects",
-                    );
+                    ));
                 ui.add_enabled(
                     objects > 0,
-                    egui::Checkbox::new(&mut settings.model, "The Petri-object model"),
+                    egui::Checkbox::new(&mut settings.model, tr("The Petri-object model")),
                 )
-                .on_hover_text(
+                .on_hover_text(tr(
                     "The objects in their frames, with dashed lines from each reference place \
                      to its place",
-                );
+                ));
                 ui.add_enabled(
                     objects > 0,
-                    egui::Checkbox::new(&mut settings.folded, "The Petri-object model, folded"),
+                    egui::Checkbox::new(&mut settings.folded, tr("The Petri-object model, folded")),
                 )
-                .on_hover_text("The objects as boxes, laid out as in the Folded view");
+                .on_hover_text(tr("The objects as boxes, laid out as in the Folded view"));
                 ui.add_enabled(
                     objects > 0,
                     egui::Checkbox::new(
                         &mut settings.objects,
-                        format!("Each Petri object, a picture each ({objects})"),
+                        trf!("Each Petri object, a picture each ({objects})", objects),
                     ),
                 );
                 ui.add_enabled(
                     templates > 0,
                     egui::Checkbox::new(
                         &mut settings.templates,
-                        format!("Each template ({templates})"),
+                        trf!("Each template ({templates})", templates),
                     ),
                 );
                 ui.add_enabled(
                     objects > 0,
-                    egui::Checkbox::new(&mut settings.scheme, "Scheme of the objects"),
+                    egui::Checkbox::new(&mut settings.scheme, tr("Scheme of the objects")),
                 )
-                .on_hover_text(
+                .on_hover_text(tr(
                     "A card per object with the places it shares (its ports), and lines \
                      between the ports of one place",
-                );
+                ));
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.label("Format");
+                    ui.label(tr("Format"));
                     ui.selectable_value(&mut settings.png, false, "SVG")
-                        .on_hover_text(
+                        .on_hover_text(tr(
                             "Vector: sharp at any size, editable in Inkscape and others",
-                        );
+                        ));
                     ui.selectable_value(&mut settings.png, true, "PNG");
                 });
                 if settings.png {
                     ui.horizontal(|ui| {
-                        ui.label("Scale");
+                        ui.label(tr("Scale"));
                         for scale in [1.0, 2.0, 3.0, 4.0] {
                             ui.selectable_value(&mut settings.scale, scale, format!("{scale}×"));
                         }
                     });
                 }
                 ui.horizontal(|ui| {
-                    ui.label("Background");
-                    ui.selectable_value(&mut settings.transparent, false, "White");
-                    ui.selectable_value(&mut settings.transparent, true, "Transparent");
+                    ui.label(tr("Background"));
+                    ui.selectable_value(&mut settings.transparent, false, tr("White"));
+                    ui.selectable_value(&mut settings.transparent, true, tr("Transparent"));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr("Language of captions")).on_hover_text(tr(
+                        "Of the words added to the pictures, such as “an instance of”; the names \
+                         in the net stay as they are",
+                    ));
+                    let shown = settings.language.unwrap_or_else(language);
+                    for language in Language::ALL {
+                        if ui
+                            .selectable_label(shown == language, language.name())
+                            .clicked()
+                        {
+                            settings.language = Some(language);
+                        }
+                    }
                 });
                 ui.separator();
                 let count = usize::from(settings.net)
@@ -1277,14 +1297,14 @@ impl crate::app::App {
                     + usize::from(settings.scheme && objects > 0);
                 ui.label(
                     egui::RichText::new(match count {
-                        0 => "Choose what to export.".to_owned(),
-                        1 => "One file: you choose its name.".to_owned(),
-                        n => format!("{n} files: you choose the folder."),
+                        0 => tr("Choose what to export.").to_owned(),
+                        1 => tr("One file: you choose its name.").to_owned(),
+                        n => trf!("{n} files: you choose the folder.", n),
                     })
                     .weak(),
                 );
                 if ui
-                    .add_enabled(count > 0, egui::Button::new("Export…"))
+                    .add_enabled(count > 0, egui::Button::new(tr("Export…")))
                     .clicked()
                 {
                     go = true;
@@ -1309,7 +1329,7 @@ impl crate::app::App {
                 1,
                 1,
                 String::new(),
-                Some(Err("the export stopped".to_owned())),
+                Some(Err(tr("the export stopped").to_owned())),
             ),
         };
         if let Some(outcome) = outcome {
@@ -1319,11 +1339,11 @@ impl crate::app::App {
                     self.info(done);
                     self.export.open = false;
                 }
-                Err(e) => self.error(format!("Could not export: {e}")),
+                Err(e) => self.error(trf!("Could not export: {e}", e = crate::i18n::problem(&e))),
             }
             return;
         }
-        egui::Window::new("Exporting")
+        egui::Window::new(tr("Exporting"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1333,16 +1353,28 @@ impl crate::app::App {
                 let share = done as f32 / total.max(1) as f32;
                 ui.add(
                     egui::ProgressBar::new(share)
-                        .text(format!("{done} of {total}"))
+                        .text(trf!("{done} of {total}", done, total))
                         .animate(true),
                 );
-                ui.label(egui::RichText::new(format!("Writing {current}")).weak());
+                ui.label(egui::RichText::new(trf!("Writing {current}", current)).weak());
             });
     }
 
     /// Draws the pictures `settings` asks for of `document` (of templates, only the one named
     /// `only_template` if given), whatever tab is shown.
     pub(crate) fn draw_pictures(
+        &mut self,
+        ctx: &egui::Context,
+        document: &petri_core::Net,
+        settings: &Settings,
+        only_template: Option<&str>,
+    ) -> Vec<Picture> {
+        in_language(settings.language.unwrap_or_else(language), || {
+            self.draw_in_language(ctx, document, settings, only_template)
+        })
+    }
+
+    fn draw_in_language(
         &mut self,
         ctx: &egui::Context,
         document: &petri_core::Net,
@@ -1388,7 +1420,7 @@ impl crate::app::App {
                 let name = object.name.clone();
                 // A figure has a title instead of the frame.
                 let header = match &object.template {
-                    Some(t) => vec![name.clone(), format!("an instance of {t}")],
+                    Some(t) => vec![name.clone(), trf!("an instance of {t}", t)],
                     None => vec![name.clone()],
                 };
                 let picture =
@@ -1418,8 +1450,8 @@ impl crate::app::App {
                 let mut header = vec![template.name.clone()];
                 match instances.len() {
                     0 => {}
-                    1 => header.push(format!("1 instance: {}", instances[0])),
-                    n => header.push(format!("{n} instances: {}", instances.join(", "))),
+                    1 => header.push(trf!("1 instance: {a}", a = instances[0])),
+                    n => header.push(trf!("{n} instances: {a}", n, a = instances.join(", "))),
                 }
                 let picture =
                     self.picture(ctx, template.name.clone(), None, settings.textbook, false);
@@ -1448,7 +1480,7 @@ impl crate::app::App {
         let mut pictures = self.draw_pictures(ctx, document, &settings, None);
 
         if pictures.is_empty() {
-            self.info("Nothing to export: the net is empty.");
+            self.info(tr("Nothing to export: the net is empty."));
             return;
         }
         let extension = settings.extension();
@@ -1471,11 +1503,11 @@ impl crate::app::App {
             else {
                 return;
             };
-            let done = format!("Exported {}.", display(&path));
+            let done = trf!("Exported {a}.", a = display(&path));
             (vec![(path, only)], done)
         } else {
             let Some(folder) = rfd::FileDialog::new()
-                .set_title("Folder for the pictures")
+                .set_title(tr("Folder for the pictures"))
                 .pick_folder()
             else {
                 return;
@@ -1483,7 +1515,7 @@ impl crate::app::App {
             // A folder named after the net, with the net and the scheme, objects/ and templates/.
             let root = folder.join(file_name(&[&base], "").trim_end_matches('.'));
             let n = pictures.len();
-            let done = format!("Exported {n} pictures to {}.", display(&root));
+            let done = trf!("Exported {n} pictures to {a}.", n, a = display(&root));
             (layout(&root, pictures, extension), done)
         };
         self.export_job = Some(Job::start(ctx, targets, settings, done));
@@ -1563,6 +1595,49 @@ mod tests {
         // The place and its reference: shaded ports.
         assert_eq!(svg.matches("fill=\"#c8c8c8\"").count(), 2);
         assert!(!svg.contains(">Object1</text>"));
+    }
+
+    /// The words added to the pictures are in the language chosen for them, whatever the
+    /// interface's; the names of SVG's own values are never translated.
+    #[test]
+    fn captions_are_in_the_language_of_the_export() {
+        let mut document = Net::new("N");
+        let t = diagram::add_transition(&mut document, Pos2::ZERO);
+        let object = diagram::make_object(&mut document, &[t]);
+        crate::templates::from_object(&mut document, object).unwrap();
+        let svg = |interface, captions| {
+            let ctx = egui::Context::default();
+            let settings = Settings {
+                net: false,
+                model: false,
+                objects: true,
+                templates: false,
+                language: captions,
+                ..Settings::default()
+            };
+            let mut pictures = Vec::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                pictures = in_language(interface, || {
+                    let mut app = App::default();
+                    let pictures = app.draw_pictures(ui.ctx(), &document, &settings, None);
+                    assert_eq!(language(), interface);
+                    pictures.iter().map(|p| p.svg(None)).collect()
+                });
+            });
+            output.textures_delta.clear();
+            pictures.remove(0)
+        };
+        let (en, uk) = (Language::English, Language::Ukrainian);
+        for (interface, captions, words) in [
+            (en, None, "an instance of"),
+            (en, Some(uk), "екземпляр шаблону"),
+            (uk, None, "екземпляр шаблону"),
+            (uk, Some(en), "an instance of"),
+        ] {
+            let svg: String = svg(interface, captions);
+            assert!(svg.contains(words), "{interface:?} {captions:?}: {svg}");
+            assert!(!svg.contains("нормальний"), "{svg}");
+        }
     }
 
     #[test]

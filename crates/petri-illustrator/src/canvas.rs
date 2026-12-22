@@ -1,5 +1,6 @@
 //! The net canvas: drawing, pan and zoom, and the mouse and keyboard tools.
 
+use crate::i18n::{tr, trf};
 use eframe::egui::{
     self, Align2, Color32, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
@@ -211,7 +212,7 @@ impl App {
             painter.text(
                 rect.center() + Vec2::new(0.0, 48.0),
                 Align2::CENTER_CENTER,
-                "Empty net. Choose Place (P) or Transition (T) and click here.",
+                tr("Empty net. Choose Place (P) or Transition (T) and click here."),
                 FontId::proportional(15.0),
                 palette.weak,
             );
@@ -284,28 +285,29 @@ impl App {
         let mut changed = false;
         if self.mode == Mode::Edit {
             let label = if self.selection.is_empty() {
-                "Arrange"
+                tr("Arrange")
             } else {
-                "Arrange selection"
+                tr("Arrange selection")
             };
-            let arrange = floating(ui, rect, Align2::LEFT_TOP, label, paint_arrange).on_hover_text(
-                "Lay the nodes out along the flow, on the grid (Ctrl+L); with a selection, \
+            let arrange =
+                floating(ui, rect, Align2::LEFT_TOP, label, paint_arrange).on_hover_text(tr(
+                    "Lay the nodes out along the flow, on the grid (Ctrl+L); with a selection, \
                      only the selected ones",
-            );
+                ));
             if arrange.clicked() {
                 self.arrange();
                 changed = true;
             }
         }
         let home = floating(ui, rect, Align2::RIGHT_TOP, "", paint_home)
-            .on_hover_text("The origin of the grid to the middle of the canvas (H)");
+            .on_hover_text(tr("The origin of the grid to the middle of the canvas (H)"));
         if home.clicked() {
             self.view.pan = rect.size() / 2.0;
             changed = true;
         }
         let zoom_text = format!("{:.0}%", self.view.zoom * 100.0);
         let zoom = floating(ui, rect, Align2::RIGHT_BOTTOM, &zoom_text, paint_zoom)
-            .on_hover_text("Fit the net to the window (F)");
+            .on_hover_text(tr("Fit the net to the window (F)"));
         if zoom.clicked() {
             self.fit_to(rect);
             changed = true;
@@ -431,37 +433,39 @@ impl App {
             let item = |ui: &mut egui::Ui, enabled: bool, text: &str, keys: &str| {
                 ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(keys))
             };
-            if item(ui, any, "Make Petri object", "Ctrl+G")
-                .on_hover_text("Put the selected nodes and objects into a new Petri object")
+            if item(ui, any, tr("Make Petri object"), "Ctrl+G")
+                .on_hover_text(tr(
+                    "Put the selected nodes and objects into a new Petri object",
+                ))
                 .clicked()
             {
                 self.make_object();
                 ui.close();
             }
             let arrange = if any {
-                "Arrange selection"
+                tr("Arrange selection")
             } else {
-                "Arrange net"
+                tr("Arrange net")
             };
             if item(ui, true, arrange, "Ctrl+L").clicked() {
                 self.arrange();
                 ui.close();
             }
             ui.separator();
-            if item(ui, any, "Copy", "Ctrl+C").clicked() {
+            if item(ui, any, tr("Copy"), "Ctrl+C").clicked() {
                 self.copy(ui.ctx());
                 ui.close();
             }
-            if item(ui, any, "Duplicate", "Ctrl+D").clicked() {
+            if item(ui, any, tr("Duplicate"), "Ctrl+D").clicked() {
                 self.duplicate();
                 ui.close();
             }
-            if item(ui, true, "Select all", "Ctrl+A").clicked() {
+            if item(ui, true, tr("Select all"), "Ctrl+A").clicked() {
                 self.selection = diagram::select_all(&self.net);
                 ui.close();
             }
             ui.separator();
-            if item(ui, any, "Delete", "Del").clicked() {
+            if item(ui, any, tr("Delete"), "Del").clicked() {
                 self.delete_selection();
                 ui.close();
             }
@@ -472,21 +476,24 @@ impl App {
     fn copy(&mut self, ctx: &egui::Context) -> bool {
         let fragment = diagram::extract(&self.net, &self.selection);
         if fragment.places.is_empty() && fragment.transitions.is_empty() {
-            self.info("Select nodes to copy: arcs are copied together with both their ends.");
+            self.info(tr(
+                "Select nodes to copy: arcs are copied together with both their ends.",
+            ));
             return false;
         }
         match petri_io::to_json(&fragment) {
             Ok(text) => {
                 ctx.copy_text(text);
                 let nodes = fragment.places.len() + fragment.transitions.len();
-                self.info(format!(
-                    "Copied {nodes} nodes and {} arcs.",
-                    fragment.arcs.len()
+                self.info(trf!(
+                    "Copied {nodes} nodes and {a} arcs.",
+                    nodes,
+                    a = fragment.arcs.len()
                 ));
                 true
             }
             Err(e) => {
-                self.error(format!("Could not copy: {e}"));
+                self.error(trf!("Could not copy: {e}", e = crate::i18n::problem(&e)));
                 false
             }
         }
@@ -495,11 +502,11 @@ impl App {
     /// Pastes a fragment from the clipboard, centred under the pointer if it is on the canvas.
     fn paste(&mut self, text: &str, pointer: Option<Pos2>) {
         let Ok(fragment) = petri_io::from_json(text) else {
-            self.info("The clipboard holds no part of a net.");
+            self.info(tr("The clipboard holds no part of a net."));
             return;
         };
         if let Err(e) = fragment.validate(&self.registry) {
-            self.error(format!("Cannot paste: {e}"));
+            self.error(trf!("Cannot paste: {e}", e = crate::i18n::problem(&e)));
             return;
         }
         let offset = match (pointer, diagram::center(&fragment)) {
@@ -857,13 +864,15 @@ impl App {
             return;
         };
         if handle == Handle::From {
-            self.info("This end is the reference place itself: drag the other end of the line.");
+            self.info(tr(
+                "This end is the reference place itself: drag the other end of the line.",
+            ));
             return;
         }
         if let Some(changed) = self.net.draw_link(reference, q) {
             self.select(Some(Selection::Link(changed)));
             let name = self.net.qualified_place_name(q);
-            self.info(format!("The line now goes to {name}."));
+            self.info(trf!("The line now goes to {name}.", name));
         }
     }
 
@@ -909,7 +918,9 @@ impl App {
         }
         // A port of a folded object links to places only: its arcs are inside.
         if !from.visible(&self.net) || !to.visible(&self.net) {
-            self.error("A folded object's port links to places. Unfold the object to draw arcs.");
+            self.error(tr(
+                "A folded object's port links to places. Unfold the object to draw arcs.",
+            ));
             return;
         }
         match diagram::connect(&mut self.net, from, to, self.arc_kind) {
@@ -919,17 +930,20 @@ impl App {
             }
             Connect::AddedStandardOutput(i) => {
                 self.select(Some(Selection::Arc(i)));
-                self.info("Output arcs are always standard, so a standard arc was drawn.");
+                self.info(tr(
+                    "Output arcs are always standard, so a standard arc was drawn.",
+                ));
             }
             Connect::WeightAdded(i) => {
                 self.select(Some(Selection::Arc(i)));
                 let weight = self.net.arcs[i].weight;
-                self.info(format!(
-                    "The arc was there already: its weight is now {weight}."
+                self.info(trf!(
+                    "The arc was there already: its weight is now {weight}.",
+                    weight
                 ));
             }
             Connect::SameKindOfNode => {
-                self.error("An arc joins a place and a transition.");
+                self.error(tr("An arc joins a place and a transition."));
             }
         }
     }
@@ -949,7 +963,7 @@ impl App {
                 self.expected = true;
                 self.select(Some(Selection::Node(Node::Place(input))));
                 let name = self.net.qualified_place_name(place);
-                self.info(format!("The input is connected to {name}."));
+                self.info(trf!("The input is connected to {name}.", name));
                 return;
             }
         }
@@ -968,31 +982,28 @@ impl App {
             Link::Linked { reference, place } => {
                 self.select(Some(Selection::Node(Node::Place(reference))));
                 let name = self.net.qualified_place_name(place);
-                self.info(format!("The reference place now stands for {name}."));
+                self.info(trf!("The reference place now stands for {name}.", name));
             }
             Link::Joined { reference, place } => {
                 self.select(Some(Selection::Node(Node::Place(reference))));
                 let name = self.net.qualified_place_name(place);
-                self.info(format!(
-                    "Linked: this place now stands for {name}, one place with one marking; \
-                     each keeps its name."
-                ));
+                self.info(trf!("Linked: this place now stands for {name}, one place with one marking; each keeps its name.", name));
             }
             Link::Redrawn { reference, place } => {
                 self.select(Some(Selection::Link(reference)));
                 let from = self.net.qualified_place_name(reference);
                 let name = self.net.qualified_place_name(place);
-                self.info(format!("The line of {from} now goes to {name}."));
+                self.info(trf!("The line of {from} now goes to {name}.", from, name));
             }
-            Link::Already => self.info("These places are linked already."),
-            Link::BothReal => self.error(
+            Link::Already => self.info(tr("These places are linked already.")),
+            Link::BothReal => self.error(tr(
                 "An arc joins a place and a transition. Places link only between different \
                  objects: draw the line from a place of one object to a place of another.",
-            ),
-            Link::BothMarked => self.error(
+            )),
+            Link::BothMarked => self.error(tr(
                 "Both places have tokens: a linked place has one marking. Leave tokens in only \
                  one of them, then draw the line again.",
-            ),
+            )),
         }
     }
 
@@ -1016,10 +1027,12 @@ impl App {
         self.expected = true;
         let place_name = self.net.places[p.0 as usize].name.clone();
         let object = self.net.objects[o.0 as usize].name.clone();
-        Some(format!(
-            "{place_name} is now an input of template {name}: in {object} it stands for {}. \
-             Other instances keep it as a place of their own until connected.",
-            self.net.qualified_place_name(target)
+        Some(trf!(
+            "{place_name} is now an input of template {name}: in {object} it stands for {a}. Other instances keep it as a place of their own until connected.",
+            place_name,
+            name,
+            object,
+            a = self.net.qualified_place_name(target)
         ))
     }
 
@@ -1038,7 +1051,7 @@ impl App {
             self.fire(t);
         } else {
             let name = self.net.transitions[t.0 as usize].name.clone();
-            self.info(format!("{name} is not enabled."));
+            self.info(trf!("{name} is not enabled.", name));
         }
     }
 
