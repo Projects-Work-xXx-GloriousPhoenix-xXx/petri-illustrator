@@ -130,36 +130,49 @@ pub(crate) fn place(net: &Net, paths: &[ArcPath], size_of: impl Fn(Node) -> Vec2
         }
     }
     for &(node, shape) in &shapes {
-        if node.label(net) != LabelPosition::Auto {
-            continue;
-        }
-        let size = size_of(node);
-        let mut best: Option<(u32, Label)> = None;
-        for position in AUTO_ORDER {
-            let Some(dir) = direction(position) else {
-                continue;
-            };
-            let rect = rect_for(shape, dir, size);
-            let cost = cost(rect, node, &shapes, &segments, &placed);
-            if best.is_none_or(|(c, _)| cost < c) {
-                best = Some((
-                    cost,
-                    Label {
-                        node,
-                        rect,
-                        direction: dir,
-                    },
-                ));
-            }
-            if cost == 0 {
-                break;
-            }
-        }
-        if let Some((_, label)) = best {
+        if node.label(net) == LabelPosition::Auto
+            && let Some(label) = best(node, shape, size_of(node), &shapes, &segments, &placed)
+        {
             placed.push(label);
         }
     }
+    // A label placed later may have had to cover an earlier one, which can still make way.
+    for _ in 0..2 {
+        for &(node, shape) in &shapes {
+            if node.label(net) != LabelPosition::Auto {
+                continue;
+            }
+            let Some(i) = placed.iter().position(|l| l.node == node) else {
+                continue;
+            };
+            let old = placed.swap_remove(i);
+            let covered = cost(old.rect, node, &shapes, &segments, &placed);
+            let new = (covered > 0)
+                .then(|| best(node, shape, old.rect.size(), &shapes, &segments, &placed))
+                .flatten()
+                .filter(|l| cost(l.rect, node, &shapes, &segments, &placed) < covered);
+            placed.push(new.unwrap_or(old));
+        }
+    }
     placed
+}
+
+/// The least covered label of `node`; of equal ones, the first of [`AUTO_ORDER`].
+fn best(
+    node: Node,
+    shape: NodeShape,
+    size: Vec2,
+    shapes: &[(Node, NodeShape)],
+    segments: &[(Pos2, Pos2)],
+    placed: &[Label],
+) -> Option<Label> {
+    (AUTO_ORDER.into_iter().filter_map(direction))
+        .map(|direction| Label {
+            node,
+            rect: rect_for(shape, direction, size),
+            direction,
+        })
+        .min_by_key(|l| cost(l.rect, node, shapes, segments, placed))
 }
 
 /// How badly a label at `rect` is covered: arcs through it, other nodes and labels on it.
@@ -254,5 +267,36 @@ mod tests {
         let label = label_of(&labels, p);
         assert_eq!(label.direction, Vec2::new(-1.0, -1.0));
         assert!(label.rect.max.x < 0.0 && label.rect.max.y < 0.0);
+    }
+
+    #[test]
+    fn a_label_makes_way_for_one_placed_after_it() {
+        // Arcs leave the place left, up on both sides and straight down: its name goes below
+        // right first, where the transition's name, below it, then comes too.
+        let mut net = Net::new("labels");
+        let p = add_place(&mut net, Pos2::ZERO);
+        let t = add_transition(&mut net, Pos2::new(70.0, 0.0));
+        for (x, y) in [(-140.0, 0.0), (-70.0, -80.0), (70.0, -80.0), (0.0, 120.0)] {
+            let other = add_transition(&mut net, Pos2::new(x, y));
+            connect(&mut net, p, other, "standard");
+        }
+        // Other places on every side of the transition but below.
+        for (x, y) in [
+            (24.0, -35.0),
+            (70.0, -35.0),
+            (116.0, -35.0),
+            (110.0, 0.0),
+            (135.0, 35.0),
+        ] {
+            add_place(&mut net, Pos2::new(x, y));
+        }
+        let size = |n: Node| match n {
+            _ if n == p => Vec2::new(44.0, 12.0),
+            _ if n == t => Vec2::new(74.0, 24.0),
+            _ => Vec2::splat(1.0),
+        };
+        let labels = place(&net, &arc_paths(&net), size);
+        let of = |n: Node| label_of(&labels, n).rect;
+        assert!(!of(p).intersects(of(t)), "{:?} {:?}", of(p), of(t));
     }
 }

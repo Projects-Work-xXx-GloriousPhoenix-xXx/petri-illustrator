@@ -940,8 +940,10 @@ impl App {
             .weak(),
         );
         self.describe(ui, selection);
-        if let Selection::Arc(i) = selection {
-            self.arc_line(ui, i);
+        match selection {
+            Selection::Arc(i) => self.arc_line(ui, i),
+            Selection::Node(n) => self.instance_label(ui, o, n),
+            Selection::Object(_) | Selection::Link(_) => {}
         }
 
         // Where an input is connected.
@@ -995,6 +997,35 @@ impl App {
         }
         ui.separator();
         self.template_buttons(ui, o, &template.name);
+    }
+
+    /// Where the name of `n`, a node of instance `o`, is drawn: its own in the view of the net, its
+    /// template's in the views of the objects.
+    fn instance_label(&mut self, ui: &mut egui::Ui, o: ObjectId, n: Node) {
+        // In a template's tab it is that of the template inside, edited in its own tab.
+        if self.tab.is_some() {
+            return;
+        }
+        let before = n.label(&self.net);
+        let mut label = before;
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("Label")
+                .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
+            crate::app::label_picker(ui, &mut label);
+        });
+        let own = self.net.view == petri_core::View::Net;
+        if !own {
+            ui.label(RichText::new("The same in every instance.").weak());
+        }
+        if label == before {
+            return;
+        }
+        if own {
+            n.set_label(&mut self.net, label);
+        } else if templates::set_template_label(&mut self.net, o, n, label) {
+            self.expected = true;
+        }
     }
 
     /// The fields of a node or arc, read only.

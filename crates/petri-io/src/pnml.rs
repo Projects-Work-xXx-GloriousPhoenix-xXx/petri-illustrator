@@ -1466,6 +1466,7 @@ mod tests {
         net.objects[1].rotation = 72.5;
         net.objects[0].folded_offset = Some([20.0, -40.0]);
         net.places[0].layouts.net = Some([100.0, 60.0]);
+        net.places[0].layouts.net_label = Some(LabelPosition::SouthWest);
         net.transitions[1].layouts.objects = Some([-20.0, 0.0]);
         net.view = petri_core::View::Folded;
         let back = from_pnml(&to_pnml(&net)).unwrap();

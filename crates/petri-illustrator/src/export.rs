@@ -585,6 +585,14 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
         .filter(|(_, p)| p.reference.is_some())
         .map(|(i, _)| crate::diagram::place_id(i))
         .collect();
+    // Names stay where the view it was in draws them.
+    for n in crate::diagram::nodes(model) {
+        let label = n.label(model);
+        match n {
+            crate::diagram::Node::Place(p) => net.places[p.0 as usize].label = label,
+            crate::diagram::Node::Transition(t) => net.transitions[t.0 as usize].label = label,
+        }
+    }
     net.remove_places(&references);
     for place in &mut net.places {
         place.object = None;

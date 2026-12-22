@@ -931,6 +931,40 @@ pub(crate) fn adopt_moves(net: &mut Net, before: &Net) -> bool {
     changed
 }
 
+/// Sets where the name of `n`, a node of `instance`, is drawn: in the template it comes from, so in
+/// every instance of it. Returns whether there is one.
+pub(crate) fn set_template_label(
+    net: &mut Net,
+    instance: ObjectId,
+    n: Node,
+    label: petri_core::LabelPosition,
+) -> bool {
+    let template = |net: &Net, name: &Option<String>| {
+        (net.templates.iter()).position(|t| Some(&t.name) == name.as_ref())
+    };
+    let Some(mut t) = template(net, &net.objects[instance.0 as usize].template) else {
+        return false;
+    };
+    let mut key = instance_key(net, instance, n);
+    // A template may hold instances of others: down to the one the node is drawn in.
+    for _ in 0..=net.templates.len() {
+        let pattern = &net.templates[t].net;
+        let Some(s) = diagram::nodes(pattern).find(|&s| pattern_node_key(pattern, s) == key) else {
+            return false;
+        };
+        let inner = s.object(pattern).and_then(|o| instance_root(pattern, o));
+        let deeper =
+            inner.and_then(|o| Some((o, template(net, &pattern.objects[o.0 as usize].template)?)));
+        let Some((o, next)) = deeper else {
+            s.set_label(&mut net.templates[t].net, label);
+            return true;
+        };
+        key = instance_key(pattern, o, s);
+        t = next;
+    }
+    false
+}
+
 /// The turn of an instance's layout: a rotation by whole degrees, clockwise on the screen.
 #[derive(Clone, Copy)]
 pub(crate) struct Turn {
@@ -1930,6 +1964,28 @@ mod tests {
         derive_all(&mut net);
         assert_eq!(net.arcs[mine].bends.net, Some(vec![[0.0, 50.0]]));
         assert_eq!(net.arcs[other].bends.net, None);
+    }
+
+    #[test]
+    fn a_name_is_placed_in_the_template_but_by_each_node_in_the_net() {
+        use petri_core::{LabelPosition as L, View};
+        let (mut net, cashier, _, _) = bank();
+        let (index, _) = from_object(&mut net, cashier).unwrap();
+        let second = place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+        let mine = Node::Transition(serve_of(&net, cashier));
+        let other = Node::Transition(serve_of(&net, second));
+        assert!(set_template_label(&mut net, cashier, mine, L::West));
+        derive_all(&mut net);
+        assert_eq!((mine.label(&net), other.label(&net)), (L::West, L::West));
+
+        // The view of the net: only that node, and derived again it stays.
+        crate::views::show(&mut net, View::Net);
+        assert_eq!(mine.label(&net), L::West);
+        mine.set_label(&mut net, L::North);
+        derive_all(&mut net);
+        assert_eq!((mine.label(&net), other.label(&net)), (L::North, L::West));
+        crate::views::show(&mut net, View::Objects);
+        assert_eq!(mine.label(&net), L::West);
     }
 
     #[test]

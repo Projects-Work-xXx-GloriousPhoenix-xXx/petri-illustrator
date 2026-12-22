@@ -78,18 +78,42 @@ impl Node {
         *slot = [p.x, p.y];
     }
 
+    /// Where its name is drawn in the view shown.
     pub(crate) fn label(self, net: &Net) -> LabelPosition {
-        match self {
-            Self::Place(id) => net.places[id.0 as usize].label,
-            Self::Transition(id) => net.transitions[id.0 as usize].label,
+        let (label, layouts) = match self {
+            Self::Place(id) => {
+                let p = &net.places[id.0 as usize];
+                (p.label, &p.layouts)
+            }
+            Self::Transition(id) => {
+                let t = &net.transitions[id.0 as usize];
+                (t.label, &t.layouts)
+            }
+        };
+        match (net.view, layouts.net_label) {
+            (petri_core::View::Net, Some(own)) => own,
+            _ => label,
         }
     }
 
-    #[cfg(test)]
+    /// Sets where its name is drawn in the view shown: that of the net has its own, the views of
+    /// the objects share one.
     pub(crate) fn set_label(self, net: &mut Net, label: LabelPosition) {
-        match self {
-            Self::Place(id) => net.places[id.0 as usize].label = label,
-            Self::Transition(id) => net.transitions[id.0 as usize].label = label,
+        let view = net.view;
+        let (shared, layouts) = match self {
+            Self::Place(id) => {
+                let p = &mut net.places[id.0 as usize];
+                (&mut p.label, &mut p.layouts)
+            }
+            Self::Transition(id) => {
+                let t = &mut net.transitions[id.0 as usize];
+                (&mut t.label, &mut t.layouts)
+            }
+        };
+        if view == petri_core::View::Net {
+            layouts.net_label = (label != *shared).then_some(label);
+        } else {
+            *shared = label;
         }
     }
 
@@ -1122,7 +1146,10 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
             name,
             line,
             position: shifted(place.position),
-            layouts: petri_core::Layouts::default(),
+            layouts: petri_core::Layouts {
+                net_label: place.layouts.net_label,
+                ..petri_core::Layouts::default()
+            },
             reference,
             object,
             ..place.clone()
@@ -1138,7 +1165,10 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
         net.transitions.push(petri_core::Transition {
             name,
             position: shifted(transition.position),
-            layouts: petri_core::Layouts::default(),
+            layouts: petri_core::Layouts {
+                net_label: transition.layouts.net_label,
+                ..petri_core::Layouts::default()
+            },
             object,
             ..transition.clone()
         });

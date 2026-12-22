@@ -205,6 +205,9 @@ pub struct Layouts {
     pub objects: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folded: Option<[f32; 2]>,
+    /// Where its name is drawn in the view of the net, if not as in the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_label: Option<LabelPosition>,
 }
 
 impl Layouts {

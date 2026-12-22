@@ -1255,6 +1255,7 @@ impl App {
             Selection::Node(Node::Place(id)) => {
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
+                let view = self.net.view;
                 let place = &mut self.net.places[id.0 as usize];
                 properties_ui::header(ui, "Place", &place.name, paint_place);
                 properties_ui::group(ui, "place", "General", |ui| {
@@ -1293,7 +1294,7 @@ impl App {
                 properties_ui::group(ui, "place", "Look", |ui| {
                     ui.label("Label")
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
-                    label_picker(ui, &mut place.label);
+                    view_label_picker(ui, view, &mut place.label, &mut place.layouts);
                     ui.end_row();
                 });
                 ui.add_space(6.0);
@@ -1310,6 +1311,7 @@ impl App {
             Selection::Node(Node::Transition(id)) => {
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
+                let view = self.net.view;
                 let transition = &mut self.net.transitions[id.0 as usize];
                 properties_ui::header(ui, "Transition", &transition.name, paint_transition);
                 let symbols = &mut transition.symbols;
@@ -1388,7 +1390,7 @@ impl App {
                 properties_ui::group(ui, "transition", "Look", |ui| {
                     ui.label("Label")
                         .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
-                    label_picker(ui, &mut transition.label);
+                    view_label_picker(ui, view, &mut transition.label, &mut transition.layouts);
                     ui.end_row();
                     ui.label("Orientation")
                         .on_hover_text("Standing or lying bar (R turns the selected transition)");
@@ -1710,6 +1712,7 @@ impl App {
         let shown = self.net.place_name(id).to_owned();
         let its_name = self.net.place_name(original).to_owned();
         properties_ui::header(ui, "Reference place", &shown, paint_place);
+        let view = self.net.view;
         let place = &mut self.net.places[id.0 as usize];
         properties_ui::group(ui, "reference-place", "General", |ui| {
             ui.label("Name").on_hover_text(
@@ -1748,7 +1751,7 @@ impl App {
         properties_ui::group(ui, "reference-place", "Look", |ui| {
             ui.label("Label")
                 .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
-            label_picker(ui, &mut place.label);
+            view_label_picker(ui, view, &mut place.label, &mut place.layouts);
             ui.end_row();
         });
         ui.label(
@@ -2117,7 +2120,23 @@ fn object_picker(ui: &mut egui::Ui, salt: &str, objects: &[String], value: &mut 
     });
 }
 
-fn label_picker(ui: &mut egui::Ui, value: &mut LabelPosition) {
+/// Picks where a node's name is drawn in `view`: that of the net has its own.
+fn view_label_picker(
+    ui: &mut egui::Ui,
+    view: petri_core::View,
+    shared: &mut LabelPosition,
+    layouts: &mut petri_core::Layouts,
+) {
+    if view == petri_core::View::Net {
+        let mut own = layouts.net_label.unwrap_or(*shared);
+        label_picker(ui, &mut own);
+        layouts.net_label = (own != *shared).then_some(own);
+    } else {
+        label_picker(ui, shared);
+    }
+}
+
+pub(crate) fn label_picker(ui: &mut egui::Ui, value: &mut LabelPosition) {
     const CELL: egui::Vec2 = egui::Vec2::new(30.0, 22.0);
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing = egui::Vec2::splat(2.0);
