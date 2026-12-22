@@ -3,7 +3,7 @@
 //! A picture is drawn by the same code as the canvas, onto a layer of its own; the shapes it
 //! leaves there are written as SVG. A PNG is that SVG rasterized.
 
-use crate::i18n::{tr, trf};
+use crate::i18n::{Language, in_language, language, tr, trf};
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -430,7 +430,7 @@ fn write_text(out: &mut String, text: &Text, textbook: bool) {
     };
     let weight = match (text.bold, textbook) {
         (true, _) => "bold",
-        (false, true) => tr("normal"),
+        (false, true) => "normal",
         (false, false) => "300",
     };
     out.push_str(&format!(
@@ -456,7 +456,7 @@ fn write_text(out: &mut String, text: &Text, textbook: bool) {
                 "<tspan dx=\"{:.2}\" font-size=\"{size:.2}\" font-weight=\"{}\" \
                  font-style=\"normal\"{}>{}</tspan>",
                 size * 0.6,
-                if textbook { tr("normal") } else { "300" },
+                if textbook { "normal" } else { "300" },
                 paint("fill", *color),
                 escape(suffix)
             ),
@@ -486,7 +486,7 @@ fn write_galley(out: &mut String, text: &TextShape, light: bool) {
              xml:space=\"preserve\">{}</text>\n",
             at.x,
             at.y,
-            if light { "300" } else { tr("normal") },
+            if light { "300" } else { "normal" },
             paint("fill", color),
             escape(&line)
         ));
@@ -511,6 +511,9 @@ pub(crate) struct Settings {
     pub(crate) png: bool,
     pub(crate) scale: f32,
     pub(crate) transparent: bool,
+    /// The language of the words added to the pictures ("an instance of"); `None`: the
+    /// interface's.
+    pub(crate) language: Option<Language>,
 }
 
 impl Default for Settings {
@@ -527,6 +530,7 @@ impl Default for Settings {
             png: false,
             scale: 2.0,
             transparent: false,
+            language: None,
         }
     }
 }
@@ -1261,6 +1265,21 @@ impl crate::app::App {
                     ui.selectable_value(&mut settings.transparent, false, tr("White"));
                     ui.selectable_value(&mut settings.transparent, true, tr("Transparent"));
                 });
+                ui.horizontal(|ui| {
+                    ui.label(tr("Language of captions")).on_hover_text(tr(
+                        "Of the words added to the pictures, such as “an instance of”; the names \
+                         in the net stay as they are",
+                    ));
+                    let shown = settings.language.unwrap_or_else(language);
+                    for language in Language::ALL {
+                        if ui
+                            .selectable_label(shown == language, language.name())
+                            .clicked()
+                        {
+                            settings.language = Some(language);
+                        }
+                    }
+                });
                 ui.separator();
                 let count = usize::from(settings.net)
                     + usize::from(settings.model && objects > 0)
@@ -1344,6 +1363,18 @@ impl crate::app::App {
     /// Draws the pictures `settings` asks for of `document` (of templates, only the one named
     /// `only_template` if given), whatever tab is shown.
     pub(crate) fn draw_pictures(
+        &mut self,
+        ctx: &egui::Context,
+        document: &petri_core::Net,
+        settings: &Settings,
+        only_template: Option<&str>,
+    ) -> Vec<Picture> {
+        in_language(settings.language.unwrap_or_else(language), || {
+            self.draw_in_language(ctx, document, settings, only_template)
+        })
+    }
+
+    fn draw_in_language(
         &mut self,
         ctx: &egui::Context,
         document: &petri_core::Net,
@@ -1564,6 +1595,49 @@ mod tests {
         // The place and its reference: shaded ports.
         assert_eq!(svg.matches("fill=\"#c8c8c8\"").count(), 2);
         assert!(!svg.contains(">Object1</text>"));
+    }
+
+    /// The words added to the pictures are in the language chosen for them, whatever the
+    /// interface's; the names of SVG's own values are never translated.
+    #[test]
+    fn captions_are_in_the_language_of_the_export() {
+        let mut document = Net::new("N");
+        let t = diagram::add_transition(&mut document, Pos2::ZERO);
+        let object = diagram::make_object(&mut document, &[t]);
+        crate::templates::from_object(&mut document, object).unwrap();
+        let svg = |interface, captions| {
+            let ctx = egui::Context::default();
+            let settings = Settings {
+                net: false,
+                model: false,
+                objects: true,
+                templates: false,
+                language: captions,
+                ..Settings::default()
+            };
+            let mut pictures = Vec::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                pictures = in_language(interface, || {
+                    let mut app = App::default();
+                    let pictures = app.draw_pictures(ui.ctx(), &document, &settings, None);
+                    assert_eq!(language(), interface);
+                    pictures.iter().map(|p| p.svg(None)).collect()
+                });
+            });
+            output.textures_delta.clear();
+            pictures.remove(0)
+        };
+        let (en, uk) = (Language::English, Language::Ukrainian);
+        for (interface, captions, words) in [
+            (en, None, "an instance of"),
+            (en, Some(uk), "екземпляр шаблону"),
+            (uk, None, "екземпляр шаблону"),
+            (uk, Some(en), "an instance of"),
+        ] {
+            let svg: String = svg(interface, captions);
+            assert!(svg.contains(words), "{interface:?} {captions:?}: {svg}");
+            assert!(!svg.contains("нормальний"), "{svg}");
+        }
     }
 
     #[test]

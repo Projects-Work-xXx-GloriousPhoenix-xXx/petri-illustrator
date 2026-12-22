@@ -55,7 +55,12 @@ pub(crate) fn set_language(language: Language) {
 
 /// Runs `what` with English texts.
 pub(crate) fn in_english<T>(what: impl FnOnce() -> T) -> T {
-    let before = LANGUAGE.replace(Language::English);
+    in_language(Language::English, what)
+}
+
+/// Runs `what` with the texts of `language`.
+pub(crate) fn in_language<T>(language: Language, what: impl FnOnce() -> T) -> T {
+    let before = LANGUAGE.replace(language);
     let result = what();
     LANGUAGE.set(before);
     result

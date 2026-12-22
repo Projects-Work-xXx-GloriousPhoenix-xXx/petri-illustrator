@@ -929,6 +929,11 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Background", "Тло"),
     ("White", "Біле"),
     ("Transparent", "Прозоре"),
+    ("Language of captions", "Мова підписів"),
+    (
+        "Of the words added to the pictures, such as “an instance of”; the names in the net stay as they are",
+        "Мова слів, які програма додає на зображення, як-от «екземпляр шаблону»; назви в мережі не змінюються",
+    ),
     ("Choose what to export.", "Виберіть, що експортувати."),
     (
         "One file: you choose its name.",

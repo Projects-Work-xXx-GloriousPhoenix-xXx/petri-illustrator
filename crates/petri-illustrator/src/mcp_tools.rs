@@ -292,6 +292,7 @@ fn tools() -> Vec<Tool> {
                         "scale": { "type": "number", "minimum": 1, "maximum": 4, "default": 2 },
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
                         "transparent": { "type": "boolean", "default": false },
+                        "language": { "type": "string", "enum": ["en", "uk"], "default": "en", "description": "Of the words added to the pictures (\"an instance of\")." },
                     },
                     "required": ["folder"],
                 })
@@ -1595,6 +1596,7 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
             .get("transparent")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        language: text(args, "language").and_then(i18n::Language::from_code),
         ..crate::export::Settings::default()
     };
     if let Some(scale) = args.get("scale").and_then(Value::as_f64) {

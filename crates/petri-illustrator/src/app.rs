@@ -256,6 +256,8 @@ pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 pub(crate) const LIBRARY_KEY: &str = "template-library";
 /// Storage key of the language of the interface.
 pub(crate) const LANGUAGE_KEY: &str = "language";
+/// The language of the captions in exported pictures, once chosen.
+pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
 
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
@@ -2313,6 +2315,9 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, THEME_KEY, &self.theme);
         eframe::set_value(storage, LANGUAGE_KEY, &i18n::language().code());
+        if let Some(language) = self.export.language {
+            eframe::set_value(storage, EXPORT_LANGUAGE_KEY, &language.code());
+        }
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);

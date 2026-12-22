@@ -90,12 +90,14 @@ fn main() -> eframe::Result {
                 .storage
                 .and_then(|s| eframe::get_value(s, app::RECENT_KEY))
                 .unwrap_or_default();
-            let language = (cc.storage)
-                .and_then(|s| eframe::get_value::<String>(s, app::LANGUAGE_KEY))
-                .and_then(|code| i18n::Language::from_code(&code))
-                .unwrap_or_default();
-            i18n::set_language(language);
+            let language = |key| {
+                (cc.storage)
+                    .and_then(|s| eframe::get_value::<String>(s, key))
+                    .and_then(|code| i18n::Language::from_code(&code))
+            };
+            i18n::set_language(language(app::LANGUAGE_KEY).unwrap_or_default());
             let mut app = app::App::new(theme, recent);
+            app.export.language = language(app::EXPORT_LANGUAGE_KEY);
             let flag = |key| {
                 cc.storage
                     .and_then(|s| eframe::get_value::<bool>(s, key))
