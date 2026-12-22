@@ -1,0 +1,42 @@
+{
+  // Two terminals that open with the folder:
+  //   app - runs `just dev` (the editor, restarted on every change)
+  //   git - an empty PowerShell for git and other commands
+  // VS Code asks once whether to allow tasks that run on folder open.
+  // To open them by hand: Terminal > Run Task... > app / git.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "app",
+      "icon": { "id": "play", "color": "terminal.ansiGreen" },
+      "type": "shell",
+      "command": "just dev",
+      "isBackground": true,
+      "problemMatcher": [],
+      "runOptions": { "runOn": "folderOpen", "instanceLimit": 1 },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "focus": false,
+        "showReuseMessage": false,
+        "clear": true
+      }
+    },
+    {
+      "label": "git",
+      "icon": { "id": "git-branch", "color": "terminal.ansiRed" },
+      "type": "process",
+      "command": "powershell.exe",
+      "args": ["-NoLogo"],
+      "isBackground": true,
+      "problemMatcher": [],
+      "runOptions": { "runOn": "folderOpen", "instanceLimit": 1 },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "focus": true,
+        "showReuseMessage": false
+      }
+    }
+  ]
+}
