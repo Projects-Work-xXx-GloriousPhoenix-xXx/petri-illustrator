@@ -1,5 +1,6 @@
 //! How fast a run goes: model time per real second, chosen on a slider with sticky stops.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Color32, Pos2, Stroke, Vec2};
 
 /// The stops on the slider, as model time units per second; the last place is Max.
@@ -64,7 +65,7 @@ impl Speed {
     /// Text for the speed: `0.5×`, `2×`, `Max`.
     pub(crate) fn label(self) -> String {
         match self.rate() {
-            None => "Max".to_owned(),
+            None => tr("Max").to_owned(),
             Some(rate) if rate >= 10.0 => format!("{rate:.0}×"),
             Some(rate) => {
                 let text = format!("{rate:.2}");
@@ -76,7 +77,7 @@ impl Speed {
 
     /// The slider with tick marks at the stops, and the speed next to it.
     pub(crate) fn ui(&mut self, ui: &mut egui::Ui) {
-        ui.label("Speed");
+        ui.label(tr("Speed"));
         let response = ui
             .scope(|ui| {
                 ui.spacing_mut().slider_width = WIDTH;
@@ -87,10 +88,10 @@ impl Speed {
                 )
             })
             .inner
-            .on_hover_text(
+            .on_hover_text(tr(
                 "Model time per real second: 1× is one time unit a second. \
                  At Max the run goes as fast as it can.",
-            );
+            ));
         if response.changed() {
             *self = self.stick();
         }
@@ -109,7 +110,7 @@ impl Speed {
             );
         }
         ui.label(egui::RichText::new(self.label()).monospace())
-            .on_hover_text("Stops: 0.25× 0.5× 1× 2× 3× 5× 10× 100× Max");
+            .on_hover_text(tr("Stops: 0.25× 0.5× 1× 2× 3× 5× 10× 100× Max"));
     }
 }
 

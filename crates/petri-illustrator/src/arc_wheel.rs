@@ -159,7 +159,11 @@ pub(crate) fn draw(
         } else {
             along
         };
-        let galley = painter.layout_no_wrap(kind.to_owned(), FontId::proportional(12.0), ink);
+        let galley = painter.layout_no_wrap(
+            crate::i18n::kind(kind).to_owned(),
+            FontId::proportional(12.0),
+            ink,
+        );
         let up = Vec2::angled(reading - std::f32::consts::FRAC_PI_2);
         let middle = slot(center, i, n) + up * 11.0;
         painter.add(

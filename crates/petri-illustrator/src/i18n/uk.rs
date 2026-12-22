@@ -1,0 +1,1261 @@
+//! The interface in Ukrainian. The keys are the English texts as they stand in the code; what is in
+//! braces is filled in and may come in another order.
+
+/// Texts of the interface: English, Ukrainian.
+pub(super) const TEXTS: &[(&str, &str)] = &[
+    // Tools and modes.
+    ("Select", "Вибір"),
+    ("Place", "Позиція"),
+    ("Transition", "Перехід"),
+    ("Arc", "Дуга"),
+    (
+        "Click to select, Shift+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them.",
+        "Клацніть, щоб виділити, Shift+клацання додає, протягніть порожнім місцем, щоб виділити рамкою. Тягніть виділені вершини, щоб перемістити; Del їх видаляє.",
+    ),
+    (
+        "Click on empty space to add a place.",
+        "Клацніть на порожньому місці, щоб додати позицію.",
+    ),
+    (
+        "Click on empty space to add a transition.",
+        "Клацніть на порожньому місці, щоб додати перехід.",
+    ),
+    (
+        "Drag from a place to a transition (or back), or click one and then the other.",
+        "Протягніть від позиції до переходу (або назад) чи клацніть одну вершину, а потім другу.",
+    ),
+    (
+        "Click an enabled (green) transition to fire it.",
+        "Клацніть дозволений (зелений) перехід, щоб він спрацював.",
+    ),
+    (
+        "Run or Step; transitions firing now are green.",
+        "Запуск або Крок; переходи, що спрацьовують зараз, зелені.",
+    ),
+    ("Edit", "Редагування"),
+    ("Draw and change the net", "Малювати та змінювати мережу"),
+    ("Token game", "Гра маркерів"),
+    (
+        "Fire transitions by hand, starting from the initial marking",
+        "Запускати переходи вручну, починаючи з початкового маркування",
+    ),
+    ("Simulation", "Імітація"),
+    (
+        "Run the net in model time, with delays and statistics",
+        "Запустити мережу в модельному часі, із затримками та статистикою",
+    ),
+    (
+        "Make Petri object (Ctrl+G)\nPut the selected nodes into a new object",
+        "Створити Петрі-об’єкт (Ctrl+G)\nПомістити виділені вершини в новий об’єкт",
+    ),
+    (
+        "Make Petri object (Ctrl+G)\nSelect nodes first",
+        "Створити Петрі-об’єкт (Ctrl+G)\nСпершу виділіть вершини",
+    ),
+    (
+        "Kind of the next arc: {arc_kind}. Click to choose another (or right-click the tool).",
+        "Вид наступної дуги: {arc_kind}. Клацніть, щоб вибрати інший (або правою кнопкою на інструменті).",
+    ),
+    ("Files", "Файли"),
+    ("Untitled", "Без назви"),
+    ("New net.", "Нова мережа."),
+    ("Petri net", "Мережа Петрі"),
+    (
+        "PNML (PetriObjModelPaint and others)",
+        "PNML (PetriObjModelPaint та інші)",
+    ),
+    // the net is not valid: {e}.
+    ("Opened {a}, but: {e}", "Відкрито {a}, але: {e}"),
+    ("Opened {a}.", "Відкрито {a}."),
+    ("Opened {a}. {b}", "Відкрито {a}. {b}"),
+    ("Could not open {a}: {e}", "Не вдалося відкрити {a}: {e}"),
+    ("Saved {a}.", "Збережено {a}."),
+    ("Could not save {a}: {e}", "Не вдалося зберегти {a}: {e}"),
+    ("Unsaved changes", "Незбережені зміни"),
+    (
+        "Save the changes to “{name}”?",
+        "Зберегти зміни в «{name}»?",
+    ),
+    ("Save", "Зберегти"),
+    ("Don't save", "Не зберігати"),
+    ("Cancel", "Скасувати"),
+    // Messages of the editor.
+    (
+        "Nodes and arcs of a template instance come from its template: open the template (Templates, on the left) to change them, or Unlink the instance.",
+        "Вершини й дуги екземпляра беруться з його шаблону: відкрийте шаблон (Шаблони, ліворуч), щоб змінити їх, або від’єднайте екземпляр.",
+    ),
+    (
+        "Net arranged (Ctrl+Z puts it back).",
+        "Мережу впорядковано (Ctrl+Z поверне як було).",
+    ),
+    (
+        "Selection arranged (Ctrl+Z puts it back).",
+        "Виділене впорядковано (Ctrl+Z поверне як було).",
+    ),
+    ("Already arranged.", "Уже впорядковано."),
+    (
+        "Select the nodes or objects of the object first.",
+        "Спершу виділіть вершини або об’єкти майбутнього об’єкта.",
+    ),
+    (
+        "Not a Petri object yet: {problem}.",
+        "Ще не Петрі-об’єкт: {problem}.",
+    ),
+    ("{n} nodes", "вершин: {n}"),
+    ("{o} objects", "об’єктів: {o}"),
+    ("{o} objects and {n} nodes", "об’єктів: {o}, вершин: {n}"),
+    (
+        "{path} made of {parts}. Drag its name to move it; double-click the name to fold it.",
+        "Створено {path} ({parts}). Тягніть за назву, щоб перемістити; двічі клацніть назву, щоб згорнути.",
+    ),
+    ("Cannot start: {e}", "Не вдалося почати: {e}"),
+    ("Fired {name}.", "Спрацював {name}."),
+    (
+        "No transition is enabled: the net is dead in this marking.",
+        "Немає дозволених переходів: мережа мертва в цьому маркуванні.",
+    ),
+    (
+        "The reversed arc already exists.",
+        "Обернена дуга вже існує.",
+    ),
+    (
+        "Reference place added: drag it where it belongs and draw its arcs.",
+        "Позицію-посилання додано: перетягніть її на місце й намалюйте її дуги.",
+    ),
+    (
+        "Nothing is firing and nothing is enabled: the net is dead.",
+        "Нічого не спрацьовує і нічого не дозволено: мережа мертва.",
+    ),
+    ("Simulation stopped: {e}", "Імітацію зупинено: {e}"),
+    (
+        "AI assistants cannot connect: {e}",
+        "ШІ-асистенти не можуть під’єднатися: {e}",
+    ),
+    // Menus.
+    ("File", "Файл"),
+    ("New", "Нова"),
+    ("Open…", "Відкрити…"),
+    ("Open Recent", "Нещодавні"),
+    ("Clear the list", "Очистити список"),
+    ("Save as…", "Зберегти як…"),
+    ("Export picture…", "Експорт зображення…"),
+    (
+        "The net, its objects or templates as SVG or PNG",
+        "Мережа, її об’єкти чи шаблони у SVG або PNG",
+    ),
+    ("Quit", "Вийти"),
+    ("Undo", "Скасувати дію"),
+    ("Redo", "Повторити дію"),
+    ("Delete", "Видалити"),
+    ("Make Petri object", "Створити Петрі-об’єкт"),
+    (
+        "Put the selected nodes into a new Petri object",
+        "Помістити виділені вершини в новий Петрі-об’єкт",
+    ),
+    ("Arrange net", "Упорядкувати мережу"),
+    ("Arrange selection", "Упорядкувати виділене"),
+    (
+        "Lay the nodes out left to right along the flow, on the grid; Petri objects as whole blocks. With a selection, only the selected nodes and objects. Undo puts them back.",
+        "Розкласти вершини зліва направо за потоком, по сітці; Петрі-об’єкти цілими блоками. Якщо щось виділено, то лише виділені вершини й об’єкти. Скасування поверне їх на місце.",
+    ),
+    ("View", "Вигляд"),
+    ("Fit net to window", "Умістити мережу у вікно"),
+    ("Go to the origin", "До початку координат"),
+    (
+        "The origin of the grid to the middle of the canvas",
+        "Початок сітки в середину полотна",
+    ),
+    ("Zoom 100%", "Масштаб 100%"),
+    (
+        "Show zero delays and priorities",
+        "Показувати нульові затримки й пріоритети",
+    ),
+    (
+        "Under each transition, also d = 0 and p = 0 (hidden by default)",
+        "Під кожним переходом також d = 0 і p = 0 (типово приховано)",
+    ),
+    (
+        "Show links between Petri objects",
+        "Показувати зв’язки між Петрі-об’єктами",
+    ),
+    (
+        "A dashed line from every reference place to the place it stands for; otherwise only for the selected or hovered one",
+        "Пунктирна лінія від кожної позиції-посилання до позиції, яку вона представляє; інакше лише для виділеної або тієї, на яку наведено вказівник",
+    ),
+    (
+        "Show every token move in a run",
+        "Показувати кожен рух маркерів під час запуску",
+    ),
+    (
+        "At a set speed the run stops for a moment where firings end, so the tokens they put out show in the places even when another firing takes them at once. Off: a plain run, shown as it is at each frame",
+        "За заданої швидкості запуск на мить зупиняється там, де завершуються спрацювання, тож видно маркери, які вони поклали в позиції, навіть якщо інше спрацювання одразу їх забирає. Вимкнено: звичайний запуск, показаний таким, яким він є в кожному кадрі",
+    ),
+    ("Theme", "Тема"),
+    ("Light", "Світла"),
+    ("Dark", "Темна"),
+    ("As in the system", "Як у системі"),
+    // Language.
+    ("Help", "Довідка"),
+    // Views.
+    (
+        "The net the model stands for: no objects, references drawn as their places",
+        "Мережа, яку задає модель: без об’єктів, посилання намальовані як їхні позиції",
+    ),
+    ("Objects", "Об’єкти"),
+    (
+        "The Petri objects with their contents",
+        "Петрі-об’єкти з їхнім вмістом",
+    ),
+    ("Folded", "Згорнуто"),
+    (
+        "The Petri objects folded into boxes",
+        "Петрі-об’єкти, згорнуті в блоки",
+    ),
+    (
+        "{hint}. Each view keeps its own layout.",
+        "{hint}. Кожен вигляд має власне розташування.",
+    ),
+    // Running.
+    ("Step", "Крок"),
+    (
+        "Fire the most preferred enabled transition",
+        "Запустити найпріоритетніший дозволений перехід",
+    ),
+    ("Reset", "Скинути"),
+    (
+        "Back to the initial marking",
+        "Назад до початкового маркування",
+    ),
+    ("Fired: {fired}", "Спрацювань: {fired}"),
+    ("Pause", "Пауза"),
+    (
+        "Pause the run; Run goes on from here",
+        "Призупинити; Запуск продовжить звідси",
+    ),
+    ("Run", "Запуск"),
+    ("Go on to the end time", "Продовжити до кінцевого часу"),
+    (
+        "Do the next single thing: one firing starts or ends",
+        "Зробити одну наступну подію: починається або завершується одне спрацювання",
+    ),
+    (
+        "Back to time 0 (with the current seed and settings)",
+        "Назад до часу 0 (з поточними зерном і налаштуваннями)",
+    ),
+    ("Marking", "Маркування"),
+    ("Enabled", "Дозволені"),
+    ("None: the net is dead.", "Немає: мережа мертва."),
+    (
+        "{a}. {b}  (object {c}, dynamic {dynamic}, static {priority})",
+        "{a}. {b}  (об’єкт {c}, динамічний {dynamic}, статичний {priority})",
+    ),
+    ("Fire this transition", "Запустити цей перехід"),
+    (
+        "Order: the object's priority, dynamic priority, then static priority.",
+        "Порядок: пріоритет об’єкта, динамічний пріоритет, потім статичний.",
+    ),
+    ("Speed", "Швидкість"),
+    ("Max", "Макс."),
+    (
+        "Model time per real second: 1× is one time unit a second. At Max the run goes as fast as it can.",
+        "Модельний час за реальну секунду: 1× це одна одиниця часу на секунду. На «Макс.» запуск іде якнайшвидше.",
+    ),
+    (
+        "Stops: 0.25× 0.5× 1× 2× 3× 5× 10× 100× Max",
+        "Позначки: 0.25× 0.5× 1× 2× 3× 5× 10× 100× Макс.",
+    ),
+    // Properties.
+    ("Net", "Мережа"),
+    ("General", "Загальне"),
+    ("Name", "Назва"),
+    (
+        "{places} places, {transitions} transitions, {arcs} arcs",
+        "Позицій: {places}, переходів: {transitions}, дуг: {arcs}",
+    ),
+    ("Nothing selected.", "Нічого не виділено."),
+    ("Object", "Об’єкт"),
+    ("Tokens", "Маркери"),
+    ("Initial tokens", "Початкові маркери"),
+    (
+        "Any count; you can type 250k or 1.5M. On the canvas large counts are shown short: 1.5k, 100M.",
+        "Будь-яка кількість; можна ввести 250k або 1.5M. На полотні великі числа скорочено: 1.5k, 100M.",
+    ),
+    ("Look", "Оформлення"),
+    ("Label", "Підпис"),
+    (
+        "Where the name is drawn; auto avoids arcs and other nodes",
+        "Де малювати назву; «авто» оминає дуги та інші вершини",
+    ),
+    ("Delete place", "Видалити позицію"),
+    (
+        "Its reference places go with it",
+        "Разом із її позиціями-посиланнями",
+    ),
+    ("Timing", "Час"),
+    ("Delay", "Затримка"),
+    (
+        "How long a firing takes in the timed simulation",
+        "Скільки триває спрацювання в імітації в часі",
+    ),
+    ("Channels", "Канали"),
+    (
+        "How many firings may be in progress at once in the timed simulation",
+        "Скільки спрацювань може тривати одночасно в імітації в часі",
+    ),
+    ("Choice", "Вибір"),
+    ("Priority", "Пріоритет"),
+    (
+        "Static priority: higher fires first in a conflict",
+        "Статичний пріоритет: у конфлікті першим спрацьовує вищий",
+    ),
+    ("Probability", "Імовірність"),
+    (
+        "Chance of being chosen among enabled transitions of the same priority, as in PetriObjModelPaint. 1 is an equal share; others are taken in proportion.",
+        "Шанс бути вибраним серед дозволених переходів з однаковим пріоритетом, як у PetriObjModelPaint. 1 означає рівну частку; решта береться пропорційно.",
+    ),
+    ("Orientation", "Орієнтація"),
+    (
+        "Standing or lying bar (R turns the selected transition)",
+        "Вертикальна чи горизонтальна риска (R повертає виділений перехід)",
+    ),
+    ("Vertical", "Вертикально"),
+    ("Horizontal", "Горизонтально"),
+    ("Delete transition", "Видалити перехід"),
+    ("Ends", "Кінці"),
+    ("From", "Звідки"),
+    ("To", "Куди"),
+    ("Weight", "Кратність"),
+    (
+        "Adds weight × tokens to the transition's priority; negative lowers it. Zero is skipped.",
+        "Додає кратність × маркери до пріоритету переходу; від’ємна знижує його. Нуль пропускається.",
+    ),
+    (
+        "Tokens needed (and, for a standard arc, taken).",
+        "Скільки маркерів потрібно (а звичайна дуга їх і забирає).",
+    ),
+    ("Kind", "Вид"),
+    (
+        "An output arc (transition → place) only puts tokens, so it is always standard. Inhibitor and dynamic-priority arcs read a place before firing: reverse the arc to choose its kind.",
+        "Вихідна дуга (перехід → позиція) лише кладе маркери, тому завжди звичайна. Інгібіторна дуга й дуга динамічного пріоритету читають позицію до спрацювання: оберніть дугу, щоб вибрати вид.",
+    ),
+    ("Reverse arc", "Обернути дугу"),
+    (
+        "Turn place → transition into transition → place and back",
+        "Перетворити позиція → перехід на перехід → позиція і навпаки",
+    ),
+    ("Delete arc", "Видалити дугу"),
+    ("Selection", "Виділення"),
+    (
+        "Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.",
+        "Тягніть будь-яку вершину, щоб перемістити всі. Ctrl+C копіює, Ctrl+D дублює.",
+    ),
+    ("Turn transitions", "Повернути переходи"),
+    ("Delete selected", "Видалити виділене"),
+    (
+        "Put the selected nodes into a new object (Ctrl+G)",
+        "Помістити виділені вершини в новий об’єкт (Ctrl+G)",
+    ),
+    ("Object priorities", "Пріоритети об’єктів"),
+    (
+        "Of objects competing for a token the one with the higher priority goes first; between equal ones the transitions' own priorities decide.",
+        "З об’єктів, що змагаються за маркер, першим іде той, чий пріоритет вищий; за рівних вирішують власні пріоритети переходів.",
+    ),
+    ("Straighten", "Випрямити"),
+    ("Take out all bends", "Прибрати всі згини"),
+    (
+        "Drag the arc to bend it; drag a bend to move it, double-click it to take it out.",
+        "Потягніть дугу, щоб зігнути; тягніть згин, щоб перемістити, двічі клацніть його, щоб прибрати.",
+    ),
+    ("Link", "Зв’язок"),
+    ("Goes to", "Веде до"),
+    (
+        "All these places are one place with one marking: choose which of them the line is drawn to. You can also drag the line's end there",
+        "Усі ці позиції є однією позицією з одним маркуванням: виберіть, до якої з них вести лінію. Можна також перетягнути туди кінець лінії",
+    ),
+    ("Reset ends", "Скинути кінці"),
+    (
+        "Let the program choose where the line leaves the boxes",
+        "Нехай програма сама вибере, де лінія виходить із блоків",
+    ),
+    (
+        "Drag the line to bend it; drag a bend to move it, double-click it to take it out. Drag an end along a folded object's box to give the line an output of its own.",
+        "Потягніть лінію, щоб зігнути; тягніть згин, щоб перемістити, двічі клацніть його, щоб прибрати. Тягніть кінець уздовж блока згорнутого об’єкта, щоб дати лінії власний вихід.",
+    ),
+    ("Reference place", "Позиція-посилання"),
+    (
+        "What it is called in its object. Leave it empty to call it as the place it stands for",
+        "Як вона називається у своєму об’єкті. Залиште порожнім, щоб називалася як позиція, яку вона представляє",
+    ),
+    ("Stands for", "Представляє"),
+    (
+        "It shares the tokens of this place. In an instance of a template, each instance keeps its own choice of an outside place",
+        "Має спільні маркери з цією позицією. Кожен екземпляр шаблону сам вибирає свою зовнішню позицію",
+    ),
+    (
+        "Its tokens are those of the place it stands for: change them there.",
+        "Її маркери належать позиції, яку вона представляє: змінюйте їх там.",
+    ),
+    ("Select the place", "Виділити позицію"),
+    ("Delete reference", "Видалити посилання"),
+    ("Use in", "Використати в"),
+    (
+        "Adds a reference place to that object: it shares this place's tokens",
+        "Додає до того об’єкта позицію-посилання: у неї спільні маркери з цією позицією",
+    ),
+    ("another object…", "інший об’єкт…"),
+    ("Petri object", "Петрі-об’єкт"),
+    ("Inside", "Усередині"),
+    (
+        "The object it lies in. Nesting groups objects; it does not change the firing rules: each object keeps its own priority",
+        "Об’єкт, у якому він лежить. Вкладеність групує об’єкти й не змінює правил спрацювання: кожен об’єкт зберігає власний пріоритет",
+    ),
+    (
+        "When transitions of different objects compete for a token, the object with the higher priority goes first; then the transitions' own priorities decide",
+        "Коли переходи різних об’єктів змагаються за маркер, першим іде об’єкт із вищим пріоритетом; потім вирішують власні пріоритети переходів",
+    ),
+    (
+        "Draw it as one box (double-click its name to switch)",
+        "Малювати одним блоком (подвійне клацання назви перемикає)",
+    ),
+    (", 1 object inside", ", об’єктів усередині: 1"),
+    (", {n} objects inside", ", об’єктів усередині: {n}"),
+    (
+        "{places} places, {a} transitions{inner}",
+        "Позицій: {places}, переходів: {a}{inner}",
+    ),
+    ("Duplicate", "Дублювати"),
+    (
+        "A copy beside it; references to other objects' places stay",
+        "Копія поруч; посилання на позиції інших об’єктів залишаються",
+    ),
+    ("Ungroup", "Розгрупувати"),
+    (
+        "Remove the object but keep its nodes and the objects inside it, now in the object around it",
+        "Прибрати об’єкт, але залишити його вершини й вкладені об’єкти в об’єкті навколо нього",
+    ),
+    (
+        "Delete the object with its nodes and the objects inside it",
+        "Видалити об’єкт разом із вершинами та вкладеними об’єктами",
+    ),
+    ("none (top level)", "немає (верхній рівень)"),
+    ("none", "немає"),
+    (
+        "Automatic: the side not covered by arcs or other nodes",
+        "Автоматично: бік, не закритий дугами чи іншими вершинами",
+    ),
+    ("Above", "Угорі"),
+    ("Above right", "Угорі праворуч"),
+    ("Right", "Праворуч"),
+    ("Below right", "Унизу праворуч"),
+    ("Below", "Унизу"),
+    ("Below left", "Унизу ліворуч"),
+    ("Left", "Ліворуч"),
+    ("Above left", "Угорі ліворуч"),
+    // Canvas.
+    (
+        "Empty net. Choose Place (P) or Transition (T) and click here.",
+        "Порожня мережа. Виберіть Позицію (P) або Перехід (T) і клацніть тут.",
+    ),
+    ("Arrange", "Упорядкувати"),
+    (
+        "Lay the nodes out along the flow, on the grid (Ctrl+L); with a selection, only the selected ones",
+        "Розкласти вершини за потоком, по сітці (Ctrl+L); якщо щось виділено, то лише виділене",
+    ),
+    (
+        "The origin of the grid to the middle of the canvas (H)",
+        "Початок сітки в середину полотна (H)",
+    ),
+    (
+        "Fit the net to the window (F)",
+        "Умістити мережу у вікно (F)",
+    ),
+    (
+        "Put the selected nodes and objects into a new Petri object",
+        "Помістити виділені вершини й об’єкти в новий Петрі-об’єкт",
+    ),
+    ("Copy", "Копіювати"),
+    ("Select all", "Виділити все"),
+    (
+        "Select nodes to copy: arcs are copied together with both their ends.",
+        "Виділіть вершини для копіювання: дуги копіюються разом з обома кінцями.",
+    ),
+    (
+        "Copied {nodes} nodes and {a} arcs.",
+        "Скопійовано вершин: {nodes}, дуг: {a}.",
+    ),
+    ("Could not copy: {e}", "Не вдалося скопіювати: {e}"),
+    (
+        "The clipboard holds no part of a net.",
+        "У буфері обміну немає частини мережі.",
+    ),
+    ("Cannot paste: {e}", "Не вдалося вставити: {e}"),
+    (
+        "This end is the reference place itself: drag the other end of the line.",
+        "Цей кінець і є позицією-посиланням: тягніть інший кінець лінії.",
+    ),
+    (
+        "The line now goes to {name}.",
+        "Лінія тепер веде до {name}.",
+    ),
+    (
+        "A folded object's port links to places. Unfold the object to draw arcs.",
+        "Точка згорнутого об’єкта з’єднується з позиціями. Розгорніть об’єкт, щоб малювати дуги.",
+    ),
+    (
+        "Output arcs are always standard, so a standard arc was drawn.",
+        "Вихідні дуги завжди звичайні, тому намальовано звичайну дугу.",
+    ),
+    (
+        "The arc was there already: its weight is now {weight}.",
+        "Така дуга вже була: тепер її кратність {weight}.",
+    ),
+    (
+        "An arc joins a place and a transition.",
+        "Дуга з’єднує позицію та перехід.",
+    ),
+    (
+        "The input is connected to {name}.",
+        "Вхід під’єднано до {name}.",
+    ),
+    (
+        "The reference place now stands for {name}.",
+        "Позиція-посилання тепер представляє {name}.",
+    ),
+    (
+        "Linked: this place now stands for {name}, one place with one marking; each keeps its name.",
+        "З’єднано: ця позиція тепер представляє {name}, це одна позиція з одним маркуванням; кожна зберігає свою назву.",
+    ),
+    (
+        "The line of {from} now goes to {name}.",
+        "Лінія від {from} тепер веде до {name}.",
+    ),
+    (
+        "These places are linked already.",
+        "Ці позиції вже з’єднано.",
+    ),
+    (
+        "An arc joins a place and a transition. Places link only between different objects: draw the line from a place of one object to a place of another.",
+        "Дуга з’єднує позицію та перехід. Позиції з’єднуються лише між різними об’єктами: проведіть лінію від позиції одного об’єкта до позиції іншого.",
+    ),
+    (
+        "Both places have tokens: a linked place has one marking. Leave tokens in only one of them, then draw the line again.",
+        "В обох позиціях є маркери, а з’єднані позиції мають одне маркування. Залиште маркери лише в одній і проведіть лінію знову.",
+    ),
+    (
+        "{place_name} is now an input of template {name}: in {object} it stands for {a}. Other instances keep it as a place of their own until connected.",
+        "{place_name} тепер вхід шаблону {name}: у {object} вона представляє {a}. Для інших екземплярів це власна позиція, доки її не під’єднають.",
+    ),
+    ("{name} is not enabled.", "{name} не дозволений."),
+    // Parameters of the model.
+    ("Parameters", "Параметри"),
+    ("Parameters ({a})", "Параметри ({a})"),
+    (
+        "Named numbers of the model. Bind a field to one (the gear beside tokens, delay, priority, probability, channels or weight) and it takes the parameter's value.",
+        "Іменовані числа моделі. Прив’яжіть до параметра поле (шестерня біля маркерів, затримки, пріоритету, ймовірності, каналів або кратності), і воно набуде його значення.",
+    ),
+    ("Value", "Значення"),
+    ("Used", "Ужито"),
+    (
+        "Give every parameter a name of its own",
+        "Дайте кожному параметру власну назву",
+    ),
+    (
+        "Renaming keeps the fields bound to it",
+        "Після перейменування поля залишаються прив’язаними",
+    ),
+    (
+        "Nodes and arcs with a field bound to it",
+        "Вершини й дуги, поле яких прив’язано до нього",
+    ),
+    ("Remove", "Прибрати"),
+    (
+        "Remove; its fields keep the value",
+        "Прибрати; його поля збережуть значення",
+    ),
+    ("＋ parameter", "＋ параметр"),
+    (
+        "Bind to a parameter of the model: the field takes its value",
+        "Прив’язати до параметра моделі: поле набуде його значення",
+    ),
+    ("Own value", "Власне значення"),
+    ("starts", "починається"),
+    ("ends", "завершується"),
+    ("is interrupted", "переривається"),
+    ("Until", "До"),
+    ("Model time to run to", "Модельний час, до якого виконувати"),
+    ("Warm-up", "Розгін"),
+    (
+        "Statistics are kept only after this time",
+        "Статистика збирається лише після цього часу",
+    ),
+    ("Seed", "Зерно"),
+    (
+        "The same seed repeats the same run",
+        "Те саме зерно повторює той самий запуск",
+    ),
+    (
+        "Run goes to the end time; Step goes from one event to the next. Delays are set on transitions in Edit mode.",
+        "Запуск іде до кінцевого часу; Крок переходить від події до події. Затримки задають на переходах у режимі редагування.",
+    ),
+    ("Time {time}", "Час {time}"),
+    ("Stopped: {reason}.", "Зупинено: {reason}."),
+    (
+        "Reset to start again after changing the net.",
+        "Скиньте, щоб почати знову після змін у мережі.",
+    ),
+    (
+        "Statistics over {period} time units",
+        "Статистика за {period} одиниць часу",
+    ),
+    ("Places", "Позиції"),
+    ("Now", "Зараз"),
+    ("Mean", "Сер."),
+    ("Transitions", "Переходи"),
+    ("Busy", "Зайнято"),
+    (
+        "Mean number of firings in progress; with one channel, the share of the time it was firing",
+        "Середня кількість спрацювань, що тривають; з одним каналом це частка часу, коли він спрацьовував",
+    ),
+    ("Ended", "Завершено"),
+    ("Interrupted", "Перервано"),
+    (
+        "Trace (last {TRACE_LIMIT})",
+        "Журнал (останні {TRACE_LIMIT})",
+    ),
+    ("value", "значення"),
+    ("mean", "середнє"),
+    ("± spread", "± розкид"),
+    ("deviation", "відхилення"),
+    ("phases", "фази"),
+    (
+        "The shape k: k exponential phases one after another. 1 is the exponential law; more phases, less spread.",
+        "Параметр форми k: k експоненційних фаз одна за одною. 1 це експоненційний закон; що більше фаз, то менший розкид.",
+    ),
+    (
+        "Values and probabilities must not decrease; probabilities go from 0 to 1.",
+        "Значення та ймовірності не мають спадати; ймовірності йдуть від 0 до 1.",
+    ),
+    ("P(d ≤ value)", "P(d ≤ значення)"),
+    ("Remove the point", "Прибрати точку"),
+    ("＋ point", "＋ точка"),
+    (
+        "Puts back a missing end (probability 0 or 1), or else a point halfway across the widest step of probability",
+        "Повертає відсутній кінець (імовірність 0 або 1), інакше додає точку посередині найширшого кроку ймовірності",
+    ),
+    ("unlimited", "без обмежень"),
+    (
+        "As many firings at once as the tokens allow",
+        "Стільки одночасних спрацювань, скільки дозволяють маркери",
+    ),
+    ("constant", "сталий"),
+    ("uniform", "рівномірний"),
+    ("exponential", "експоненційний"),
+    ("normal", "нормальний"),
+    ("Erlang", "Ерланга"),
+    ("empirical", "емпіричний"),
+    ("Templates", "Шаблони"),
+    (
+        "A template is a pattern of a Petri object: its instances follow it, each with its own name, priority and parameter values. Click one to open it in its tab; drag it onto the net, or ＋, for an instance.",
+        "Шаблон є зразком Петрі-об’єкта: екземпляри повторюють його, але кожен має власну назву, пріоритет і значення параметрів. Клацніть шаблон, щоб відкрити його вкладку; перетягніть на мережу або натисніть ＋, щоб додати екземпляр.",
+    ),
+    ("＋ New", "＋ Новий"),
+    (
+        "An empty template, opened for editing",
+        "Порожній шаблон, відкритий для редагування",
+    ),
+    (
+        "A template made of the selected Petri object, which becomes its first instance. Places of other objects it uses become inputs",
+        "Шаблон із виділеного Петрі-об’єкта, який стане його першим екземпляром. Позиції інших об’єктів, які він використовує, стануть входами",
+    ),
+    (
+        "A template made of what is selected: it becomes a Petri object, the template's first instance. Places of other objects it uses become inputs",
+        "Шаблон із виділеного: воно стане Петрі-об’єктом, першим екземпляром шаблону. Позиції інших об’єктів, які він використовує, стануть входами",
+    ),
+    (
+        "A template made of the nodes that are in no Petri object: they become one, the template's first instance",
+        "Шаблон із вершин, що не належать жодному Петрі-об’єкту: вони стануть об’єктом, першим екземпляром шаблону",
+    ),
+    ("From object", "З об’єкта"),
+    (
+        "A template made of a Petri object, or of the selected nodes: select some that are not in a template instance, on the Net tab",
+        "Шаблон із Петрі-об’єкта або з виділених вершин: виділіть на вкладці «Мережа» ті, що не належать екземпляру шаблону",
+    ),
+    (
+        "Update it in the library, for other nets",
+        "Оновити його в бібліотеці для інших мереж",
+    ),
+    (
+        "Keep it in the library, for other nets",
+        "Зберегти його в бібліотеці для інших мереж",
+    ),
+    (
+        "Place an instance in the middle of the net",
+        "Поставити екземпляр у середину мережі",
+    ),
+    (
+        "Delete the template; its instances stay, as plain objects",
+        "Видалити шаблон; його екземпляри залишаться звичайними об’єктами",
+    ),
+    ("Delete template", "Видалити шаблон"),
+    (
+        "{count} instances. Click to open it in its tab and edit it; drag onto the net for an instance there",
+        "Екземплярів: {count}. Клацніть, щоб відкрити вкладку й редагувати; перетягніть на мережу, щоб додати там екземпляр",
+    ),
+    ("None yet", "Поки немає"),
+    ("Library", "Бібліотека"),
+    (
+        "Templates kept on this computer for any net. The bookmark beside a template of the net keeps it here. Drag one onto the net, or ＋, for an instance",
+        "Шаблони, збережені на цьому комп’ютері для будь-якої мережі. Закладка біля шаблону мережі зберігає його тут. Перетягніть шаблон на мережу або натисніть ＋, щоб додати екземпляр",
+    ),
+    ("Empty", "Порожньо"),
+    (
+        "Remove it from the library (nets using it keep their copy)",
+        "Прибрати з бібліотеки (мережі, що його використовують, збережуть копію)",
+    ),
+    (
+        "Drag onto the net for an instance there",
+        "Перетягніть на мережу, щоб додати там екземпляр",
+    ),
+    (
+        "{name} removed from the library.",
+        "{name} прибрано з бібліотеки.",
+    ),
+    (
+        "The Petri objects, each under the object it lies in. Click one to select it on the net",
+        "Петрі-об’єкти, кожен під об’єктом, у якому лежить. Клацніть, щоб виділити його на мережі",
+    ),
+    (
+        "{name} is not finished, so it is not kept: {problem}.",
+        "{name} не завершено, тому не збережено: {problem}.",
+    ),
+    (
+        "{name} updated in the library.",
+        "{name} оновлено в бібліотеці.",
+    ),
+    (
+        "{name} kept in the library: it is there for every net now.",
+        "{name} збережено в бібліотеці: тепер він доступний для кожної мережі.",
+    ),
+    (
+        "A new template: draw its places and transitions here.",
+        "Новий шаблон: намалюйте тут його позиції та переходи.",
+    ),
+    (
+        "{name} is not a finished Petri object: {problem}.",
+        "{name} не є завершеним Петрі-об’єктом: {problem}.",
+    ),
+    (
+        "Template {name} made; {a} is its first instance.",
+        "Шаблон {name} створено; {a} є його першим екземпляром.",
+    ),
+    (
+        " {dropped_arcs} arcs from its places to other objects' transitions are not part of it: a template holds only its own arcs.",
+        " Дуги від його позицій до переходів інших об’єктів (усього {dropped_arcs}) до нього не входять: шаблон містить лише власні дуги.",
+    ),
+    ("Template: {name}", "Шаблон: {name}"),
+    ("Close tab", "Закрити вкладку"),
+    ("Template", "Шаблон"),
+    (
+        "Not finished, so it cannot be placed or kept yet: {problem}.",
+        "Не завершено, тому поки не можна ані поставити, ані зберегти: {problem}.",
+    ),
+    ("No instances yet.", "Екземплярів поки немає."),
+    ("Instances: {a}", "Екземпляри: {a}"),
+    (
+        "Edits here are made in every instance. Inputs (dashed) are connected by each instance to a place of another object.",
+        "Зміни тут повторюються в кожному екземплярі. Входи (пунктирні) кожен екземпляр під’єднує до позиції іншого об’єкта.",
+    ),
+    (
+        "Values each instance may set differently; mark them in the panels of nodes and arcs",
+        "Значення, які кожен екземпляр може задати по-своєму; позначайте їх у панелях вершин і дуг",
+    ),
+    ("Not a parameter", "Не параметр"),
+    ("Place instance", "Поставити екземпляр"),
+    (
+        "A new instance in the middle of the net",
+        "Новий екземпляр у середині мережі",
+    ),
+    (
+        "Its instances stay, as plain objects",
+        "Його екземпляри залишаться звичайними об’єктами",
+    ),
+    (
+        "Deleted template {name} (Ctrl+Z brings it back).",
+        "Шаблон {name} видалено (Ctrl+Z поверне його).",
+    ),
+    (
+        "Deleted template {name}; its {kept} instances stay, as plain objects (Ctrl+Z brings it back).",
+        "Шаблон {name} видалено; його екземпляри (усього {kept}) залишилися звичайними об’єктами (Ctrl+Z поверне його).",
+    ),
+    (
+        "{name} is not finished, so it has no instances yet: {problem}. Open it and finish it first.",
+        "{name} не завершено, тому екземплярів ще не може бути: {problem}. Спершу відкрийте й завершіть його.",
+    ),
+    (
+        "{name} placed. Drag its name to move it. Connect its inputs (dashed) in its panel, or by a line from a dashed place to a place.",
+        "{name} поставлено. Тягніть за назву, щоб перемістити. Під’єднайте його входи (пунктирні) в його панелі або лінією від пунктирної позиції до позиції.",
+    ),
+    (
+        "{inner} cannot go into {outer}: a template would lie inside itself.",
+        "{inner} не можна помістити в {outer}: шаблон лежав би всередині самого себе.",
+    ),
+    (
+        "{name} placed in {outer}: its instances now hold one too.",
+        "{name} поставлено в {outer}: тепер він є й у кожному його екземплярі.",
+    ),
+    ("every {t} in it", "кожен {t} у ньому"),
+    ("Per instance", "Для кожного екземпляра"),
+    (
+        "A parameter: each instance may set its own value (in the instance's panel); the value here is the default",
+        "Параметр: кожен екземпляр може задати власне значення (у своїй панелі); значення тут є типовим",
+    ),
+    (
+        "A value of {name} that sets this in {reach}",
+        "Значення {name}, яке задає це в {reach}",
+    ),
+    ("Input", "Вхід"),
+    (
+        "Each instance connects this place to a place of another object (it is drawn dashed there), or keeps it as a place of its own",
+        "Кожен екземпляр під’єднує цю позицію до позиції іншого об’єкта (там вона пунктирна) або залишає її власною",
+    ),
+    (
+        "In {object_name}, an instance of {name}: it comes from the template.",
+        "В об’єкті {object_name}, екземплярі шаблону {name}: береться із шаблону.",
+    ),
+    ("Parameters of {object_name}", "Параметри {object_name}"),
+    (
+        "The same in every instance.",
+        "Однаково в кожному екземплярі.",
+    ),
+    (
+        "Initial tokens: {initial_tokens}",
+        "Початкові маркери: {initial_tokens}",
+    ),
+    ("Priority: {priority}", "Пріоритет: {priority}"),
+    ("Channels: {a}", "Канали: {a}"),
+    ("no limit", "без обмежень"),
+    ("Kind: {kind}", "Вид: {kind}"),
+    ("Weight: {weight}", "Кратність: {weight}"),
+    (
+        "Not connected (own place)",
+        "Не під’єднано (власна позиція)",
+    ),
+    ("Connected to", "Під’єднано до"),
+    (
+        "An input of the template: the place of another object it stands for. You can also draw a line from it to a place",
+        "Вхід шаблону: позиція іншого об’єкта, яку він представляє. Можна також провести лінію від нього до позиції",
+    ),
+    (
+        "Back to the template's value",
+        "Повернути значення із шаблону",
+    ),
+    ("Edit template", "Редагувати шаблон"),
+    (
+        "Open the template: its edits are made in every instance",
+        "Відкрити шаблон: його зміни повторюються в кожному екземплярі",
+    ),
+    ("Unlink", "Від’єднати"),
+    (
+        "Make this object a plain one, edited on its own",
+        "Зробити цей об’єкт звичайним, щоб редагувати його окремо",
+    ),
+    (
+        "Part of {root_name}, an instance of {template}: it comes from that template. Open {template} to change it.",
+        "Частина {root_name}, екземпляра шаблону {template}: береться з того шаблону. Відкрийте {template}, щоб змінити.",
+    ),
+    ("Make template", "Створити шаблон"),
+    (
+        "A template made of this object, which becomes its first instance; more instances come from the Templates panel",
+        "Шаблон із цього об’єкта, який стане його першим екземпляром; інші екземпляри додають із панелі «Шаблони»",
+    ),
+    ("Instance of {name}", "Екземпляр шаблону {name}"),
+    (
+        "{inputs} inputs: select a dashed place to connect it, or draw a line from it to a place.",
+        "Входів: {inputs}. Виділіть пунктирну позицію, щоб під’єднати її, або проведіть лінію від неї до позиції.",
+    ),
+    ("Rotation", "Поворот"),
+    (
+        "Turns the template's layout in this instance, clockwise",
+        "Повертає розташування шаблону в цьому екземплярі, за годинниковою стрілкою",
+    ),
+    // Export.
+    ("Export picture", "Експорт зображення"),
+    ("Style", "Стиль"),
+    ("Figure", "Рисунок"),
+    (
+        "As figures in a report: black on white, places shared with other objects shaded, parameters in italics, DejaVu Sans",
+        "Як рисунки у звіті: чорним по білому, позиції, спільні з іншими об’єктами, заштриховано, параметри курсивом, DejaVu Sans",
+    ),
+    ("As on the canvas", "Як на полотні"),
+    (
+        "As the editor draws it, in the light theme",
+        "Як малює редактор, у світлій темі",
+    ),
+    ("What", "Що"),
+    ("The Petri net", "Мережа Петрі"),
+    (
+        "The one net the model stands for: every reference place fused into its place, without objects",
+        "Єдина мережа, яку задає модель: кожна позиція-посилання злита зі своєю позицією, без об’єктів",
+    ),
+    ("The Petri-object model", "Петрі-об’єктна модель"),
+    (
+        "The objects in their frames, with dashed lines from each reference place to its place",
+        "Об’єкти в рамках, пунктирні лінії від кожної позиції-посилання до її позиції",
+    ),
+    (
+        "The Petri-object model, folded",
+        "Петрі-об’єктна модель, згорнута",
+    ),
+    (
+        "The objects as boxes, laid out as in the Folded view",
+        "Об’єкти як блоки, розташовані як у вигляді «Згорнуто»",
+    ),
+    (
+        "Each Petri object, a picture each ({objects})",
+        "Кожен Петрі-об’єкт окремим зображенням ({objects})",
+    ),
+    ("Each template ({templates})", "Кожен шаблон ({templates})"),
+    ("Scheme of the objects", "Схема об’єктів"),
+    (
+        "A card per object with the places it shares (its ports), and lines between the ports of one place",
+        "Картка для кожного об’єкта зі спільними позиціями (його точками) і лінії між точками однієї позиції",
+    ),
+    ("Format", "Формат"),
+    (
+        "Vector: sharp at any size, editable in Inkscape and others",
+        "Векторний: чіткий за будь-якого розміру, редагується в Inkscape та інших програмах",
+    ),
+    ("Scale", "Масштаб"),
+    ("Background", "Тло"),
+    ("White", "Біле"),
+    ("Transparent", "Прозоре"),
+    ("Choose what to export.", "Виберіть, що експортувати."),
+    (
+        "One file: you choose its name.",
+        "Один файл: ви виберете його назву.",
+    ),
+    (
+        "{n} files: you choose the folder.",
+        "Файлів: {n}. Ви виберете теку.",
+    ),
+    ("Export…", "Експортувати…"),
+    ("the export stopped", "експорт перервано"),
+    ("Could not export: {e}", "Не вдалося експортувати: {e}"),
+    ("Exporting", "Експорт"),
+    ("{done} of {total}", "{done} з {total}"),
+    ("Writing {current}", "Записується {current}"),
+    ("an instance of {t}", "екземпляр шаблону {t}"),
+    ("1 instance: {a}", "1 екземпляр: {a}"),
+    ("{n} instances: {a}", "Екземплярів {n}: {a}"),
+    (
+        "Nothing to export: the net is empty.",
+        "Нічого експортувати: мережа порожня.",
+    ),
+    ("Exported {a}.", "Експортовано {a}."),
+    ("Folder for the pictures", "Тека для зображень"),
+    (
+        "Exported {n} pictures to {a}.",
+        "Експортовано зображень: {n}, у {a}.",
+    ),
+    ("Keyboard and mouse", "Клавіатура й миша"),
+    ("How to work", "Як працювати"),
+    ("About Petri Illustrator", "Про Petri Illustrator"),
+    ("Modes", "Режими"),
+    ("Tools (Edit mode)", "Інструменти (режим редагування)"),
+    (
+        "Place: click on empty space to add one",
+        "Позиція: клацніть на порожньому місці, щоб додати",
+    ),
+    (
+        "Arc: drag from a place to a transition or back",
+        "Дуга: протягніть від позиції до переходу або назад",
+    ),
+    ("Hold A", "Утримувати A"),
+    (
+        "Wheel of arc kinds: release over one to take it",
+        "Колесо видів дуг: відпустіть над видом, щоб вибрати його",
+    ),
+    (
+        "Drop the arc being drawn and the selection",
+        "Скасувати дугу, яку малюєте, і виділення",
+    ),
+    ("Click, Shift+click", "Клацання, Shift+клацання"),
+    (
+        "Select one; add or remove one",
+        "Виділити одне; додати або прибрати одне",
+    ),
+    ("Drag on empty space", "Порожнім місцем"),
+    (
+        "Selection box (Shift adds)",
+        "Рамка виділення (Shift додає)",
+    ),
+    ("Select everything", "Виділити все"),
+    ("Delete the selection", "Видалити виділене"),
+    (
+        "Turn the selected transitions",
+        "Повернути виділені переходи",
+    ),
+    ("Alt while dragging", "Alt і тягнути"),
+    ("Move off the grid", "Рухати не по сітці"),
+    ("Editing", "Правки"),
+    (
+        "Copy, cut, paste under the pointer",
+        "Копіювати, вирізати, вставити під вказівником",
+    ),
+    (
+        "Make a Petri object of the selection",
+        "Створити Петрі-об’єкт із виділеного",
+    ),
+    ("Arrange the net", "Упорядкувати мережу"),
+    ("Scroll", "Прокрутка"),
+    ("Pan", "Рухати полотно"),
+    ("Ctrl+scroll", "Ctrl+прокрутка"),
+    ("Zoom", "Масштаб"),
+    ("Right or middle drag", "Права або середня кнопка"),
+    ("Fit the net to the window", "Умістити мережу у вікно"),
+    (
+        "The origin of the grid to the middle",
+        "Початок сітки в середину",
+    ),
+    ("New net", "Нова мережа"),
+    ("Open", "Відкрити"),
+    ("Save as", "Зберегти як"),
+    (
+        "The switch at the top (or Shift+E, Shift+T, Shift+S): Edit builds the net, Token game fires transitions by hand (enabled ones are green; click one, or Step), Simulation runs the net in time and gathers statistics.",
+        "Перемикач угорі (або Shift+E, Shift+T, Shift+S): «Редагування» будує мережу, у «Грі маркерів» переходи запускають вручну (дозволені зелені; клацніть перехід або натисніть «Крок»), «Імітація» виконує мережу в часі та збирає статистику.",
+    ),
+    ("Places, transitions, arcs", "Позиції, переходи, дуги"),
+    (
+        "Pick a tool on the rail left of the canvas (or press its key) and click on empty space. An arc goes from a place to a transition or back. The selected item's properties are in the panel on the right: name, tokens, delay, priority, probability, channels, weight.",
+        "Виберіть інструмент на панелі ліворуч від полотна (або натисніть його клавішу) і клацніть на порожньому місці. Дуга йде від позиції до переходу або назад. Властивості виділеного видно в панелі праворуч: назва, маркери, затримка, пріоритет, імовірність, канали, кратність.",
+    ),
+    ("Arc kinds", "Види дуг"),
+    (
+        "Standard arcs take tokens; information arcs only read a place. The special kinds: inhibitor (fires only below the weight), hold (interrupts a firing when the place drops), dynamic priority (adds weight × tokens to the priority). Choose the kind in the Arc tool's corner or by holding A. Output arcs are always standard.",
+        "Звичайні дуги забирають маркери; інформаційні лише читають позицію. Особливі види: інгібіторна (дозволяє спрацювання, лише поки маркерів менше за кратність), утримувальна (перериває спрацювання, коли маркерів у позиції стає замало), динамічний пріоритет (додає кратність × маркери до пріоритету). Вид вибирають у кутку інструмента «Дуга» або утримуючи A. Вихідні дуги завжди звичайні.",
+    ),
+    ("Petri objects", "Петрі-об’єкти"),
+    (
+        "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object.",
+        "Виділіть завершену мережу (кожен перехід забирає й кладе маркери, кожна позиція має дугу) і натисніть Ctrl+G. Об’єкти мають спільні лише позиції: «Використати в» додає пунктирну позицію-посилання, яка представляє позицію іншого об’єкта; те саме робить лінія (інструмент «Дуга») від позиції одного об’єкта до позиції іншого. Дайте їй власну назву, щоб у своєму об’єкті вона називалася інакше.",
+    ),
+    (
+        "The Templates panel makes a template of an object; its instances follow it, and parameters marked Per instance take values of each instance. The Library keeps templates for every net.",
+        "Панель «Шаблони» створює шаблон з об’єкта; екземпляри повторюють його, а параметри з позначкою «Для кожного екземпляра» мають у кожного свої значення. «Бібліотека» зберігає шаблони для всіх мереж.",
+    ),
+    (
+        "Set the end time, warm-up and seed, then Run. Statistics show per place and transition; the Speed slider shows the run in model time, or Max for at once.",
+        "Задайте кінцевий час, розгін і зерно, потім натисніть «Запуск». Статистику видно для кожної позиції та переходу; повзунок «Швидкість» показує запуск у модельному часі, а «Макс.» виконує його одразу.",
+    ),
+    ("AI assistants", "ШІ-асистенти"),
+    (
+        "The MCP menu shows whether the window serves MCP and how to connect Claude or another client, which can then read, edit and simulate the net you see.",
+        "Меню MCP показує, чи обслуговує вікно MCP і як під’єднати Claude або інший клієнт, який зможе читати, редагувати й імітувати мережу, яку ви бачите.",
+    ),
+    ("Documentation on GitHub", "Документація на GitHub"),
+    ("Report a problem", "Повідомити про проблему"),
+    ("More in the README on GitHub", "Більше в README на GitHub"),
+    ("Version {a}", "Версія {a}"),
+    (
+        "An editor and simulator of Petri nets and Petri-object models.",
+        "Редактор та імітатор мереж Петрі й Петрі-об’єктних моделей.",
+    ),
+    ("License: {a}", "Ліцензія: {a}"),
+    // MCP.
+    ("off", "вимкнено"),
+    ("Serving at {address}", "Працює за адресою {address}"),
+    (
+        "While this program is open, a connected assistant can work on the net shown here; nothing else needs to be open.",
+        "Поки програму відкрито, під’єднаний асистент може працювати з мережею, яку тут видно; більше нічого відкривати не треба.",
+    ),
+    ("Off: {e}", "Вимкнено: {e}"),
+    ("Connect an AI assistant…", "Під’єднати ШІ-асистента…"),
+    (
+        "Let Claude or another MCP client read and edit the net",
+        "Дозволити Claude або іншому клієнту MCP читати й редагувати мережу",
+    ),
+    (
+        "Copy the Claude Code command",
+        "Копіювати команду для Claude Code",
+    ),
+    (
+        "Copied the command that adds this program to Claude Code.",
+        "Скопійовано команду, що додає цю програму до Claude Code.",
+    ),
+    (
+        "Copy the Claude Desktop config",
+        "Копіювати налаштування для Claude Desktop",
+    ),
+    (
+        "For claude_desktop_config.json (Settings → Developer → Edit Config)",
+        "Для claude_desktop_config.json (Settings → Developer → Edit Config)",
+    ),
+    (
+        "Copied the entry for claude_desktop_config.json.",
+        "Скопійовано запис для claude_desktop_config.json.",
+    ),
+    ("Connect an AI assistant", "Під’єднання ШІ-асистента"),
+    (
+        "MCP is on at {address} for as long as this program is open; this window only tells how to set up a client, and need not stay open.",
+        "MCP працює за адресою {address}, поки програму відкрито; це вікно лише пояснює, як налаштувати клієнт, і його можна закрити.",
+    ),
+    ("MCP is off: {e}", "MCP вимкнено: {e}"),
+    (
+        "Set up the client once, as below. From then on it connects by itself when you work with it, and if this program is closed it opens it. The assistant works on the net open here: it can read and edit it, make templates, simulate, save and export pictures; every change shows at once and can be undone.",
+        "Налаштуйте клієнт один раз, як показано нижче. Далі він під’єднується сам, коли ви з ним працюєте, а якщо програму закрито, відкриває її. Асистент працює з мережею, відкритою тут: може читати й редагувати її, створювати шаблони, запускати імітацію, зберігати й експортувати зображення; кожну зміну видно одразу, і її можна скасувати.",
+    ),
+    (
+        "Add to claude_desktop_config.json (Settings → Developer → Edit Config):",
+        "Додайте до claude_desktop_config.json (Settings → Developer → Edit Config):",
+    ),
+    (
+        "How it works: the client starts this program with --mcp-stdio, a bridge with no window that passes messages on to the open window. The path above is this copy of the program: if you move it or use another build, copy the setup again. Another port: set PETRI_ILLUSTRATOR_MCP_PORT.",
+        "Як це працює: клієнт запускає цю програму з --mcp-stdio, тобто як міст без вікна, що передає повідомлення відкритому вікну. Шлях вище веде до цієї копії програми: якщо перемістите її або візьмете іншу збірку, скопіюйте налаштування знову. Інший порт: задайте PETRI_ILLUSTRATOR_MCP_PORT.",
+    ),
+    (
+        "{a} places, {b} transitions, {c} arcs",
+        "Позицій: {a}, переходів: {b}, дуг: {c}",
+    ),
+    ("AI assistant: {tool}.", "ШІ-асистент: {tool}."),
+    (
+        "AI assistant: {tool} failed: {e}",
+        "ШІ-асистент: {tool} не вдалося: {e}",
+    ),
+];
+
+/// Kinds of arcs, by their ids.
+pub(super) const KINDS: &[(&str, &str)] = &[
+    ("standard", "звичайна"),
+    ("information", "інформаційна"),
+    ("inhibitor", "інгібіторна"),
+    ("hold", "утримувальна"),
+    ("dynamic-priority", "динамічний пріоритет"),
+];
+
+/// Errors and warnings made by the other crates, or shared with AI assistants, in English: found
+/// by their fixed parts.
+pub(super) const PROBLEMS: &[(&str, &str)] = &[
+    ("unknown place {}", "невідома позиція {}"),
+    ("unknown transition {}", "невідомий перехід {}"),
+    ("unknown arc kind `{}`", "невідомий вид дуги `{}`"),
+    (
+        "output arcs must be standard, found `{}`",
+        "вихідні дуги мають бути звичайними, а тут `{}`",
+    ),
+    ("transition {} is not enabled", "перехід {} не дозволений"),
+    (
+        "transition {} has an invalid delay",
+        "у переходу {} некоректна затримка",
+    ),
+    (
+        "transition {} has no channels",
+        "у переходу {} немає каналів",
+    ),
+    ("unknown Petri object {}", "невідомий Петрі-об’єкт {}"),
+    (
+        "Petri object {} lies inside itself",
+        "Петрі-об’єкт {} лежить усередині самого себе",
+    ),
+    (
+        "reference place {} does not stand for a place",
+        "позиція-посилання {} не представляє жодної позиції",
+    ),
+    (
+        "transition {} has a probability outside 0..1",
+        "у переходу {} ймовірність поза межами 0..1",
+    ),
+    ("no parameter named `{}`", "немає параметра `{}`"),
+    (
+        "the value of parameter `{}` does not fit a {}",
+        "значення параметра `{}` не підходить для поля «{}»",
+    ),
+    (
+        "parameter `{}` has an empty or repeated name, or no finite value",
+        "у параметра `{}` порожня чи повторена назва або немає скінченного значення",
+    ),
+    (
+        "a `{}` arc cannot have weight {}",
+        "дуга `{}` не може мати кратність {}",
+    ),
+    (
+        "{} keep firing with zero delay at time {}, so time cannot move on; give one of them a delay",
+        "{} спрацьовують без затримки в момент {}, тому час не може йти далі; задайте затримку одному з них",
+    ),
+    ("invalid file: {}", "некоректний файл: {}"),
+    ("not a {} file (format `{}`)", "це не файл {} (формат `{}`)"),
+    (
+        "format version {} is newer than supported version {}",
+        "версія формату {} новіша за підтримувану версію {}",
+    ),
+    ("invalid XML: {}", "некоректний XML: {}"),
+    ("invalid PNML: {}", "некоректний PNML: {}"),
+    (
+        "the root element is not <pnml>",
+        "кореневий елемент не <pnml>",
+    ),
+    ("no <net>", "немає <net>"),
+    (
+        "an arc without source or target",
+        "дуга без початку або кінця",
+    ),
+    (
+        "arc {} does not join a place and a transition",
+        "дуга {} не з’єднує позицію та перехід",
+    ),
+    (
+        "The net type is {}; it is read as a place/transition net.",
+        "Тип мережі {}; її прочитано як мережу позицій і переходів.",
+    ),
+    ("The templates are skipped: {}", "Шаблони пропущено: {}"),
+    (
+        "The parameter values are skipped: {}",
+        "Значення параметрів пропущено: {}",
+    ),
+    (
+        "The parameter values of a page are skipped: {}",
+        "Значення параметрів сторінки пропущено: {}",
+    ),
+    (
+        "Reference place {} refers to no place; its arcs are skipped.",
+        "Позиція-посилання {} не вказує на жодну позицію; її дуги пропущено.",
+    ),
+    (
+        "Parameter {} has no value in the file; it starts at {}.",
+        "Параметр {} не має значення у файлі; початкове значення {}.",
+    ),
+    (
+        "{}: the {} distribution is not supported yet; a constant delay of {} is used.",
+        "{}: розподіл {} ще не підтримується; узято сталу затримку {}.",
+    ),
+    (
+        "Arc {}: an output arc can only be standard; it was read as one.",
+        "Дуга {}: вихідна дуга може бути лише звичайною; її так і прочитано.",
+    ),
+    (
+        "Arc {} has an end that is not in the file; it is skipped.",
+        "Дуга {} має кінець, якого немає у файлі; її пропущено.",
+    ),
+    (
+        "{} takes no tokens (an input arc that consumes them, not an information or a special one)",
+        "{} не забирає маркерів (потрібна вхідна дуга, що їх забирає, а не інформаційна чи особлива)",
+    ),
+    (
+        "{} take no tokens (an input arc that consumes them, not an information or a special one)",
+        "{} не забирають маркерів (потрібна вхідна дуга, що їх забирає, а не інформаційна чи особлива)",
+    ),
+    (
+        "{} puts no tokens out (an output arc)",
+        "{} не кладе маркерів (потрібна вихідна дуга)",
+    ),
+    (
+        "{} put no tokens out (an output arc)",
+        "{} не кладуть маркерів (потрібна вихідна дуга)",
+    ),
+    ("{} is connected to nothing", "{} ні з чим не з’єднано"),
+    ("{} are connected to nothing", "{} ні з чим не з’єднано"),
+    ("the picture is too large", "зображення завелике"),
+    (
+        "port {} is taken ({}); another Petri Illustrator window may be serving",
+        "порт {} зайнято ({}); можливо, його обслуговує інше вікно Petri Illustrator",
+    ),
+];

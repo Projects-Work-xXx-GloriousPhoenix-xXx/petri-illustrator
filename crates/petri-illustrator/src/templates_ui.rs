@@ -1,5 +1,6 @@
 //! The templates panel, the tabs above the canvas, and the panels of templates and instances.
 
+use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
 use petri_core::{
     Direction, Net, ObjectId, ParameterTarget, ParameterValue, PlaceId, Template, TransitionId,
@@ -71,10 +72,12 @@ impl App {
         ui.spacing_mut().item_spacing.y = 2.0;
         section_heading(
             ui,
-            "Templates",
-            "A template is a pattern of a Petri object: its instances follow it, each with its \
+            tr("Templates"),
+            tr(
+                "A template is a pattern of a Petri object: its instances follow it, each with its \
              own name, priority and parameter values. Click one to open it in its tab; drag it \
              onto the net, or ＋, for an instance.",
+            ),
         );
         let editing = self.mode == Mode::Edit;
         let names: Vec<(String, usize)> = {
@@ -92,8 +95,8 @@ impl App {
         };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if quiet_button(ui, editing, "＋ New")
-                .on_hover_text("An empty template, opened for editing")
+            if quiet_button(ui, editing, tr("＋ New"))
+                .on_hover_text(tr("An empty template, opened for editing"))
                 .clicked()
             {
                 self.new_template();
@@ -101,26 +104,26 @@ impl App {
             ui.label(RichText::new("·").weak());
             let source = self.template_source();
             let hint = match &source {
-                Some(TemplateSource::Object(_)) => {
+                Some(TemplateSource::Object(_)) => tr(
                     "A template made of the selected Petri object, which becomes its first \
-                     instance. Places of other objects it uses become inputs"
-                }
-                Some(TemplateSource::Selection) => {
+                     instance. Places of other objects it uses become inputs",
+                ),
+                Some(TemplateSource::Selection) => tr(
                     "A template made of what is selected: it becomes a Petri object, the \
-                     template's first instance. Places of other objects it uses become inputs"
-                }
-                Some(TemplateSource::Loose) => {
+                     template's first instance. Places of other objects it uses become inputs",
+                ),
+                Some(TemplateSource::Loose) => tr(
                     "A template made of the nodes that are in no Petri object: they become one, \
-                     the template's first instance"
-                }
+                     the template's first instance",
+                ),
                 None => "",
             };
-            if quiet_button(ui, editing && source.is_some(), "From object")
+            if quiet_button(ui, editing && source.is_some(), tr("From object"))
                 .on_hover_text(hint)
-                .on_disabled_hover_text(
+                .on_disabled_hover_text(tr(
                     "A template made of a Petri object, or of the selected nodes: select some \
                      that are not in a template instance, on the Net tab",
-                )
+                ))
                 .clicked()
                 && let Some(source) = source
             {
@@ -138,25 +141,25 @@ impl App {
                 .inner;
             let stored = self.library.iter().any(|t| t.name == *name);
             let keep = if stored {
-                "Update it in the library, for other nets"
+                tr("Update it in the library, for other nets")
             } else {
-                "Keep it in the library, for other nets"
+                tr("Keep it in the library, for other nets")
             };
             let icons = [
                 (
                     paint_plus as crate::tools_ui::PaintFn,
-                    "Place an instance in the middle of the net",
+                    tr("Place an instance in the middle of the net"),
                 ),
                 (paint_bookmark, keep),
                 (
                     paint_cross,
-                    "Delete the template; its instances stay, as plain objects",
+                    tr("Delete the template; its instances stay, as plain objects"),
                 ),
             ];
             let mut delete = false;
             egui::Popup::context_menu(&row).show(|ui| {
                 if ui
-                    .add_enabled(editing, egui::Button::new("Delete template"))
+                    .add_enabled(editing, egui::Button::new(tr("Delete template")))
                     .clicked()
                 {
                     delete = true;
@@ -177,10 +180,7 @@ impl App {
                 Some(1) => self.save_to_library(i),
                 Some(2) if editing => delete = true,
                 _ => {
-                    let row = row.on_hover_text(format!(
-                        "{count} instances. Click to open it in its tab and edit it; drag onto \
-                         the net for an instance there"
-                    ));
+                    let row = row.on_hover_text(trf!("{count} instances. Click to open it in its tab and edit it; drag onto the net for an instance there", count));
                     if row.clicked() && editing {
                         self.open_tab(if open { None } else { Some(i) });
                     }
@@ -193,7 +193,7 @@ impl App {
             }
         }
         if names.is_empty() {
-            ui.label(RichText::new("None yet").weak());
+            ui.label(RichText::new(tr("None yet")).weak());
         }
         ui.add_space(8.0);
         self.library_section(ui, editing);
@@ -206,12 +206,14 @@ impl App {
         use crate::tools_ui::{list_row, paint_cross, paint_plus, row_icons, section_heading};
         section_heading(
             ui,
-            "Library",
-            "Templates kept on this computer for any net. The bookmark beside a template of the \
+            tr("Library"),
+            tr(
+                "Templates kept on this computer for any net. The bookmark beside a template of the \
              net keeps it here. Drag one onto the net, or ＋, for an instance",
+            ),
         );
         if self.library.is_empty() {
-            ui.label(RichText::new("Empty").weak());
+            ui.label(RichText::new(tr("Empty")).weak());
             return;
         }
         let names: Vec<String> = self.library.iter().map(|t| t.name.clone()).collect();
@@ -226,11 +228,11 @@ impl App {
             let icons = [
                 (
                     paint_plus as crate::tools_ui::PaintFn,
-                    "Place an instance in the middle of the net",
+                    tr("Place an instance in the middle of the net"),
                 ),
                 (
                     paint_cross,
-                    "Remove it from the library (nets using it keep their copy)",
+                    tr("Remove it from the library (nets using it keep their copy)"),
                 ),
             ];
             match row_icons(ui, row.rect, id.with("icons"), &icons) {
@@ -247,13 +249,13 @@ impl App {
                 }
                 Some(1) => remove = Some(k),
                 _ => {
-                    row.on_hover_text("Drag onto the net for an instance there");
+                    row.on_hover_text(tr("Drag onto the net for an instance there"));
                 }
             }
         }
         if let Some(k) = remove {
             let name = self.library.remove(k).name;
-            self.info(format!("{name} removed from the library."));
+            self.info(trf!("{name} removed from the library.", name));
         }
     }
 
@@ -262,9 +264,11 @@ impl App {
         use crate::tools_ui::{list_row, section_heading};
         section_heading(
             ui,
-            "Objects",
-            "The Petri objects, each under the object it lies in. Click one to select it on the \
+            tr("Objects"),
+            tr(
+                "The Petri objects, each under the object it lies in. Click one to select it on the \
              net",
+            ),
         );
         let mut rows: Vec<(ObjectId, usize)> = Vec::new();
         let mut todo: Vec<(ObjectId, usize)> = self
@@ -285,7 +289,7 @@ impl App {
             );
         }
         if rows.is_empty() {
-            ui.label(RichText::new("None yet").weak());
+            ui.label(RichText::new(tr("None yet")).weak());
             return;
         }
         for (o, depth) in rows {
@@ -308,8 +312,10 @@ impl App {
         };
         let name = template.name.clone();
         if let Some(problem) = template_unfinished(&self.registry, &template) {
-            self.error(format!(
-                "{name} is not finished, so it is not kept: {problem}."
+            self.error(trf!(
+                "{name} is not finished, so it is not kept: {problem}.",
+                name,
+                problem = crate::i18n::problem(&problem)
             ));
             return;
         }
@@ -324,11 +330,12 @@ impl App {
         }
         if let Some(stored) = self.library.iter_mut().find(|t| t.name == name) {
             *stored = template;
-            self.info(format!("{name} updated in the library."));
+            self.info(trf!("{name} updated in the library.", name));
         } else {
             self.library.push(template);
-            self.info(format!(
-                "{name} kept in the library: it is there for every net now."
+            self.info(trf!(
+                "{name} kept in the library: it is there for every net now.",
+                name
             ));
         }
     }
@@ -391,14 +398,18 @@ impl App {
             index = net.templates.len() - 1;
         });
         self.open_tab(Some(index));
-        self.info("A new template: draw its places and transitions here.");
+        self.info(tr("A new template: draw its places and transitions here."));
     }
 
     fn template_from_object(&mut self, o: ObjectId) {
         let nodes = diagram::object_nodes(&self.net, o);
         if let Some(problem) = self.unfinished_text(&nodes) {
             let name = self.net.objects[o.0 as usize].name.clone();
-            self.error(format!("{name} is not a finished Petri object: {problem}."));
+            self.error(trf!(
+                "{name} is not a finished Petri object: {problem}.",
+                name,
+                problem = crate::i18n::problem(&problem)
+            ));
             return;
         }
         let Some((index, carried)) = templates::from_object(&mut self.net, o) else {
@@ -406,16 +417,13 @@ impl App {
         };
         self.synced = self.net.clone();
         let name = self.net.templates[index].name.clone();
-        let mut text = format!(
-            "Template {name} made; {} is its first instance.",
-            self.net.objects[o.0 as usize].name
+        let mut text = trf!(
+            "Template {name} made; {a} is its first instance.",
+            name,
+            a = self.net.objects[o.0 as usize].name
         );
         if carried.dropped_arcs > 0 {
-            text.push_str(&format!(
-                " {} arcs from its places to other objects' transitions are not part of it: \
-                 a template holds only its own arcs.",
-                carried.dropped_arcs
-            ));
+            text.push_str(&trf!(" {dropped_arcs} arcs from its places to other objects' transitions are not part of it: a template holds only its own arcs.", dropped_arcs = carried.dropped_arcs));
         }
         self.info(text);
     }
@@ -427,23 +435,23 @@ impl App {
             .map(|t| t.name.clone())
             .collect();
         ui.horizontal(|ui| {
-            if ui.selectable_label(self.tab.is_none(), "Net").clicked() {
+            if ui.selectable_label(self.tab.is_none(), tr("Net")).clicked() {
                 self.open_tab(None);
             }
             let editing = self.mode == Mode::Edit;
             for (i, name) in names.iter().enumerate() {
                 let open = self.tab == Some(i);
-                let response = ui.selectable_label(open, format!("Template: {name}"));
+                let response = ui.selectable_label(open, trf!("Template: {name}", name));
                 if response.clicked() && editing {
                     self.open_tab(Some(i));
                 }
                 let mut delete = false;
                 egui::Popup::context_menu(&response).show(|ui| {
-                    if open && ui.button("Close tab").clicked() {
+                    if open && ui.button(tr("Close tab")).clicked() {
                         self.open_tab(None);
                     }
                     if ui
-                        .add_enabled(editing, egui::Button::new("Delete template"))
+                        .add_enabled(editing, egui::Button::new(tr("Delete template")))
                         .clicked()
                     {
                         delete = true;
@@ -465,20 +473,21 @@ impl App {
         let Some(template) = self.shown_template().cloned() else {
             return;
         };
-        ui.heading("Template");
+        ui.heading(tr("Template"));
         // While it is edited it may be unfinished; it says what is left.
         let all = diagram::all_nodes(&self.net);
         if let Some(problem) = self.unfinished_text(&all) {
             ui.label(
-                RichText::new(format!(
-                    "Not finished, so it cannot be placed or kept yet: {problem}."
+                RichText::new(trf!(
+                    "Not finished, so it cannot be placed or kept yet: {problem}.",
+                    problem = crate::i18n::problem(&problem)
                 ))
                 .color(ui.visuals().warn_fg_color),
             );
         }
         let mut name = template.name.clone();
         ui.horizontal(|ui| {
-            ui.label("Name");
+            ui.label(tr("Name"));
             crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut name));
         });
         if name != template.name
@@ -495,26 +504,26 @@ impl App {
             .collect();
         ui.label(
             RichText::new(if instances.is_empty() {
-                "No instances yet.".to_owned()
+                tr("No instances yet.").to_owned()
             } else {
-                format!("Instances: {}", instances.join(", "))
+                trf!("Instances: {a}", a = instances.join(", "))
             })
             .weak(),
         );
         ui.label(
-            RichText::new(
+            RichText::new(tr(
                 "Edits here are made in every instance. Inputs (dashed) are connected by each \
                  instance to a place of another object.",
-            )
+            ))
             .weak(),
         );
 
         if !template.parameters.is_empty() {
-            ui.label(RichText::new("Parameters").strong())
-                .on_hover_text(
+            ui.label(RichText::new(tr("Parameters")).strong())
+                .on_hover_text(tr(
                     "Values each instance may set differently; mark them in the panels of nodes \
                  and arcs",
-                );
+                ));
             let mut rename: Option<(usize, String)> = None;
             let mut remove = None;
             for (i, parameter) in template.parameters.iter().enumerate() {
@@ -524,8 +533,8 @@ impl App {
                     {
                         rename = Some((i, text));
                     }
-                    if crate::tools_ui::quiet_icon(ui, crate::tools_ui::paint_cross, "Remove")
-                        .on_hover_text("Not a parameter")
+                    if crate::tools_ui::quiet_icon(ui, crate::tools_ui::paint_cross, tr("Remove"))
+                        .on_hover_text(tr("Not a parameter"))
                         .clicked()
                     {
                         remove = Some(i);
@@ -545,16 +554,16 @@ impl App {
 
         ui.horizontal(|ui| {
             if ui
-                .button("Place instance")
-                .on_hover_text("A new instance in the middle of the net")
+                .button(tr("Place instance"))
+                .on_hover_text(tr("A new instance in the middle of the net"))
                 .clicked()
             {
                 let at = self.net_view_center().unwrap_or(egui::Pos2::ZERO);
                 self.place_instance_at(index, at);
             }
             if ui
-                .button("Delete template")
-                .on_hover_text("Its instances stay, as plain objects")
+                .button(tr("Delete template"))
+                .on_hover_text(tr("Its instances stay, as plain objects"))
                 .clicked()
             {
                 self.delete_template(index);
@@ -663,12 +672,9 @@ impl App {
         self.selection.clear();
         self.synced = self.net.clone();
         self.info(if kept == 0 {
-            format!("Deleted template {name} (Ctrl+Z brings it back).")
+            trf!("Deleted template {name} (Ctrl+Z brings it back).", name)
         } else {
-            format!(
-                "Deleted template {name}; its {kept} instances stay, as plain objects (Ctrl+Z \
-                 brings it back)."
-            )
+            trf!("Deleted template {name}; its {kept} instances stay, as plain objects (Ctrl+Z brings it back).", name, kept)
         });
     }
 
@@ -710,10 +716,7 @@ impl App {
             && let Some(problem) = template_unfinished(&self.registry, template)
         {
             let name = template.name.clone();
-            self.error(format!(
-                "{name} is not finished, so it has no instances yet: {problem}. Open it and \
-                 finish it first."
-            ));
+            self.error(trf!("{name} is not finished, so it has no instances yet: {problem}. Open it and finish it first.", name, problem = crate::i18n::problem(&problem)));
             return;
         }
         if let Some(tab) = self.tab {
@@ -724,10 +727,7 @@ impl App {
             self.synced = self.net.clone();
             self.select(Some(Selection::Object(o)));
             let name = self.net.objects[o.0 as usize].name.clone();
-            self.info(format!(
-                "{name} placed. Drag its name to move it. Connect its inputs (dashed) in its \
-                 panel, or by a line from a dashed place to a place."
-            ));
+            self.info(trf!("{name} placed. Drag its name to move it. Connect its inputs (dashed) in its panel, or by a line from a dashed place to a place.", name));
         }
     }
 
@@ -742,8 +742,10 @@ impl App {
             return;
         };
         if templates::depends_on(&document, &inner, &outer) {
-            self.error(format!(
-                "{inner} cannot go into {outer}: a template would lie inside itself."
+            self.error(trf!(
+                "{inner} cannot go into {outer}: a template would lie inside itself.",
+                inner,
+                outer
             ));
             return;
         }
@@ -754,8 +756,10 @@ impl App {
         if let Some(o) = placed {
             self.select(Some(Selection::Object(o)));
             let name = self.net.objects[o.0 as usize].name.clone();
-            self.info(format!(
-                "{name} placed in {outer}: its instances now hold one too."
+            self.info(trf!(
+                "{name} placed in {outer}: its instances now hold one too.",
+                name,
+                outer
             ));
         }
     }
@@ -796,21 +800,21 @@ impl App {
         let reach = home.map(|o| {
             let object = &self.net.objects[o.0 as usize];
             match &object.template {
-                Some(t) if objects.len() > 1 => format!("every {t} in it"),
+                Some(t) if objects.len() > 1 => trf!("every {t} in it", t),
                 _ => object.name.clone(),
             }
         });
         match selection {
             Selection::Node(node @ Node::Transition(_)) => {
                 let Some(r) = role(node) else { return };
-                targets.push(("Delay", ParameterTarget::Delay { transition: r }));
-                targets.push(("Priority", ParameterTarget::Priority { transition: r }));
-                targets.push(("Channels", ParameterTarget::Channels { transition: r }));
+                targets.push((tr("Delay"), ParameterTarget::Delay { transition: r }));
+                targets.push((tr("Priority"), ParameterTarget::Priority { transition: r }));
+                targets.push((tr("Channels"), ParameterTarget::Channels { transition: r }));
             }
             Selection::Node(node @ Node::Place(p)) => {
                 let Some(r) = role(node) else { return };
                 if self.net.places[p.0 as usize].reference.is_none() {
-                    targets.push(("Initial tokens", ParameterTarget::Tokens { place: r }));
+                    targets.push((tr("Initial tokens"), ParameterTarget::Tokens { place: r }));
                     if home.is_none() {
                         input = Some(r);
                     }
@@ -827,7 +831,7 @@ impl App {
                     return;
                 };
                 targets.push((
-                    "Weight",
+                    tr("Weight"),
                     ParameterTarget::Weight {
                         place,
                         transition,
@@ -843,16 +847,17 @@ impl App {
         };
         let template = &mut document.templates[index];
         ui.separator();
-        ui.label(RichText::new("Per instance").strong())
-            .on_hover_text(
+        ui.label(RichText::new(tr("Per instance")).strong())
+            .on_hover_text(tr(
                 "A parameter: each instance may set its own value (in the instance's panel); the \
              value here is the default",
-            );
+            ));
         if let Some(reach) = &reach {
             ui.label(
-                RichText::new(format!(
-                    "A value of {} that sets this in {reach}",
-                    template.name
+                RichText::new(trf!(
+                    "A value of {name} that sets this in {reach}",
+                    name = template.name,
+                    reach
                 ))
                 .weak(),
             );
@@ -867,11 +872,11 @@ impl App {
         }
         if let Some(r) = input {
             let mut on = template.inputs.contains(&r);
-            if crate::tools_ui::check(ui, &mut on, "Input")
-                .on_hover_text(
+            if crate::tools_ui::check(ui, &mut on, tr("Input"))
+                .on_hover_text(tr(
                     "Each instance connects this place to a place of another object (it is \
                      drawn dashed there), or keeps it as a place of its own",
-                )
+                ))
                 .changed()
             {
                 if on {
@@ -914,9 +919,9 @@ impl App {
             return;
         };
         let (heading, name) = match selection {
-            Selection::Node(Node::Place(p)) => ("Place", self.net.place_name(p).to_owned()),
+            Selection::Node(Node::Place(p)) => (tr("Place"), self.net.place_name(p).to_owned()),
             Selection::Node(n @ Node::Transition(_)) => {
-                ("Transition", n.name(&self.net).to_owned())
+                (tr("Transition"), n.name(&self.net).to_owned())
             }
             Selection::Arc(i) => {
                 let arc = &self.net.arcs[i];
@@ -926,16 +931,17 @@ impl App {
                     Direction::Input => format!("{place} → {transition}"),
                     Direction::Output => format!("{transition} → {place}"),
                 };
-                ("Arc", text)
+                (tr("Arc"), text)
             }
             Selection::Object(_) | Selection::Link(_) => return,
         };
         ui.heading(heading);
         ui.label(RichText::new(name).strong());
         ui.label(
-            RichText::new(format!(
-                "In {object_name}, an instance of {}: it comes from the template.",
-                template.name
+            RichText::new(trf!(
+                "In {object_name}, an instance of {name}: it comes from the template.",
+                object_name,
+                name = template.name
             ))
             .weak(),
         );
@@ -992,7 +998,7 @@ impl App {
             .collect();
         if !here.is_empty() {
             ui.separator();
-            ui.label(RichText::new(format!("Parameters of {object_name}")).strong());
+            ui.label(RichText::new(trf!("Parameters of {object_name}", object_name)).strong());
             self.values_editor(ui, o, &template, &here);
         }
         ui.separator();
@@ -1010,13 +1016,14 @@ impl App {
         let mut label = before;
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label("Label")
-                .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
+            ui.label(tr("Label")).on_hover_text(tr(
+                "Where the name is drawn; auto avoids arcs and other nodes",
+            ));
             crate::app::label_picker(ui, &mut label);
         });
         let own = self.net.view == petri_core::View::Net;
         if !own {
-            ui.label(RichText::new("The same in every instance.").weak());
+            ui.label(RichText::new(tr("The same in every instance.")).weak());
         }
         if label == before {
             return;
@@ -1037,25 +1044,30 @@ impl App {
                 if place.reference.is_some() {
                     Vec::new()
                 } else {
-                    vec![format!("Initial tokens: {}", place.initial_tokens)]
+                    vec![trf!(
+                        "Initial tokens: {initial_tokens}",
+                        initial_tokens = place.initial_tokens
+                    )]
                 }
             }
             Selection::Node(Node::Transition(t)) => {
                 let t = &net.transitions[t.0 as usize];
                 vec![
-                    format!("Priority: {}", t.priority),
+                    trf!("Priority: {priority}", priority = t.priority),
                     crate::canvas::delay_text(&t.delay),
-                    format!(
-                        "Channels: {}",
-                        t.channels.map_or("no limit".to_owned(), |c| c.to_string())
+                    trf!(
+                        "Channels: {a}",
+                        a = t
+                            .channels
+                            .map_or(tr("no limit").to_owned(), |c| c.to_string())
                     ),
                 ]
             }
             Selection::Arc(i) => {
                 let arc = &net.arcs[i];
                 vec![
-                    format!("Kind: {}", arc.kind),
-                    format!("Weight: {}", arc.weight),
+                    trf!("Kind: {kind}", kind = crate::i18n::kind(&arc.kind)),
+                    trf!("Weight: {weight}", weight = arc.weight),
                 ]
             }
             Selection::Object(_) | Selection::Link(_) => Vec::new(),
@@ -1076,20 +1088,20 @@ impl App {
             .map(|q| (q, net.qualified_place_name(q)))
             .collect();
         let current = net.places[p.0 as usize].reference;
-        let text = current.map_or("Not connected (own place)".to_owned(), |q| {
+        let text = current.map_or(tr("Not connected (own place)").to_owned(), |q| {
             net.qualified_place_name(q)
         });
         let mut chosen = current;
         ui.horizontal(|ui| {
-            ui.label("Connected to").on_hover_text(
+            ui.label(tr("Connected to")).on_hover_text(tr(
                 "An input of the template: the place of another object it stands for. You can \
                  also draw a line from it to a place",
-            );
+            ));
             crate::tools_ui::field(ui, |ui| {
                 crate::tools_ui::dropdown("input-target")
                     .selected_text(text)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut chosen, None, "Not connected (own place)");
+                        ui.selectable_value(&mut chosen, None, tr("Not connected (own place)"));
                         for (q, name) in &targets {
                             ui.selectable_value(&mut chosen, Some(*q), name);
                         }
@@ -1129,9 +1141,9 @@ impl App {
                     && crate::tools_ui::quiet_icon(
                         ui,
                         crate::tools_ui::paint_reset,
-                        "Back to the template\'s value",
+                        tr("Back to the template\'s value"),
                     )
-                    .on_hover_text("Back to the template's value")
+                    .on_hover_text(tr("Back to the template's value"))
                     .clicked()
                 {
                     reset = true;
@@ -1177,16 +1189,18 @@ impl App {
         let index = self.net.templates.iter().position(|t| t.name == name);
         ui.horizontal(|ui| {
             if ui
-                .button("Edit template")
-                .on_hover_text("Open the template: its edits are made in every instance")
+                .button(tr("Edit template"))
+                .on_hover_text(tr(
+                    "Open the template: its edits are made in every instance",
+                ))
                 .clicked()
                 && let Some(i) = index
             {
                 self.open_tab(Some(i));
             }
             if ui
-                .button("Unlink")
-                .on_hover_text("Make this object a plain one, edited on its own")
+                .button(tr("Unlink"))
+                .on_hover_text(tr("Make this object a plain one, edited on its own"))
                 .clicked()
             {
                 templates::unlink(&mut self.net, o);
@@ -1207,47 +1221,41 @@ impl App {
                 .clone()
                 .unwrap_or_default();
             ui.label(
-                RichText::new(format!(
-                    "Part of {root_name}, an instance of {template}: it comes from that template. \
-                     Open {template} to change it."
-                ))
+                RichText::new(trf!("Part of {root_name}, an instance of {template}: it comes from that template. Open {template} to change it.", root_name, template))
                 .weak(),
             );
             return;
         }
         let Some(template) = templates::template_of(&self.net, o).cloned() else {
             if ui
-                .button("Make template")
-                .on_hover_text(
+                .button(tr("Make template"))
+                .on_hover_text(tr(
                     "A template made of this object, which becomes its first instance; more \
                      instances come from the Templates panel",
-                )
+                ))
                 .clicked()
             {
                 self.template_from_object(o);
             }
             return;
         };
-        ui.label(format!("Instance of {}", template.name));
+        ui.label(trf!("Instance of {name}", name = template.name));
         let inputs = template.inputs.len();
         if inputs > 0 {
             ui.label(
-                RichText::new(format!(
-                    "{inputs} inputs: select a dashed place to connect it, or draw a line from \
-                     it to a place."
-                ))
+                RichText::new(trf!("{inputs} inputs: select a dashed place to connect it, or draw a line from it to a place.", inputs))
                 .weak(),
             );
         }
         if !template.parameters.is_empty() {
-            ui.label(RichText::new("Parameters").strong());
+            ui.label(RichText::new(tr("Parameters")).strong());
             let all: Vec<usize> = (0..template.parameters.len()).collect();
             self.values_editor(ui, o, &template, &all);
         }
         let turn = self.net.objects[o.0 as usize].rotation;
         let mut degrees = turn;
         ui.horizontal(|ui| {
-            ui.label("Rotation");
+            ui.label(tr("Rotation"));
             crate::tools_ui::number(
                 ui,
                 egui::DragValue::new(&mut degrees)
@@ -1255,7 +1263,9 @@ impl App {
                     .range(0.0..=359.0)
                     .suffix("°"),
             )
-            .on_hover_text("Turns the template's layout in this instance, clockwise");
+            .on_hover_text(tr(
+                "Turns the template's layout in this instance, clockwise",
+            ));
             if ui.button("−90°").clicked() {
                 degrees -= 90.0;
             }

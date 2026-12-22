@@ -1,5 +1,6 @@
 //! Application state, menus, side panels and file handling.
 
+use crate::i18n::{self, Language, tr, trf};
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, RichText};
@@ -52,10 +53,10 @@ impl Tool {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Select => "Select",
-            Self::Place => "Place",
-            Self::Transition => "Transition",
-            Self::Arc => "Arc",
+            Self::Select => tr("Select"),
+            Self::Place => tr("Place"),
+            Self::Transition => tr("Transition"),
+            Self::Arc => tr("Arc"),
         }
     }
 
@@ -70,13 +71,13 @@ impl Tool {
 
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            Self::Select => {
-                "Click to select, Shift+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them."
-            }
-            Self::Place => "Click on empty space to add a place.",
-            Self::Transition => "Click on empty space to add a transition.",
+            Self::Select => tr(
+                "Click to select, Shift+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them.",
+            ),
+            Self::Place => tr("Click on empty space to add a place."),
+            Self::Transition => tr("Click on empty space to add a transition."),
             Self::Arc => {
-                "Drag from a place to a transition (or back), or click one and then the other."
+                tr("Drag from a place to a transition (or back), or click one and then the other.")
             }
         }
     }
@@ -253,6 +254,8 @@ pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
 pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
+/// Storage key of the language of the interface.
+pub(crate) const LANGUAGE_KEY: &str = "language";
 
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
@@ -363,8 +366,8 @@ impl App {
     pub(crate) fn hint(&self) -> &'static str {
         match self.mode {
             Mode::Edit => self.tool.hint(),
-            Mode::Play => "Click an enabled (green) transition to fire it.",
-            Mode::Simulate => "Run or Step; transitions firing now are green.",
+            Mode::Play => tr("Click an enabled (green) transition to fire it."),
+            Mode::Simulate => tr("Run or Step; transitions firing now are green."),
         }
     }
 
@@ -405,13 +408,13 @@ impl App {
         self.load(Net::new("Untitled"), None);
         self.view = View::default();
         self.fit_requested = false;
-        self.info("New net.");
+        self.info(tr("New net."));
     }
 
     fn open(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Petri net", &["pnml", "json"])
-            .add_filter("PNML (PetriObjModelPaint and others)", &["pnml", "xml"])
+            .add_filter(tr("Petri net"), &["pnml", "json"])
+            .add_filter(tr("PNML (PetriObjModelPaint and others)"), &["pnml", "xml"])
             .add_filter("Petri Illustrator (JSON)", &["json"])
             .pick_file()
         else {
@@ -463,10 +466,22 @@ impl App {
                 self.remember(&path);
                 self.load(net, Some(path.clone()));
                 match (invalid, warnings.as_slice()) {
-                    (Some(e), _) => self.error(format!("Opened {}, but: {e}", path.display())),
-                    (None, []) => self.info(format!("Opened {}.", path.display())),
+                    (Some(e), _) => self.error(trf!(
+                        "Opened {a}, but: {e}",
+                        a = path.display(),
+                        e = crate::i18n::problem(&e)
+                    )),
+                    (None, []) => self.info(trf!("Opened {a}.", a = path.display())),
                     (None, warnings) => {
-                        self.info(format!("Opened {}. {}", path.display(), warnings.join(" ")));
+                        self.info(trf!(
+                            "Opened {a}. {b}",
+                            a = path.display(),
+                            b = warnings
+                                .iter()
+                                .map(crate::i18n::problem)
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        ));
                     }
                 }
             }
@@ -475,7 +490,11 @@ impl App {
                     // Moved or deleted: no use keeping it in the list.
                     self.recent.retain(|p| p != &path);
                 }
-                self.error(format!("Could not open {}: {e}", path.display()));
+                self.error(trf!(
+                    "Could not open {a}: {e}",
+                    a = path.display(),
+                    e = crate::i18n::problem(&e)
+                ));
             }
         }
     }
@@ -499,7 +518,10 @@ impl App {
         // everything and opens in PetriObjModelPaint too.
         let pnml = self.path.as_deref().is_none_or(is_pnml);
         let json = ("Petri Illustrator (JSON)", ["json"].as_slice());
-        let xml = ("PNML (PetriObjModelPaint and others)", ["pnml"].as_slice());
+        let xml = (
+            tr("PNML (PetriObjModelPaint and others)"),
+            ["pnml"].as_slice(),
+        );
         let (first, second) = if pnml { (xml, json) } else { (json, xml) };
         let extension = first.1[0];
         let Some(path) = rfd::FileDialog::new()
@@ -531,11 +553,15 @@ impl App {
     fn write(&mut self, path: PathBuf) -> bool {
         match self.save_file(path.clone()) {
             Ok(()) => {
-                self.info(format!("Saved {}.", path.display()));
+                self.info(trf!("Saved {a}.", a = path.display()));
                 true
             }
             Err(e) => {
-                self.error(format!("Could not save {}: {e}", path.display()));
+                self.error(trf!(
+                    "Could not save {a}: {e}",
+                    a = path.display(),
+                    e = crate::i18n::problem(&e)
+                ));
                 false
             }
         }
@@ -692,10 +718,10 @@ impl App {
             self.moving.clear();
             self.drag = None;
             if !expected {
-                self.info(
+                self.info(tr(
                     "Nodes and arcs of a template instance come from its template: open the \
                      template (Templates, on the left) to change them, or Unlink the instance.",
-                );
+                ));
             }
         }
         self.synced = self.net.clone();
@@ -710,15 +736,15 @@ impl App {
         let nodes = diagram::selected_nodes(&self.net, &self.selection);
         if crate::layout::arrange(&mut self.net, &nodes) {
             self.info(if nodes.is_empty() {
-                "Net arranged (Ctrl+Z puts it back)."
+                tr("Net arranged (Ctrl+Z puts it back).")
             } else {
-                "Selection arranged (Ctrl+Z puts it back)."
+                tr("Selection arranged (Ctrl+Z puts it back).")
             });
             if nodes.is_empty() {
                 self.fit_requested = true;
             }
         } else {
-            self.info("Already arranged.");
+            self.info(tr("Already arranged."));
         }
     }
 
@@ -756,7 +782,7 @@ impl App {
             })
             .collect();
         if nodes.is_empty() && objects.is_empty() {
-            self.info("Select the nodes or objects of the object first.");
+            self.info(tr("Select the nodes or objects of the object first."));
             return;
         }
         // Only a finished net becomes an object; it may be changed freely after.
@@ -765,19 +791,24 @@ impl App {
             all.extend(diagram::object_nodes(&self.net, o));
         }
         if let Some(problem) = self.unfinished_text(&all) {
-            self.error(format!("Not a Petri object yet: {problem}."));
+            self.error(trf!(
+                "Not a Petri object yet: {problem}.",
+                problem = crate::i18n::problem(&problem)
+            ));
             return;
         }
         let object = diagram::group(&mut self.net, &objects, &nodes);
         self.select(Some(Selection::Object(object)));
         let path = self.net.object_path(object);
         let parts = match (objects.len(), nodes.len()) {
-            (0, n) => format!("{n} nodes"),
-            (o, 0) => format!("{o} objects"),
-            (o, n) => format!("{o} objects and {n} nodes"),
+            (0, n) => trf!("{n} nodes", n),
+            (o, 0) => trf!("{o} objects", o),
+            (o, n) => trf!("{o} objects and {n} nodes", o, n),
         };
-        self.info(format!(
-            "{path} made of {parts}. Drag its name to move it; double-click the name to fold it."
+        self.info(trf!(
+            "{path} made of {parts}. Drag its name to move it; double-click the name to fold it.",
+            path,
+            parts
         ));
     }
 
@@ -845,7 +876,7 @@ impl App {
         if mode != Mode::Edit {
             self.open_tab(None);
             if let Err(e) = self.net.validate(&self.registry) {
-                self.error(format!("Cannot start: {e}"));
+                self.error(trf!("Cannot start: {e}", e = crate::i18n::problem(&e)));
                 return;
             }
             self.sim.reset();
@@ -869,7 +900,7 @@ impl App {
         match self.net.fire(t, &mut self.marking, &self.registry) {
             Ok(()) => {
                 self.fired += 1;
-                self.info(format!("Fired {name}."));
+                self.info(trf!("Fired {name}.", name));
             }
             Err(e) => self.error(format!("{name}: {e}")),
         }
@@ -878,7 +909,9 @@ impl App {
     fn step(&mut self) {
         match self.enabled().first() {
             Some(&t) => self.fire(t),
-            None => self.info("No transition is enabled: the net is dead in this marking."),
+            None => self.info(tr(
+                "No transition is enabled: the net is dead in this marking.",
+            )),
         }
     }
 
@@ -919,15 +952,15 @@ impl App {
         egui::MenuBar::new().ui(ui, |ui| {
             // Room around File, Edit and View, so that their highlight does not hug the word.
             ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
-            ui.menu_button("File", |ui| {
-                if shortcut_button(ui, "New", &SHORTCUT_NEW).clicked() {
+            ui.menu_button(tr("File"), |ui| {
+                if shortcut_button(ui, tr("New"), &SHORTCUT_NEW).clicked() {
                     self.request(&ctx, Pending::New);
                 }
-                if shortcut_button(ui, "Open…", &SHORTCUT_OPEN).clicked() {
+                if shortcut_button(ui, tr("Open…"), &SHORTCUT_OPEN).clicked() {
                     self.request(&ctx, Pending::Open);
                 }
                 ui.add_enabled_ui(!self.recent.is_empty(), |ui| {
-                    ui.menu_button("Open Recent", |ui| {
+                    ui.menu_button(tr("Open Recent"), |ui| {
                         let mut chosen = None;
                         for path in &self.recent {
                             let name = path.file_name().map_or_else(
@@ -943,7 +976,7 @@ impl App {
                             }
                         }
                         ui.separator();
-                        if ui.button("Clear the list").clicked() {
+                        if ui.button(tr("Clear the list")).clicked() {
                             self.recent.clear();
                         }
                         if let Some(path) = chosen {
@@ -952,31 +985,31 @@ impl App {
                     });
                 });
                 ui.separator();
-                if shortcut_button(ui, "Save", &SHORTCUT_SAVE).clicked() {
+                if shortcut_button(ui, tr("Save"), &SHORTCUT_SAVE).clicked() {
                     self.save();
                 }
-                if shortcut_button(ui, "Save as…", &SHORTCUT_SAVE_AS).clicked() {
+                if shortcut_button(ui, tr("Save as…"), &SHORTCUT_SAVE_AS).clicked() {
                     self.save_as();
                 }
                 ui.separator();
                 if ui
-                    .button("Export picture…")
-                    .on_hover_text("The net, its objects or templates as SVG or PNG")
+                    .button(tr("Export picture…"))
+                    .on_hover_text(tr("The net, its objects or templates as SVG or PNG"))
                     .clicked()
                 {
                     self.export.open = true;
                 }
                 ui.separator();
-                if ui.button("Quit").clicked() {
+                if ui.button(tr("Quit")).clicked() {
                     self.request(&ctx, Pending::Quit);
                 }
             });
-            ui.menu_button("Edit", |ui| {
+            ui.menu_button(tr("Edit"), |ui| {
                 let editing = self.mode == Mode::Edit;
                 let undo = shortcut_button_enabled(
                     ui,
                     editing && self.history.can_undo(&self.document()),
-                    "Undo",
+                    tr("Undo"),
                     &SHORTCUT_UNDO,
                 );
                 if undo.clicked() {
@@ -985,7 +1018,7 @@ impl App {
                 let redo = shortcut_button_enabled(
                     ui,
                     editing && self.history.can_redo(),
-                    "Redo",
+                    tr("Redo"),
                     &SHORTCUT_REDO,
                 );
                 if redo.clicked() {
@@ -994,7 +1027,7 @@ impl App {
                 ui.separator();
                 let delete = ui.add_enabled(
                     editing && !self.selection.is_empty(),
-                    egui::Button::new("Delete").shortcut_text("Del"),
+                    egui::Button::new(tr("Delete")).shortcut_text("Del"),
                 );
                 if delete.clicked() {
                     self.delete_selection();
@@ -1002,9 +1035,9 @@ impl App {
                 let group = ui
                     .add_enabled(
                         editing && !self.selection.is_empty(),
-                        egui::Button::new("Make Petri object").shortcut_text("Ctrl+G"),
+                        egui::Button::new(tr("Make Petri object")).shortcut_text("Ctrl+G"),
                     )
-                    .on_hover_text("Put the selected nodes into a new Petri object");
+                    .on_hover_text(tr("Put the selected nodes into a new Petri object"));
                 if group.clicked() {
                     self.make_object();
                     ui.close();
@@ -1013,71 +1046,89 @@ impl App {
                     .add_enabled(
                         editing,
                         egui::Button::new(if self.selection.is_empty() {
-                            "Arrange net"
+                            tr("Arrange net")
                         } else {
-                            "Arrange selection"
+                            tr("Arrange selection")
                         })
                         .shortcut_text("Ctrl+L"),
                     )
-                    .on_hover_text(
+                    .on_hover_text(tr(
                         "Lay the nodes out left to right along the flow, on the grid; Petri \
                          objects as whole blocks. With a selection, only the selected nodes \
                          and objects. Undo puts them back.",
-                    );
+                    ));
                 if arrange.clicked() {
                     self.arrange();
                     ui.close();
                 }
             });
-            ui.menu_button("View", |ui| {
+            ui.menu_button(tr("View"), |ui| {
                 if ui
-                    .add(egui::Button::new("Fit net to window").shortcut_text("F"))
+                    .add(egui::Button::new(tr("Fit net to window")).shortcut_text("F"))
                     .clicked()
                 {
                     self.fit_requested = true;
                 }
                 if ui
-                    .add(egui::Button::new("Go to the origin").shortcut_text("H"))
-                    .on_hover_text("The origin of the grid to the middle of the canvas")
+                    .add(egui::Button::new(tr("Go to the origin")).shortcut_text("H"))
+                    .on_hover_text(tr("The origin of the grid to the middle of the canvas"))
                     .clicked()
                 {
                     self.home_requested = true;
                 }
-                if ui.button("Zoom 100%").clicked() {
+                if ui.button(tr("Zoom 100%")).clicked() {
                     self.view.zoom = 1.0;
                 }
                 ui.separator();
                 ui.checkbox(
                     &mut self.show_zero_parameters,
-                    "Show zero delays and priorities",
+                    tr("Show zero delays and priorities"),
                 )
-                .on_hover_text("Under each transition, also d = 0 and p = 0 (hidden by default)");
-                ui.checkbox(&mut self.show_links, "Show links between Petri objects")
-                    .on_hover_text(
+                .on_hover_text(tr(
+                    "Under each transition, also d = 0 and p = 0 (hidden by default)",
+                ));
+                ui.checkbox(&mut self.show_links, tr("Show links between Petri objects"))
+                    .on_hover_text(tr(
                         "A dashed line from every reference place to the place it stands for; \
                          otherwise only for the selected or hovered one",
-                    );
-                ui.checkbox(&mut self.sim.exact_moves, "Show every token move in a run")
-                    .on_hover_text(
-                        "At a set speed the run stops for a moment where firings end, so the \
+                    ));
+                ui.checkbox(
+                    &mut self.sim.exact_moves,
+                    tr("Show every token move in a run"),
+                )
+                .on_hover_text(tr(
+                    "At a set speed the run stops for a moment where firings end, so the \
                          tokens they put out show in the places even when another firing takes \
                          them at once. Off: a plain run, shown as it is at each frame",
-                    );
+                ));
                 ui.separator();
-                ui.label("Theme");
+                ui.label(tr("Theme"));
                 for (theme, name) in [
-                    (egui::ThemePreference::Light, "Light"),
-                    (egui::ThemePreference::Dark, "Dark"),
-                    (egui::ThemePreference::System, "As in the system"),
+                    (egui::ThemePreference::Light, tr("Light")),
+                    (egui::ThemePreference::Dark, tr("Dark")),
+                    (egui::ThemePreference::System, tr("As in the system")),
                 ] {
                     if ui.radio(self.theme == theme, name).clicked() {
                         self.theme = theme;
                         ui.ctx().set_theme(theme);
                     }
                 }
+                ui.separator();
+                // Findable in either language.
+                ui.label(if i18n::language() == Language::English {
+                    "Language"
+                } else {
+                    "Мова / Language"
+                });
+                for language in Language::ALL {
+                    let chosen = i18n::language() == language;
+                    if ui.radio(chosen, language.name()).clicked() {
+                        i18n::set_language(language);
+                    }
+                }
             });
             ui.menu_button("MCP", |ui| self.mcp_menu(ui));
-            ui.menu_button("Help", |ui| self.help_menu(ui));
+            ui.menu_button(tr("Help"), |ui| self.help_menu(ui));
         });
     }
 
@@ -1091,23 +1142,23 @@ impl App {
         for (view, name, hint) in [
             (
                 Drawing::Net,
-                "Petri net",
-                "The net the model stands for: no objects, references drawn as their places",
+                tr("Petri net"),
+                tr("The net the model stands for: no objects, references drawn as their places"),
             ),
             (
                 Drawing::Objects,
-                "Objects",
-                "The Petri objects with their contents",
+                tr("Objects"),
+                tr("The Petri objects with their contents"),
             ),
             (
                 Drawing::Folded,
-                "Folded",
-                "The Petri objects folded into boxes",
+                tr("Folded"),
+                tr("The Petri objects folded into boxes"),
             ),
         ] {
             if ui
                 .selectable_label(self.net.view == view, name)
-                .on_hover_text(format!("{hint}. Each view keeps its own layout."))
+                .on_hover_text(trf!("{hint}. Each view keeps its own layout.", hint))
                 .clicked()
             {
                 self.show_view(view);
@@ -1143,42 +1194,42 @@ impl App {
                 // The tools are in the rail beside the canvas.
                 Mode::Edit => {}
                 Mode::Play => {
-                    if action_button(ui, true, true, "Step", paint_step)
-                        .on_hover_text("Fire the most preferred enabled transition")
+                    if action_button(ui, true, true, tr("Step"), paint_step)
+                        .on_hover_text(tr("Fire the most preferred enabled transition"))
                         .clicked()
                     {
                         self.step();
                     }
-                    if action_button(ui, true, false, "Reset", paint_reset)
-                        .on_hover_text("Back to the initial marking")
+                    if action_button(ui, true, false, tr("Reset"), paint_reset)
+                        .on_hover_text(tr("Back to the initial marking"))
                         .clicked()
                     {
                         self.marking = self.net.initial_marking();
                         self.fired = 0;
                         self.status = None;
                     }
-                    ui.label(format!("Fired: {}", self.fired));
+                    ui.label(trf!("Fired: {fired}", fired = self.fired));
                 }
                 Mode::Simulate => {
                     self.sim.settings(ui);
                     ui.separator();
                     let running = self.sim.is_running();
                     if running {
-                        if action_button(ui, true, true, "Pause", paint_pause)
-                            .on_hover_text("Pause the run; Run goes on from here")
+                        if action_button(ui, true, true, tr("Pause"), paint_pause)
+                            .on_hover_text(tr("Pause the run; Run goes on from here"))
                             .clicked()
                         {
                             self.sim.stop();
                         }
-                    } else if action_button(ui, true, true, "Run", paint_run)
-                        .on_hover_text("Go on to the end time")
+                    } else if action_button(ui, true, true, tr("Run"), paint_run)
+                        .on_hover_text(tr("Go on to the end time"))
                         .clicked()
                     {
                         let result = self.sim.run(&self.net, &self.registry);
                         self.report(result.map(|()| true));
                     }
-                    if action_button(ui, !running, false, "Step", paint_step)
-                        .on_hover_text("Do the next single thing: one firing starts or ends")
+                    if action_button(ui, !running, false, tr("Step"), paint_step)
+                        .on_hover_text(tr("Do the next single thing: one firing starts or ends"))
                         .clicked()
                     {
                         match self.sim.step(&self.net, &self.registry) {
@@ -1186,8 +1237,8 @@ impl App {
                             other => self.report(other.map(|_| false)),
                         }
                     }
-                    if action_button(ui, true, false, "Reset", paint_reset)
-                        .on_hover_text("Back to time 0 (with the current seed and settings)")
+                    if action_button(ui, true, false, tr("Reset"), paint_reset)
+                        .on_hover_text(tr("Back to time 0 (with the current seed and settings)"))
                         .clicked()
                     {
                         self.sim.reset();
@@ -1211,26 +1262,26 @@ impl App {
             self.template_header(ui);
         } else {
             let name = self.net.name.clone();
-            properties_ui::header(ui, "Net", &name, properties_ui::paint_net);
-            properties_ui::group(ui, "net", "General", |ui| {
-                ui.label("Name");
+            properties_ui::header(ui, tr("Net"), &name, properties_ui::paint_net);
+            properties_ui::group(ui, "net", tr("General"), |ui| {
+                ui.label(tr("Name"));
                 crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut self.net.name));
                 ui.end_row();
             });
             crate::symbols_ui::parameters_section(ui, &mut self.net);
             self.object_priorities(ui);
         }
-        ui.label(format!(
-            "{} places, {} transitions, {} arcs",
-            self.net.places.len(),
-            self.net.transitions.len(),
-            self.net.arcs.len()
+        ui.label(trf!(
+            "{a} places, {b} transitions, {c} arcs",
+            a = self.net.places.len(),
+            b = self.net.transitions.len(),
+            c = self.net.arcs.len()
         ));
         ui.separator();
 
         let Some(selection) = self.single() else {
             if self.selection.is_empty() {
-                ui.label(RichText::new("Nothing selected.").weak());
+                ui.label(RichText::new(tr("Nothing selected.")).weak());
                 ui.label(RichText::new(self.tool.hint()).weak());
             } else {
                 self.group_properties(ui);
@@ -1257,17 +1308,17 @@ impl App {
                 let names = self.symbol_names();
                 let view = self.net.view;
                 let place = &mut self.net.places[id.0 as usize];
-                properties_ui::header(ui, "Place", &place.name, paint_place);
-                properties_ui::group(ui, "place", "General", |ui| {
-                    ui.label("Name");
+                properties_ui::header(ui, tr("Place"), &place.name, paint_place);
+                properties_ui::group(ui, "place", tr("General"), |ui| {
+                    ui.label(tr("Name"));
                     crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut place.name));
                     ui.end_row();
-                    ui.label("Object");
+                    ui.label(tr("Object"));
                     object_picker(ui, "place-object", &objects, &mut place.object);
                     ui.end_row();
                 });
-                properties_ui::group(ui, "place", "Tokens", |ui| {
-                    ui.label("Initial tokens");
+                properties_ui::group(ui, "place", tr("Tokens"), |ui| {
+                    ui.label(tr("Initial tokens"));
                     let tokens = &mut place.initial_tokens;
                     bound_field(
                         ui,
@@ -1283,24 +1334,25 @@ impl App {
                                     .range(0..=u64::MAX)
                                     .custom_parser(crate::numbers::parse_count),
                             )
-                            .on_hover_text(
+                            .on_hover_text(tr(
                                 "Any count; you can type 250k or 1.5M. On the canvas large counts \
                              are shown short: 1.5k, 100M.",
-                            );
+                            ));
                         },
                     );
                     ui.end_row();
                 });
-                properties_ui::group(ui, "place", "Look", |ui| {
-                    ui.label("Label")
-                        .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
+                properties_ui::group(ui, "place", tr("Look"), |ui| {
+                    ui.label(tr("Label")).on_hover_text(tr(
+                        "Where the name is drawn; auto avoids arcs and other nodes",
+                    ));
                     view_label_picker(ui, view, &mut place.label, &mut place.layouts);
                     ui.end_row();
                 });
                 ui.add_space(6.0);
                 self.reference_maker(ui, id);
-                ui.button("Delete place")
-                    .on_hover_text("Its reference places go with it")
+                ui.button(tr("Delete place"))
+                    .on_hover_text(tr("Its reference places go with it"))
                     .clicked()
             }
             Selection::Object(o) => self.object_properties(ui, o),
@@ -1313,28 +1365,28 @@ impl App {
                 let names = self.symbol_names();
                 let view = self.net.view;
                 let transition = &mut self.net.transitions[id.0 as usize];
-                properties_ui::header(ui, "Transition", &transition.name, paint_transition);
+                properties_ui::header(ui, tr("Transition"), &transition.name, paint_transition);
                 let symbols = &mut transition.symbols;
-                properties_ui::group(ui, "transition", "General", |ui| {
-                    ui.label("Name");
+                properties_ui::group(ui, "transition", tr("General"), |ui| {
+                    ui.label(tr("Name"));
                     crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut transition.name));
                     ui.end_row();
-                    ui.label("Object");
+                    ui.label(tr("Object"));
                     object_picker(ui, "transition-object", &objects, &mut transition.object);
                     ui.end_row();
                 });
-                properties_ui::group(ui, "transition", "Timing", |ui| {
-                    ui.label("Delay")
-                        .on_hover_text("How long a firing takes in the timed simulation");
+                properties_ui::group(ui, "transition", tr("Timing"), |ui| {
+                    ui.label(tr("Delay"))
+                        .on_hover_text(tr("How long a firing takes in the timed simulation"));
                     let delay = &mut transition.delay;
                     // Bound, the delay keeps its law and takes the parameter as its mean.
                     bound_field(ui, "t-delay", &names, &mut symbols.delay, true, |ui| {
                         crate::simulate::delay_editor(ui, delay);
                     });
                     ui.end_row();
-                    ui.label("Channels").on_hover_text(
+                    ui.label(tr("Channels")).on_hover_text(tr(
                         "How many firings may be in progress at once in the timed simulation",
-                    );
+                    ));
                     let channels = &mut transition.channels;
                     bound_field(
                         ui,
@@ -1348,9 +1400,9 @@ impl App {
                     );
                     ui.end_row();
                 });
-                properties_ui::group(ui, "transition", "Choice", |ui| {
-                    ui.label("Priority")
-                        .on_hover_text("Static priority: higher fires first in a conflict");
+                properties_ui::group(ui, "transition", tr("Choice"), |ui| {
+                    ui.label(tr("Priority"))
+                        .on_hover_text(tr("Static priority: higher fires first in a conflict"));
                     let priority = &mut transition.priority;
                     bound_field(
                         ui,
@@ -1363,11 +1415,11 @@ impl App {
                         },
                     );
                     ui.end_row();
-                    ui.label("Probability").on_hover_text(
+                    ui.label(tr("Probability")).on_hover_text(tr(
                         "Chance of being chosen among enabled transitions of the same \
                          priority, as in PetriObjModelPaint. 1 is an equal share; others are \
                          taken in proportion.",
-                    );
+                    ));
                     let probability = &mut transition.probability;
                     bound_field(
                         ui,
@@ -1387,29 +1439,31 @@ impl App {
                     );
                     ui.end_row();
                 });
-                properties_ui::group(ui, "transition", "Look", |ui| {
-                    ui.label("Label")
-                        .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
+                properties_ui::group(ui, "transition", tr("Look"), |ui| {
+                    ui.label(tr("Label")).on_hover_text(tr(
+                        "Where the name is drawn; auto avoids arcs and other nodes",
+                    ));
                     view_label_picker(ui, view, &mut transition.label, &mut transition.layouts);
                     ui.end_row();
-                    ui.label("Orientation")
-                        .on_hover_text("Standing or lying bar (R turns the selected transition)");
+                    ui.label(tr("Orientation")).on_hover_text(tr(
+                        "Standing or lying bar (R turns the selected transition)",
+                    ));
                     ui.horizontal(|ui| {
                         ui.selectable_value(
                             &mut transition.orientation,
                             Orientation::Vertical,
-                            "Vertical",
+                            tr("Vertical"),
                         );
                         ui.selectable_value(
                             &mut transition.orientation,
                             Orientation::Horizontal,
-                            "Horizontal",
+                            tr("Horizontal"),
                         );
                     });
                     ui.end_row();
                 });
                 ui.add_space(6.0);
-                ui.button("Delete transition").clicked()
+                ui.button(tr("Delete transition")).clicked()
             }
             Selection::Arc(index) => {
                 let mut delete_arc = false;
@@ -1433,19 +1487,19 @@ impl App {
                 };
                 let back = ui.visuals().panel_fill;
                 let shown_kind = arc.kind.clone();
-                properties_ui::header(ui, "Arc", &format!("{from} → {to}"), |p, r, ink| {
+                properties_ui::header(ui, tr("Arc"), &format!("{from} → {to}"), |p, r, ink| {
                     paint_arc(p, r, ink, &shown_kind, back);
                 });
-                properties_ui::group(ui, "arc", "Ends", |ui| {
-                    ui.label("From");
+                properties_ui::group(ui, "arc", tr("Ends"), |ui| {
+                    ui.label(tr("From"));
                     ui.label(from.as_str());
                     ui.end_row();
-                    ui.label("To");
+                    ui.label(tr("To"));
                     ui.label(to.as_str());
                     ui.end_row();
                 });
-                properties_ui::group(ui, "arc", "Tokens", |ui| {
-                    ui.label("Weight");
+                properties_ui::group(ui, "arc", tr("Tokens"), |ui| {
+                    ui.label(tr("Weight"));
                     let before = arc.weight;
                     let range = if signed {
                         i64::MIN..=i64::MAX
@@ -1465,10 +1519,10 @@ impl App {
                                 egui::DragValue::new(weight).speed(0.1).range(range),
                             )
                             .on_hover_text(if signed {
-                                "Adds weight × tokens to the transition's priority; \
-                                 negative lowers it. Zero is skipped."
+                                tr("Adds weight × tokens to the transition's priority; \
+                                 negative lowers it. Zero is skipped.")
                             } else {
-                                "Tokens needed (and, for a standard arc, taken)."
+                                tr("Tokens needed (and, for a standard arc, taken).")
                             });
                         },
                     );
@@ -1477,12 +1531,12 @@ impl App {
                         arc.weight = if before > 0 { -1 } else { 1 };
                     }
                     ui.end_row();
-                    ui.label("Kind");
+                    ui.label(tr("Kind"));
                     match arc.direction {
                         Direction::Input => {
                             crate::tools_ui::field(ui, |ui| {
                                 crate::tools_ui::dropdown("selected-arc-kind")
-                                    .selected_text(arc.kind.as_str())
+                                    .selected_text(crate::i18n::kind(&arc.kind))
                                     .show_ui(ui, |ui| {
                                         for kind in kinds {
                                             if arc_kind_option(ui, arc.kind == kind, kind) {
@@ -1496,16 +1550,16 @@ impl App {
                             ui.add_enabled_ui(false, |ui| {
                                 crate::tools_ui::field(ui, |ui| {
                                     crate::tools_ui::dropdown("selected-arc-kind")
-                                        .selected_text("standard")
+                                        .selected_text(crate::i18n::kind("standard"))
                                         .show_ui(ui, |_| {});
                                 });
                             })
                             .response
-                            .on_disabled_hover_text(
+                            .on_disabled_hover_text(tr(
                                 "An output arc (transition → place) only puts tokens, so it is \
                                  always standard. Inhibitor and dynamic-priority arcs read a \
                                  place before firing: reverse the arc to choose its kind.",
-                            );
+                            ));
                         }
                     }
                     ui.end_row();
@@ -1523,13 +1577,15 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     if ui
-                        .button("Reverse arc")
-                        .on_hover_text("Turn place → transition into transition → place and back")
+                        .button(tr("Reverse arc"))
+                        .on_hover_text(tr(
+                            "Turn place → transition into transition → place and back",
+                        ))
                         .clicked()
                     {
                         reverse = true;
                     }
-                    if ui.button("Delete arc").clicked() {
+                    if ui.button(tr("Delete arc")).clicked() {
                         delete_arc = true;
                     }
                 });
@@ -1541,7 +1597,7 @@ impl App {
             if diagram::reverse(&mut self.net, index) {
                 self.status = None;
             } else {
-                self.info("The reversed arc already exists.");
+                self.info(tr("The reversed arc already exists."));
             }
         }
         if self.tab.is_some() {
@@ -1559,25 +1615,33 @@ impl App {
         let arcs = count(|s| matches!(s, Selection::Arc(_)));
         properties_ui::header(
             ui,
-            "Selection",
-            &format!("{places} places, {transitions} transitions, {arcs} arcs"),
+            tr("Selection"),
+            &trf!(
+                "{places} places, {transitions} transitions, {arcs} arcs",
+                places,
+                transitions,
+                arcs
+            ),
             paint_select,
         );
         ui.label(
-            RichText::new("Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.").weak(),
+            RichText::new(tr(
+                "Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.",
+            ))
+            .weak(),
         );
         ui.horizontal(|ui| {
-            if transitions > 0 && ui.button("Turn transitions").clicked() {
+            if transitions > 0 && ui.button(tr("Turn transitions")).clicked() {
                 self.turn_selection();
             }
-            if ui.button("Delete selected").clicked() {
+            if ui.button(tr("Delete selected")).clicked() {
                 self.delete_selection();
             }
         });
         if places + transitions > 0
             && ui
-                .button("Make Petri object")
-                .on_hover_text("Put the selected nodes into a new object (Ctrl+G)")
+                .button(tr("Make Petri object"))
+                .on_hover_text(tr("Put the selected nodes into a new object (Ctrl+G)"))
                 .clicked()
         {
             self.make_object();
@@ -1590,12 +1654,12 @@ impl App {
             return;
         }
         let names = object_names(&self.net);
-        ui.collapsing("Object priorities", |ui| {
+        ui.collapsing(tr("Object priorities"), |ui| {
             ui.label(
-                RichText::new(
+                RichText::new(tr(
                     "Of objects competing for a token the one with the higher priority goes \
                      first; between equal ones the transitions' own priorities decide.",
-                )
+                ))
                 .weak(),
             );
             egui::Grid::new("object-priorities")
@@ -1621,16 +1685,16 @@ impl App {
         ui.add_space(6.0);
         let bent = !diagram::bends(&self.net, arc).is_empty();
         if ui
-            .add_enabled(bent, egui::Button::new("Straighten"))
-            .on_hover_text("Take out all bends")
+            .add_enabled(bent, egui::Button::new(tr("Straighten")))
+            .on_hover_text(tr("Take out all bends"))
             .clicked()
         {
             diagram::set_bends(&mut self.net, index, &[]);
         }
         ui.label(
-            RichText::new(
+            RichText::new(tr(
                 "Drag the arc to bend it; drag a bend to move it, double-click it to take it out.",
-            )
+            ))
             .weak(),
         );
     }
@@ -1642,7 +1706,7 @@ impl App {
         };
         let target = self.net.resolve(reference);
         let from = self.net.qualified_place_name(reference);
-        properties_ui::header(ui, "Link", &from, paint_place);
+        properties_ui::header(ui, tr("Link"), &from, paint_place);
         let mut to = end;
         // Every other place standing for the same one, and that place.
         let choices: Vec<(PlaceId, String)> = (0..self.net.places.len())
@@ -1650,11 +1714,11 @@ impl App {
             .filter(|&p| p != reference && self.net.resolve(p) == target)
             .map(|p| (p, self.net.qualified_place_name(p)))
             .collect();
-        properties_ui::group(ui, "link", "General", |ui| {
-            ui.label("Goes to").on_hover_text(
+        properties_ui::group(ui, "link", tr("General"), |ui| {
+            ui.label(tr("Goes to")).on_hover_text(tr(
                 "All these places are one place with one marking: choose which of them the line \
                  is drawn to. You can also drag the line's end there",
-            );
+            ));
             crate::tools_ui::field(ui, |ui| {
                 crate::tools_ui::dropdown("link-end")
                     .selected_text(self.net.qualified_place_name(end))
@@ -1675,26 +1739,26 @@ impl App {
         let view = self.net.view;
         let route = self.net.places[reference.0 as usize].line.route_mut(view);
         ui.horizontal(|ui| {
-            if (ui.add_enabled(!route.bends.is_empty(), egui::Button::new("Straighten")))
-                .on_hover_text("Take out all bends")
+            if (ui.add_enabled(!route.bends.is_empty(), egui::Button::new(tr("Straighten"))))
+                .on_hover_text(tr("Take out all bends"))
                 .clicked()
             {
                 route.bends.clear();
             }
             let placed = route.from.is_some() || route.to.is_some();
-            if (ui.add_enabled(placed, egui::Button::new("Reset ends")))
-                .on_hover_text("Let the program choose where the line leaves the boxes")
+            if (ui.add_enabled(placed, egui::Button::new(tr("Reset ends"))))
+                .on_hover_text(tr("Let the program choose where the line leaves the boxes"))
                 .clicked()
             {
                 (route.from, route.to) = (None, None);
             }
         });
         ui.label(
-            RichText::new(
+            RichText::new(tr(
                 "Drag the line to bend it; drag a bend to move it, double-click it to take it \
                  out. Drag an end along a folded object's box to give the line an output of its \
                  own.",
-            )
+            ))
             .weak(),
         );
     }
@@ -1711,22 +1775,22 @@ impl App {
             .collect();
         let shown = self.net.place_name(id).to_owned();
         let its_name = self.net.place_name(original).to_owned();
-        properties_ui::header(ui, "Reference place", &shown, paint_place);
+        properties_ui::header(ui, tr("Reference place"), &shown, paint_place);
         let view = self.net.view;
         let place = &mut self.net.places[id.0 as usize];
-        properties_ui::group(ui, "reference-place", "General", |ui| {
-            ui.label("Name").on_hover_text(
+        properties_ui::group(ui, "reference-place", tr("General"), |ui| {
+            ui.label(tr("Name")).on_hover_text(tr(
                 "What it is called in its object. Leave it empty to call it as the place it \
                  stands for",
-            );
+            ));
             crate::tools_ui::field(ui, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut place.name).hint_text(its_name.as_str()))
             });
             ui.end_row();
-            ui.label("Stands for").on_hover_text(
+            ui.label(tr("Stands for")).on_hover_text(tr(
                 "It shares the tokens of this place. In an instance of a template, each instance \
                  keeps its own choice of an outside place",
-            );
+            ));
             crate::tools_ui::field(ui, |ui| {
                 crate::tools_ui::dropdown("reference-original")
                     .selected_text(original_name)
@@ -1744,26 +1808,29 @@ impl App {
                     });
             });
             ui.end_row();
-            ui.label("Object");
+            ui.label(tr("Object"));
             object_picker(ui, "reference-object", &objects, &mut place.object);
             ui.end_row();
         });
-        properties_ui::group(ui, "reference-place", "Look", |ui| {
-            ui.label("Label")
-                .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
+        properties_ui::group(ui, "reference-place", tr("Look"), |ui| {
+            ui.label(tr("Label")).on_hover_text(tr(
+                "Where the name is drawn; auto avoids arcs and other nodes",
+            ));
             view_label_picker(ui, view, &mut place.label, &mut place.layouts);
             ui.end_row();
         });
         ui.label(
-            RichText::new("Its tokens are those of the place it stands for: change them there.")
-                .weak(),
+            RichText::new(tr(
+                "Its tokens are those of the place it stands for: change them there.",
+            ))
+            .weak(),
         );
         let mut delete = false;
         ui.horizontal(|ui| {
-            if ui.button("Select the place").clicked() {
+            if ui.button(tr("Select the place")).clicked() {
                 self.select(Some(Selection::Node(Node::Place(original))));
             }
-            delete = ui.button("Delete reference").clicked();
+            delete = ui.button(tr("Delete reference")).clicked();
         });
         delete
     }
@@ -1789,12 +1856,12 @@ impl App {
         }
         let mut chosen = None;
         ui.horizontal(|ui| {
-            ui.label("Use in").on_hover_text(
+            ui.label(tr("Use in")).on_hover_text(tr(
                 "Adds a reference place to that object: it shares this place's tokens",
-            );
+            ));
             crate::tools_ui::field(ui, |ui| {
                 crate::tools_ui::dropdown("reference-target")
-                    .selected_text("another object…")
+                    .selected_text(tr("another object…"))
                     .show_ui(ui, |ui| {
                         for (o, name) in &others {
                             if ui.selectable_label(false, name).clicked() {
@@ -1807,7 +1874,9 @@ impl App {
         if let Some(object) = chosen {
             let reference = diagram::add_reference(&mut self.net, place, Some(object));
             self.select(Some(Selection::Node(Node::Place(reference))));
-            self.info("Reference place added: drag it where it belongs and draw its arcs.");
+            self.info(tr(
+                "Reference place added: drag it where it belongs and draw its arcs.",
+            ));
         }
     }
 
@@ -1824,29 +1893,29 @@ impl App {
             .filter(|&(id, _)| !self.net.within(id, o))
             .collect();
         let object = &mut self.net.objects[o.0 as usize];
-        properties_ui::header(ui, "Petri object", &object.name, paint_object);
-        properties_ui::group(ui, "petri-object", "General", |ui| {
-            ui.label("Name");
+        properties_ui::header(ui, tr("Petri object"), &object.name, paint_object);
+        properties_ui::group(ui, "petri-object", tr("General"), |ui| {
+            ui.label(tr("Name"));
             crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut object.name));
             ui.end_row();
-            ui.label("Inside").on_hover_text(
+            ui.label(tr("Inside")).on_hover_text(tr(
                 "The object it lies in. Nesting groups objects; it does not change the firing \
                  rules: each object keeps its own priority",
-            );
+            ));
             parent_picker(ui, &choices, &mut parent);
             ui.end_row();
         });
-        properties_ui::group(ui, "petri-object", "Choice", |ui| {
-            ui.label("Priority").on_hover_text(
+        properties_ui::group(ui, "petri-object", tr("Choice"), |ui| {
+            ui.label(tr("Priority")).on_hover_text(tr(
                 "When transitions of different objects compete for a token, the object with the \
                  higher priority goes first; then the transitions' own priorities decide",
-            );
+            ));
             crate::tools_ui::number(ui, egui::DragValue::new(&mut object.priority).speed(0.1));
             ui.end_row();
         });
-        properties_ui::group(ui, "petri-object", "Look", |ui| {
-            ui.label("Folded")
-                .on_hover_text("Draw it as one box (double-click its name to switch)");
+        properties_ui::group(ui, "petri-object", tr("Look"), |ui| {
+            ui.label(tr("Folded"))
+                .on_hover_text(tr("Draw it as one box (double-click its name to switch)"));
             crate::tools_ui::check(ui, &mut object.collapsed, "");
             ui.end_row();
         });
@@ -1858,21 +1927,25 @@ impl App {
             .count();
         let inner = match inner {
             0 => String::new(),
-            1 => ", 1 object inside".to_owned(),
-            n => format!(", {n} objects inside"),
+            1 => tr(", 1 object inside").to_owned(),
+            n => trf!(", {n} objects inside", n),
         };
         ui.label(
-            RichText::new(format!(
-                "{places} places, {} transitions{inner}",
-                members.len() - places
+            RichText::new(trf!(
+                "{places} places, {a} transitions{inner}",
+                places,
+                a = members.len() - places,
+                inner
             ))
             .weak(),
         );
         let mut delete = false;
         ui.horizontal(|ui| {
             if ui
-                .button("Duplicate")
-                .on_hover_text("A copy beside it; references to other objects' places stay")
+                .button(tr("Duplicate"))
+                .on_hover_text(tr(
+                    "A copy beside it; references to other objects' places stay",
+                ))
                 .clicked()
                 && let Some(copy) =
                     diagram::duplicate_object(&mut self.net, o, egui::Vec2::new(0.0, 0.0))
@@ -1881,19 +1954,21 @@ impl App {
                 self.select(Some(Selection::Object(copy)));
             }
             if ui
-                .button("Ungroup")
-                .on_hover_text(
+                .button(tr("Ungroup"))
+                .on_hover_text(tr(
                     "Remove the object but keep its nodes and the objects inside it, now in the \
                      object around it",
-                )
+                ))
                 .clicked()
             {
                 let _ = self.net.remove_object(o);
                 self.select(None);
             }
             delete = ui
-                .button("Delete")
-                .on_hover_text("Delete the object with its nodes and the objects inside it")
+                .button(tr("Delete"))
+                .on_hover_text(tr(
+                    "Delete the object with its nodes and the objects inside it",
+                ))
                 .clicked();
         });
         delete
@@ -1926,13 +2001,18 @@ impl App {
     fn report(&mut self, result: Result<bool, petri_sim::SimError>) {
         match result {
             Ok(true) => self.status = None,
-            Ok(false) => self.info("Nothing is firing and nothing is enabled: the net is dead."),
-            Err(e) => self.error(format!("Simulation stopped: {e}")),
+            Ok(false) => self.info(tr(
+                "Nothing is firing and nothing is enabled: the net is dead.",
+            )),
+            Err(e) => self.error(trf!(
+                "Simulation stopped: {e}",
+                e = crate::i18n::problem(&e)
+            )),
         }
     }
 
     fn play_properties(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Marking");
+        ui.heading(tr("Marking"));
         egui::Grid::new("marking").striped(true).show(ui, |ui| {
             for (i, (place, tokens)) in self
                 .net
@@ -1950,10 +2030,10 @@ impl App {
             }
         });
         ui.separator();
-        ui.heading("Enabled");
+        ui.heading(tr("Enabled"));
         let enabled = self.enabled();
         if enabled.is_empty() {
-            ui.label(RichText::new("None: the net is dead.").weak());
+            ui.label(RichText::new(tr("None: the net is dead.")).weak());
         }
         let mut fire = None;
         for (rank, &t) in enabled.iter().enumerate() {
@@ -1962,16 +2042,17 @@ impl App {
                 .net
                 .dynamic_priority(t, &self.marking, &self.registry)
                 .unwrap_or(0);
-            let text = format!(
-                "{}. {}  (object {}, dynamic {dynamic}, static {})",
-                rank + 1,
-                self.net.qualified_transition_name(t),
-                self.net.object_priority(t),
-                transition.priority
+            let text = trf!(
+                "{a}. {b}  (object {c}, dynamic {dynamic}, static {priority})",
+                a = rank + 1,
+                b = self.net.qualified_transition_name(t),
+                c = self.net.object_priority(t),
+                dynamic,
+                priority = transition.priority
             );
             if ui
                 .button(text)
-                .on_hover_text("Fire this transition")
+                .on_hover_text(tr("Fire this transition"))
                 .clicked()
             {
                 fire = Some(t);
@@ -1981,9 +2062,11 @@ impl App {
             self.fire(t);
         }
         ui.label(
-            RichText::new("Order: the object's priority, dynamic priority, then static priority.")
-                .weak()
-                .small(),
+            RichText::new(tr(
+                "Order: the object's priority, dynamic priority, then static priority.",
+            ))
+            .weak()
+            .small(),
         );
     }
 
@@ -2016,17 +2099,17 @@ impl App {
         };
         let mut choice = None;
         egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
-            ui.heading("Unsaved changes");
-            ui.label(format!("Save the changes to “{}”?", self.net.name));
+            ui.heading(tr("Unsaved changes"));
+            ui.label(trf!("Save the changes to “{name}”?", name = self.net.name));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Save").clicked() {
+                if ui.button(tr("Save")).clicked() {
                     choice = Some(true);
                 }
-                if ui.button("Don't save").clicked() {
+                if ui.button(tr("Don't save")).clicked() {
                     choice = Some(false);
                 }
-                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                     self.pending = None;
                 }
             });
@@ -2041,7 +2124,7 @@ impl App {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let file = self.path.as_ref().and_then(|p| p.file_name()).map_or_else(
-            || "Untitled".to_owned(),
+            || tr("Untitled").to_owned(),
             |n| n.to_string_lossy().into_owned(),
         );
         let mark = if self.dirty() { "• " } else { "" };
@@ -2070,7 +2153,8 @@ pub(crate) fn arc_kind_option(ui: &mut egui::Ui, selected: bool, kind: &str) -> 
             egui::Stroke::new(1.4, ui.visuals().text_color()),
             ui.visuals().window_fill,
         );
-        ui.selectable_label(selected, kind).clicked()
+        ui.selectable_label(selected, crate::i18n::kind(kind))
+            .clicked()
     })
     .inner
 }
@@ -2086,15 +2170,15 @@ fn object_names(net: &Net) -> Vec<String> {
 
 /// Choice of the object an object lies in: none, or one of `choices`.
 fn parent_picker(ui: &mut egui::Ui, choices: &[(ObjectId, String)], value: &mut Option<ObjectId>) {
-    const TOP: &str = "none (top level)";
+    let top = tr("none (top level)");
     let current = value
         .and_then(|p| choices.iter().find(|(id, _)| *id == p))
-        .map_or(TOP, |(_, name)| name.as_str());
+        .map_or(top, |(_, name)| name.as_str());
     crate::tools_ui::field(ui, |ui| {
         crate::tools_ui::dropdown("object-parent")
             .selected_text(current)
             .show_ui(ui, |ui| {
-                ui.selectable_value(value, None, TOP);
+                ui.selectable_value(value, None, top);
                 for (id, name) in choices {
                     ui.selectable_value(value, Some(*id), name);
                 }
@@ -2106,12 +2190,12 @@ fn parent_picker(ui: &mut egui::Ui, choices: &[(ObjectId, String)], value: &mut 
 fn object_picker(ui: &mut egui::Ui, salt: &str, objects: &[String], value: &mut Option<ObjectId>) {
     let current = value
         .and_then(|o| objects.get(o.0 as usize))
-        .map_or("none", String::as_str);
+        .map_or(tr("none"), String::as_str);
     crate::tools_ui::field(ui, |ui| {
         crate::tools_ui::dropdown(salt)
             .selected_text(current)
             .show_ui(ui, |ui| {
-                ui.selectable_value(value, None, "none");
+                ui.selectable_value(value, None, tr("none"));
                 for (i, name) in objects.iter().enumerate() {
                     let id = ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
                     ui.selectable_value(value, Some(id), name);
@@ -2228,6 +2312,7 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, THEME_KEY, &self.theme);
+        eframe::set_value(storage, LANGUAGE_KEY, &i18n::language().code());
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);
@@ -2257,7 +2342,10 @@ impl eframe::App for App {
             match self.sim.tick(&self.net, &self.registry, seconds) {
                 Ok(true) => self.status = None,
                 Ok(false) => {}
-                Err(e) => self.error(format!("Simulation stopped: {e}")),
+                Err(e) => self.error(trf!(
+                    "Simulation stopped: {e}",
+                    e = crate::i18n::problem(&e)
+                )),
             }
             ctx.request_repaint();
         } else if self.mode != Mode::Simulate {

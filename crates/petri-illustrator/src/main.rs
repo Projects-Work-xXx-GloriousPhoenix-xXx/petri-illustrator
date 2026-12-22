@@ -11,6 +11,7 @@ mod export;
 mod geometry;
 mod help_ui;
 mod history;
+mod i18n;
 mod icons;
 mod labels;
 mod layout;
@@ -29,6 +30,7 @@ mod theme;
 mod tools_ui;
 mod views;
 
+use crate::i18n::trf;
 use eframe::egui;
 
 fn main() -> eframe::Result {
@@ -88,6 +90,11 @@ fn main() -> eframe::Result {
                 .storage
                 .and_then(|s| eframe::get_value(s, app::RECENT_KEY))
                 .unwrap_or_default();
+            let language = (cc.storage)
+                .and_then(|s| eframe::get_value::<String>(s, app::LANGUAGE_KEY))
+                .and_then(|code| i18n::Language::from_code(&code))
+                .unwrap_or_default();
+            i18n::set_language(language);
             let mut app = app::App::new(theme, recent);
             let flag = |key| {
                 cc.storage
@@ -107,7 +114,10 @@ fn main() -> eframe::Result {
                 .unwrap_or_default();
             let server = mcp::Server::start(&cc.egui_ctx);
             if let Err(e) = &server.state {
-                app.error(format!("AI assistants cannot connect: {e}"));
+                app.error(trf!(
+                    "AI assistants cannot connect: {e}",
+                    e = crate::i18n::problem(&e)
+                ));
             }
             app.mcp = Some(server);
             app.start_minimized = background;

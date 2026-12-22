@@ -3,6 +3,7 @@
 //! A picture is drawn by the same code as the canvas, onto a layer of its own; the shapes it
 //! leaves there are written as SVG. A PNG is that SVG rasterized.
 
+use crate::i18n::{tr, trf};
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -429,7 +430,7 @@ fn write_text(out: &mut String, text: &Text, textbook: bool) {
     };
     let weight = match (text.bold, textbook) {
         (true, _) => "bold",
-        (false, true) => "normal",
+        (false, true) => tr("normal"),
         (false, false) => "300",
     };
     out.push_str(&format!(
@@ -455,7 +456,7 @@ fn write_text(out: &mut String, text: &Text, textbook: bool) {
                 "<tspan dx=\"{:.2}\" font-size=\"{size:.2}\" font-weight=\"{}\" \
                  font-style=\"normal\"{}>{}</tspan>",
                 size * 0.6,
-                if textbook { "normal" } else { "300" },
+                if textbook { tr("normal") } else { "300" },
                 paint("fill", *color),
                 escape(suffix)
             ),
@@ -485,7 +486,7 @@ fn write_galley(out: &mut String, text: &TextShape, light: bool) {
              xml:space=\"preserve\">{}</text>\n",
             at.x,
             at.y,
-            if light { "300" } else { "normal" },
+            if light { "300" } else { tr("normal") },
             paint("fill", color),
             escape(&line)
         ));
@@ -1181,84 +1182,84 @@ impl crate::app::App {
         let mut open = true;
         let mut go = false;
         let settings = &mut self.export;
-        egui::Window::new("Export picture")
+        egui::Window::new(tr("Export picture"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Style");
-                    ui.selectable_value(&mut settings.textbook, true, "Figure")
-                        .on_hover_text(
+                    ui.label(tr("Style"));
+                    ui.selectable_value(&mut settings.textbook, true, tr("Figure"))
+                        .on_hover_text(tr(
                             "As figures in a report: black on white, places shared with other \
                              objects shaded, parameters in italics, DejaVu Sans",
-                        );
-                    ui.selectable_value(&mut settings.textbook, false, "As on the canvas")
-                        .on_hover_text("As the editor draws it, in the light theme");
+                        ));
+                    ui.selectable_value(&mut settings.textbook, false, tr("As on the canvas"))
+                        .on_hover_text(tr("As the editor draws it, in the light theme"));
                 });
                 ui.separator();
-                ui.label(egui::RichText::new("What").strong());
-                ui.checkbox(&mut settings.net, "The Petri net")
-                    .on_hover_text(
+                ui.label(egui::RichText::new(tr("What")).strong());
+                ui.checkbox(&mut settings.net, tr("The Petri net"))
+                    .on_hover_text(tr(
                         "The one net the model stands for: every reference place fused into its \
                      place, without objects",
-                    );
+                    ));
                 ui.add_enabled(
                     objects > 0,
-                    egui::Checkbox::new(&mut settings.model, "The Petri-object model"),
+                    egui::Checkbox::new(&mut settings.model, tr("The Petri-object model")),
                 )
-                .on_hover_text(
+                .on_hover_text(tr(
                     "The objects in their frames, with dashed lines from each reference place \
                      to its place",
-                );
+                ));
                 ui.add_enabled(
                     objects > 0,
-                    egui::Checkbox::new(&mut settings.folded, "The Petri-object model, folded"),
+                    egui::Checkbox::new(&mut settings.folded, tr("The Petri-object model, folded")),
                 )
-                .on_hover_text("The objects as boxes, laid out as in the Folded view");
+                .on_hover_text(tr("The objects as boxes, laid out as in the Folded view"));
                 ui.add_enabled(
                     objects > 0,
                     egui::Checkbox::new(
                         &mut settings.objects,
-                        format!("Each Petri object, a picture each ({objects})"),
+                        trf!("Each Petri object, a picture each ({objects})", objects),
                     ),
                 );
                 ui.add_enabled(
                     templates > 0,
                     egui::Checkbox::new(
                         &mut settings.templates,
-                        format!("Each template ({templates})"),
+                        trf!("Each template ({templates})", templates),
                     ),
                 );
                 ui.add_enabled(
                     objects > 0,
-                    egui::Checkbox::new(&mut settings.scheme, "Scheme of the objects"),
+                    egui::Checkbox::new(&mut settings.scheme, tr("Scheme of the objects")),
                 )
-                .on_hover_text(
+                .on_hover_text(tr(
                     "A card per object with the places it shares (its ports), and lines \
                      between the ports of one place",
-                );
+                ));
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.label("Format");
+                    ui.label(tr("Format"));
                     ui.selectable_value(&mut settings.png, false, "SVG")
-                        .on_hover_text(
+                        .on_hover_text(tr(
                             "Vector: sharp at any size, editable in Inkscape and others",
-                        );
+                        ));
                     ui.selectable_value(&mut settings.png, true, "PNG");
                 });
                 if settings.png {
                     ui.horizontal(|ui| {
-                        ui.label("Scale");
+                        ui.label(tr("Scale"));
                         for scale in [1.0, 2.0, 3.0, 4.0] {
                             ui.selectable_value(&mut settings.scale, scale, format!("{scale}×"));
                         }
                     });
                 }
                 ui.horizontal(|ui| {
-                    ui.label("Background");
-                    ui.selectable_value(&mut settings.transparent, false, "White");
-                    ui.selectable_value(&mut settings.transparent, true, "Transparent");
+                    ui.label(tr("Background"));
+                    ui.selectable_value(&mut settings.transparent, false, tr("White"));
+                    ui.selectable_value(&mut settings.transparent, true, tr("Transparent"));
                 });
                 ui.separator();
                 let count = usize::from(settings.net)
@@ -1277,14 +1278,14 @@ impl crate::app::App {
                     + usize::from(settings.scheme && objects > 0);
                 ui.label(
                     egui::RichText::new(match count {
-                        0 => "Choose what to export.".to_owned(),
-                        1 => "One file: you choose its name.".to_owned(),
-                        n => format!("{n} files: you choose the folder."),
+                        0 => tr("Choose what to export.").to_owned(),
+                        1 => tr("One file: you choose its name.").to_owned(),
+                        n => trf!("{n} files: you choose the folder.", n),
                     })
                     .weak(),
                 );
                 if ui
-                    .add_enabled(count > 0, egui::Button::new("Export…"))
+                    .add_enabled(count > 0, egui::Button::new(tr("Export…")))
                     .clicked()
                 {
                     go = true;
@@ -1309,7 +1310,7 @@ impl crate::app::App {
                 1,
                 1,
                 String::new(),
-                Some(Err("the export stopped".to_owned())),
+                Some(Err(tr("the export stopped").to_owned())),
             ),
         };
         if let Some(outcome) = outcome {
@@ -1319,11 +1320,11 @@ impl crate::app::App {
                     self.info(done);
                     self.export.open = false;
                 }
-                Err(e) => self.error(format!("Could not export: {e}")),
+                Err(e) => self.error(trf!("Could not export: {e}", e = crate::i18n::problem(&e))),
             }
             return;
         }
-        egui::Window::new("Exporting")
+        egui::Window::new(tr("Exporting"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1333,10 +1334,10 @@ impl crate::app::App {
                 let share = done as f32 / total.max(1) as f32;
                 ui.add(
                     egui::ProgressBar::new(share)
-                        .text(format!("{done} of {total}"))
+                        .text(trf!("{done} of {total}", done, total))
                         .animate(true),
                 );
-                ui.label(egui::RichText::new(format!("Writing {current}")).weak());
+                ui.label(egui::RichText::new(trf!("Writing {current}", current)).weak());
             });
     }
 
@@ -1388,7 +1389,7 @@ impl crate::app::App {
                 let name = object.name.clone();
                 // A figure has a title instead of the frame.
                 let header = match &object.template {
-                    Some(t) => vec![name.clone(), format!("an instance of {t}")],
+                    Some(t) => vec![name.clone(), trf!("an instance of {t}", t)],
                     None => vec![name.clone()],
                 };
                 let picture =
@@ -1418,8 +1419,8 @@ impl crate::app::App {
                 let mut header = vec![template.name.clone()];
                 match instances.len() {
                     0 => {}
-                    1 => header.push(format!("1 instance: {}", instances[0])),
-                    n => header.push(format!("{n} instances: {}", instances.join(", "))),
+                    1 => header.push(trf!("1 instance: {a}", a = instances[0])),
+                    n => header.push(trf!("{n} instances: {a}", n, a = instances.join(", "))),
                 }
                 let picture =
                     self.picture(ctx, template.name.clone(), None, settings.textbook, false);
@@ -1448,7 +1449,7 @@ impl crate::app::App {
         let mut pictures = self.draw_pictures(ctx, document, &settings, None);
 
         if pictures.is_empty() {
-            self.info("Nothing to export: the net is empty.");
+            self.info(tr("Nothing to export: the net is empty."));
             return;
         }
         let extension = settings.extension();
@@ -1471,11 +1472,11 @@ impl crate::app::App {
             else {
                 return;
             };
-            let done = format!("Exported {}.", display(&path));
+            let done = trf!("Exported {a}.", a = display(&path));
             (vec![(path, only)], done)
         } else {
             let Some(folder) = rfd::FileDialog::new()
-                .set_title("Folder for the pictures")
+                .set_title(tr("Folder for the pictures"))
                 .pick_folder()
             else {
                 return;
@@ -1483,7 +1484,7 @@ impl crate::app::App {
             // A folder named after the net, with the net and the scheme, objects/ and templates/.
             let root = folder.join(file_name(&[&base], "").trim_end_matches('.'));
             let n = pictures.len();
-            let done = format!("Exported {n} pictures to {}.", display(&root));
+            let done = trf!("Exported {n} pictures to {a}.", n, a = display(&root));
             (layout(&root, pictures, extension), done)
         };
         self.export_job = Some(Job::start(ctx, targets, settings, done));

@@ -1,5 +1,6 @@
 //! The Help menu: keyboard shortcuts, a short guide, links to the project and About.
 
+use crate::i18n::{tr, trf};
 use eframe::egui;
 
 use crate::app::App;
@@ -18,9 +19,9 @@ pub(crate) enum Help {
 impl Help {
     fn title(self) -> &'static str {
         match self {
-            Self::Shortcuts => "Keyboard and mouse",
-            Self::Guide => "How to work",
-            Self::About => "About Petri Illustrator",
+            Self::Shortcuts => tr("Keyboard and mouse"),
+            Self::Guide => tr("How to work"),
+            Self::About => tr("About Petri Illustrator"),
         }
     }
 }
@@ -149,8 +150,8 @@ impl App {
         }
         ui.separator();
         for (text, path) in [
-            ("Documentation on GitHub", "#readme"),
-            ("Report a problem", "/issues/new"),
+            (tr("Documentation on GitHub"), "#readme"),
+            (tr("Report a problem"), "/issues/new"),
         ] {
             if ui
                 .button(text)
@@ -195,6 +196,15 @@ impl App {
     }
 }
 
+/// The texts above, for the test of the translations.
+#[cfg(test)]
+pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
+    let shortcuts = SHORTCUTS.iter().flat_map(|(title, rows)| {
+        std::iter::once(*title).chain(rows.iter().flat_map(|(key, what)| [*key, *what]))
+    });
+    shortcuts.chain(GUIDE.iter().flat_map(|(title, text)| [*title, *text]))
+}
+
 /// A section's title: a gap, the title a little larger, and a line under it.
 fn section(ui: &mut egui::Ui, first: bool, title: &str) {
     if !first {
@@ -212,14 +222,14 @@ fn shortcuts(ui: &mut egui::Ui) {
         .flat_map(|(_, rows)| rows.iter())
         .map(|(key, _)| {
             ui.painter()
-                .layout_no_wrap((*key).to_owned(), font.clone(), egui::Color32::WHITE)
+                .layout_no_wrap(tr(key).to_owned(), font.clone(), egui::Color32::WHITE)
                 .size()
                 .x
         })
         .fold(0.0, f32::max)
         .ceil();
     for (i, (title, rows)) in SHORTCUTS.iter().enumerate() {
-        section(ui, i == 0, title);
+        section(ui, i == 0, tr(title));
         for (key, what) in *rows {
             ui.horizontal(|ui| {
                 // The key at the left of its column.
@@ -228,11 +238,11 @@ fn shortcuts(ui: &mut egui::Ui) {
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         ui.set_min_width(keys);
-                        ui.label(egui::RichText::new(*key).monospace());
+                        ui.label(egui::RichText::new(tr(key)).monospace());
                     },
                 );
                 ui.add_space(16.0);
-                ui.add(egui::Label::new(*what).wrap());
+                ui.add(egui::Label::new(tr(what)).wrap());
             });
         }
     }
@@ -240,23 +250,25 @@ fn shortcuts(ui: &mut egui::Ui) {
 
 fn guide(ui: &mut egui::Ui) {
     for (i, (title, text)) in GUIDE.iter().enumerate() {
-        section(ui, i == 0, title);
-        ui.label(*text);
+        section(ui, i == 0, tr(title));
+        ui.label(tr(text));
     }
     ui.add_space(14.0);
     ui.hyperlink_to(
-        "More in the README on GitHub",
+        tr("More in the README on GitHub"),
         format!("{REPOSITORY}#readme"),
     );
 }
 
 fn about(ui: &mut egui::Ui) {
     ui.heading("Petri Illustrator");
-    ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+    ui.label(trf!("Version {a}", a = env!("CARGO_PKG_VERSION")));
     ui.add_space(4.0);
-    ui.label("An editor and simulator of Petri nets and Petri-object models.");
+    ui.label(tr(
+        "An editor and simulator of Petri nets and Petri-object models.",
+    ));
     ui.add_space(4.0);
-    ui.label(format!("License: {}", env!("CARGO_PKG_LICENSE")));
+    ui.label(trf!("License: {a}", a = env!("CARGO_PKG_LICENSE")));
     ui.hyperlink_to(REPOSITORY, REPOSITORY);
 }
 

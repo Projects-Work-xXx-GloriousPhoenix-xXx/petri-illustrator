@@ -1,6 +1,7 @@
 //! The tool rail on the left of the canvas and the mode switch: drawn icons of what each tool
 //! puts on the net, in the canvas's own shapes, instead of words.
 
+use crate::i18n::{tr, trf};
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 
 use crate::app::{App, Mode, Tool};
@@ -503,17 +504,22 @@ impl App {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.horizontal(|ui| {
                 let modes: [(Mode, &str, &str, Paint); 3] = [
-                    (Mode::Edit, "Edit", "Draw and change the net", paint_edit),
+                    (
+                        Mode::Edit,
+                        tr("Edit"),
+                        tr("Draw and change the net"),
+                        paint_edit,
+                    ),
                     (
                         Mode::Play,
-                        "Token game",
-                        "Fire transitions by hand, starting from the initial marking",
+                        tr("Token game"),
+                        tr("Fire transitions by hand, starting from the initial marking"),
                         paint_play,
                     ),
                     (
                         Mode::Simulate,
-                        "Simulation",
-                        "Run the net in model time, with delays and statistics",
+                        tr("Simulation"),
+                        tr("Run the net in model time, with delays and statistics"),
                         paint_simulate,
                     ),
                 ];
@@ -588,8 +594,10 @@ impl App {
                 editing && !self.selection.is_empty(),
                 paint_object,
             )
-            .on_hover_text("Make Petri object (Ctrl+G)\nPut the selected nodes into a new object")
-            .on_disabled_hover_text("Make Petri object (Ctrl+G)\nSelect nodes first");
+            .on_hover_text(tr(
+                "Make Petri object (Ctrl+G)\nPut the selected nodes into a new object",
+            ))
+            .on_disabled_hover_text(tr("Make Petri object (Ctrl+G)\nSelect nodes first"));
             if group.clicked() {
                 self.make_object();
             }
@@ -620,9 +628,9 @@ impl App {
             ink,
             Stroke::NONE,
         ));
-        let response = response.on_hover_text(format!(
-            "Kind of the next arc: {}. Click to choose another (or right-click the tool).",
-            self.arc_kind
+        let response = response.on_hover_text(trf!(
+            "Kind of the next arc: {arc_kind}. Click to choose another (or right-click the tool).",
+            arc_kind = crate::i18n::kind(self.arc_kind)
         ));
         let kinds: Vec<&'static str> = self.registry.ids().collect();
         let mut choose = |ui: &mut egui::Ui, kinds: &[&'static str]| {
