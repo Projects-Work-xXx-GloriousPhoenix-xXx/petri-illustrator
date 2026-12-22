@@ -763,7 +763,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
         }
     }
 
-    derive_arcs(net, pattern, &mine, &counterpart);
+    derive_arcs(net, pattern, &mine, &counterpart, turn);
 
     // The instance's own values of the parameters, which set its own nodes, or those of the
     // objects inside it, over what those objects' templates say.
@@ -997,9 +997,107 @@ fn pattern_center(pattern: &Net) -> Pos2 {
     diagram::center(pattern).unwrap_or(Pos2::ZERO)
 }
 
+/// The bends an instance turned by `turn` gives its arc for `arc` of the template. The view of the
+/// net has bends of its own.
+fn turned_bends(arc: &Arc, turn: Turn) -> petri_core::ArcBends {
+    let turned = |b: &[f32; 2]| {
+        let v = turn.apply(Vec2::new(b[0], b[1]));
+        [v.x, v.y]
+    };
+    petri_core::ArcBends {
+        objects: arc.bends.objects.iter().map(turned).collect(),
+        net: None,
+    }
+}
+
+/// Bends of an instance's arcs changed since `before` go to its template, and from there to all
+/// its instances. Returns whether a template changed.
+pub(crate) fn adopt_bends(net: &mut Net, before: &Net) -> bool {
+    if net.view != before.view
+        || net.view == petri_core::View::Net
+        || net.arcs.len() != before.arcs.len()
+        || net.objects.len() != before.objects.len()
+    {
+        return false;
+    }
+    let mut changed = false;
+    for i in 0..net.arcs.len() {
+        let (arc, old) = (&net.arcs[i], &before.arcs[i]);
+        if arc.bends.objects == old.bends.objects
+            || (arc.place, arc.transition) != (old.place, old.transition)
+        {
+            continue;
+        }
+        let Some(object) =
+            (Node::Transition(arc.transition).object(net)).and_then(|o| instance_root(net, o))
+        else {
+            continue;
+        };
+        let o = &net.objects[object.0 as usize];
+        let was = &before.objects[object.0 as usize];
+        if o.template != was.template || o.rotation != was.rotation {
+            continue;
+        }
+        let name = o.template.clone();
+        let Some(t) = (net.templates.iter()).position(|t| Some(&t.name) == name.as_ref()) else {
+            continue;
+        };
+        // An arc by the keys of its ends, its direction and kind.
+        let key = |net: &Net, o: ObjectId, a: &Arc| {
+            (
+                instance_key(net, o, Node::Place(a.place)),
+                instance_key(net, o, Node::Transition(a.transition)),
+                a.direction,
+                a.kind.clone(),
+            )
+        };
+        let wanted = key(net, object, arc);
+        let pattern = &net.templates[t].net;
+        let Some(s) = pattern.arcs.iter().position(|a| {
+            (
+                pattern_node_key(pattern, Node::Place(a.place)),
+                pattern_node_key(pattern, Node::Transition(a.transition)),
+                a.direction,
+                a.kind.clone(),
+            ) == wanted
+        }) else {
+            continue;
+        };
+        let turn = Turn::new(o.rotation);
+        let back = |b: &[f32; 2]| {
+            let v = turn.undo(Vec2::new(b[0], b[1]));
+            [v.x, v.y]
+        };
+        let bends: Vec<[f32; 2]> = arc.bends.objects.iter().map(back).collect();
+        net.templates[t].net.arcs[s].bends.objects = bends;
+        changed = true;
+        // Every instance at once, as `derive` makes them.
+        for j in 0..net.arcs.len() {
+            let Some(root) = (Node::Transition(net.arcs[j].transition).object(net))
+                .and_then(|o| instance_root(net, o))
+                .filter(|r| net.objects[r.0 as usize].template == name)
+            else {
+                continue;
+            };
+            if key(net, root, &net.arcs[j]) == wanted {
+                let turn = Turn::new(net.objects[root.0 as usize].rotation);
+                net.arcs[j].bends.objects =
+                    turned_bends(&net.templates[t].net.arcs[s], turn).objects;
+            }
+        }
+    }
+    changed
+}
+
 /// Makes the arcs of the instance's nodes the template's arcs. Arcs that stay keep their place in
 /// the list.
-fn derive_arcs(net: &mut Net, pattern: &Net, mine: &[Node], counterpart: &HashMap<Node, Node>) {
+fn derive_arcs(
+    net: &mut Net,
+    pattern: &Net,
+    mine: &[Node],
+    counterpart: &HashMap<Node, Node>,
+    turn: Turn,
+) {
     let wanted_from = |a: &Arc| {
         let place = match counterpart.get(&Node::Place(a.place))? {
             Node::Place(p) => *p,
@@ -1012,6 +1110,7 @@ fn derive_arcs(net: &mut Net, pattern: &Net, mine: &[Node], counterpart: &HashMa
         Some(Arc {
             place,
             transition,
+            bends: turned_bends(a, turn),
             ..a.clone()
         })
     };
@@ -1040,6 +1139,7 @@ fn derive_arcs(net: &mut Net, pattern: &Net, mine: &[Node], counterpart: &HashMa
                 if let Some(w) = w.take() {
                     arc.weight = w.weight;
                     arc.weight_symbol = w.weight_symbol;
+                    arc.bends.objects = w.bends.objects;
                 }
                 keep.push(true);
             }
@@ -1193,6 +1293,7 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
             let mut place = net.places[outside.0 as usize].clone();
             place.object = None;
             place.reference = None;
+            place.line = petri_core::LinkLine::default();
             place.role = Some(*next_role);
             place.position = net.places[near.0 as usize].position;
             inputs.push(*next_role);
@@ -1220,6 +1321,7 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
                 place.object = home;
                 place.role = node_role;
                 place.reference = None;
+                place.line = petri_core::LinkLine::default();
                 let at = diagram::place_id(pattern.places.len());
                 match net.places[p.0 as usize].reference {
                     Some(target) if inside(net, target) => references.push((at, target)),
@@ -1307,6 +1409,9 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
     for t in &mut pattern.transitions {
         t.position = [t.position[0] - center.x, t.position[1] - center.y];
     }
+    for arc in &mut pattern.arcs {
+        arc.bends.net = None;
+    }
     tidy_template(&mut template);
     net.templates.push(template);
     net.objects[object.0 as usize].template = Some(name);
@@ -1354,6 +1459,7 @@ pub(crate) fn adopt_linked_copies(net: &mut Net) {
                 Node::Place(p) => {
                     let mut place = net.places[p.0 as usize].clone();
                     place.object = None;
+                    place.line = petri_core::LinkLine::default();
                     if let Some(r) = place.reference
                         && Node::Place(r).object(net) != Some(first)
                     {
@@ -1796,6 +1902,34 @@ mod tests {
         derive_all(&mut net);
         assert_eq!(net, moved);
         net.validate(&ArcKindRegistry::with_builtins()).unwrap();
+    }
+
+    #[test]
+    fn an_arc_bent_in_an_instance_bends_in_every_one_turned_its_way() {
+        let (mut net, cashier, _, _) = bank();
+        let (index, _) = from_object(&mut net, cashier).unwrap();
+        let second = place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+        rotate(&mut net, second, 90.0);
+        let arc_of = |net: &Net, o: ObjectId| {
+            let serve = serve_of(net, o);
+            (net.arcs.iter())
+                .position(|a| a.transition == serve && a.direction == Direction::Output)
+                .unwrap()
+        };
+        let (mine, other) = (arc_of(&net, cashier), arc_of(&net, second));
+        let before = net.clone();
+        net.arcs[mine].bends.objects = vec![[40.0, 30.0]];
+        assert!(adopt_bends(&mut net, &before));
+        assert_eq!(net.arcs[other].bends.objects, [[-30.0, 40.0]]);
+        let bent = net.clone();
+        derive_all(&mut net);
+        assert_eq!(net, bent);
+
+        // In the view of the net it is that instance's own, and stays.
+        net.arcs[mine].bends.net = Some(vec![[0.0, 50.0]]);
+        derive_all(&mut net);
+        assert_eq!(net.arcs[mine].bends.net, Some(vec![[0.0, 50.0]]));
+        assert_eq!(net.arcs[other].bends.net, None);
     }
 
     #[test]

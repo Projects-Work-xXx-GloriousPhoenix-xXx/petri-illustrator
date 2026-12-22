@@ -781,7 +781,7 @@ impl App {
                 .arcs
                 .get(i)
                 .and_then(|a| Node::Transition(a.transition).object(&self.net)),
-            Selection::Object(_) => None,
+            Selection::Object(_) | Selection::Link(_) => None,
         };
         let objects = match home {
             Some(o) => {
@@ -835,7 +835,7 @@ impl App {
                     },
                 ));
             }
-            Selection::Object(_) => return,
+            Selection::Object(_) | Selection::Link(_) => return,
         }
         // Roles are given once the edit is in the template: wait a frame for new nodes.
         let Some(document) = self.stash.as_mut() else {
@@ -928,7 +928,7 @@ impl App {
                 };
                 ("Arc", text)
             }
-            Selection::Object(_) => return,
+            Selection::Object(_) | Selection::Link(_) => return,
         };
         ui.heading(heading);
         ui.label(RichText::new(name).strong());
@@ -940,6 +940,9 @@ impl App {
             .weak(),
         );
         self.describe(ui, selection);
+        if let Selection::Arc(i) = selection {
+            self.arc_line(ui, i);
+        }
 
         // Where an input is connected.
         if let Selection::Node(Node::Place(p)) = selection {
@@ -1024,7 +1027,7 @@ impl App {
                     format!("Weight: {}", arc.weight),
                 ]
             }
-            Selection::Object(_) => Vec::new(),
+            Selection::Object(_) | Selection::Link(_) => Vec::new(),
         };
         for line in lines {
             ui.label(line);
@@ -1063,7 +1066,9 @@ impl App {
             });
         });
         if chosen != current {
-            self.net.places[p.0 as usize].reference = chosen;
+            let place = &mut self.net.places[p.0 as usize];
+            place.reference = chosen;
+            place.line = petri_core::LinkLine::default();
             self.expected = true;
         }
     }

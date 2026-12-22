@@ -39,6 +39,8 @@ pub(crate) enum Selection {
     Node(Node),
     Arc(usize),
     Object(ObjectId),
+    /// The line of the link of this reference place.
+    Link(PlaceId),
 }
 
 pub(crate) fn place_id(index: usize) -> PlaceId {
@@ -143,6 +145,7 @@ impl Selection {
     /// Whether the selected item still exists (after undo, for example).
     pub(crate) fn exists(self, net: &Net) -> bool {
         match self {
+            Self::Link(p) => net.link_end(p).is_some(),
             Self::Node(node) => node.exists(net),
             Self::Arc(index) => index < net.arcs.len(),
             Self::Object(id) => (id.0 as usize) < net.objects.len(),
@@ -195,7 +198,7 @@ pub(crate) fn selected_nodes(net: &Net, items: &[Selection]) -> Vec<Node> {
         let add: Vec<Node> = match *item {
             Selection::Node(n) => vec![n],
             Selection::Object(o) => nodes_within(net, o),
-            Selection::Arc(_) => Vec::new(),
+            Selection::Arc(_) | Selection::Link(_) => Vec::new(),
         };
         for n in add {
             if n.exists(net) && !out.contains(&n) {
@@ -234,6 +237,20 @@ pub(crate) fn frames(net: &Net) -> Vec<Frame> {
     if net.view == petri_core::View::Net {
         return Vec::new();
     }
+    let frames = frames_with(net, &HashMap::new());
+    if frames.iter().all(|f| !f.collapsed) {
+        return frames;
+    }
+    // Then the boxes with room for their ports.
+    let ports = crate::links::drawing(net, &frames).ports;
+    let sizes = (frames.iter().filter(|f| f.collapsed))
+        .map(|f| (f.object, crate::links::box_size(net, f.object, &ports)))
+        .collect();
+    frames_with(net, &sizes)
+}
+
+/// The frames, with boxes of these `sizes`.
+fn frames_with(net: &Net, sizes: &HashMap<ObjectId, Vec2>) -> Vec<Frame> {
     let id = |i: usize| ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
     let depth: Vec<usize> = (0..net.objects.len())
         .map(|i| net.ancestors(id(i)).len())
@@ -256,15 +273,12 @@ pub(crate) fn frames(net: &Net) -> Vec<Frame> {
         }
         let collapsed = net.objects[i].collapsed;
         let (rect, title) = if collapsed {
-            // Tall enough for its ports a grid square apart.
-            #[allow(clippy::cast_precision_loss)]
-            let ports = linked_places(net, object) as f32;
-            let size = Vec2::new(
-                COLLAPSED_SIZE.x,
-                COLLAPSED_SIZE.y.max(FRAME_GRID * (ports + 1.0)),
-            );
-            let min = (bounds.center() - size / 2.0) / FRAME_GRID;
-            let min = Pos2::new(min.x.round(), min.y.round()) * FRAME_GRID;
+            let size = sizes.get(&object).copied().unwrap_or(COLLAPSED_SIZE);
+            // Where a box of the least size lies, grown evenly both ways: boxes in a line stay in
+            // it. An odd grid square goes to the right or down.
+            let min = (bounds.center() - COLLAPSED_SIZE / 2.0) / FRAME_GRID;
+            let grown = ((size - COLLAPSED_SIZE) / (2.0 * FRAME_GRID)).floor();
+            let min = Pos2::new(min.x.round() - grown.x, min.y.round() - grown.y) * FRAME_GRID;
             let rect = Rect::from_min_size(min, size);
             (rect, rect)
         } else {
@@ -302,147 +316,12 @@ pub(crate) fn frames(net: &Net) -> Vec<Frame> {
     frames
 }
 
-/// A place of a collapsed object that is linked to a place outside it (a reference to it, or the
-/// place it refers to): drawn on the edge of the box, on the side facing what it is linked to.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Port {
-    pub(crate) place: PlaceId,
-    /// The place's name; with its object's when another port of the box has the same name.
-    pub(crate) label: String,
-    pub(crate) at: Pos2,
-    /// Out of the box, across its edge.
-    pub(crate) outward: Vec2,
-}
-
-/// Places linked by a reference: (the reference, the place it refers to).
+/// Places linked by a reference: (the reference, the place its line goes to: the one it stands
+/// for, or another standing for the same).
 pub(crate) fn links(net: &Net) -> impl Iterator<Item = (PlaceId, PlaceId)> + '_ {
-    net.places
-        .iter()
-        .enumerate()
-        .filter_map(|(i, p)| p.reference.map(|t| (place_id(i), t)))
-}
-
-/// How many places in object `o` (at any depth) are linked to places outside it.
-fn linked_places(net: &Net, o: ObjectId) -> usize {
-    let inside = |p: PlaceId| Node::Place(p).object(net).is_some_and(|m| net.within(m, o));
-    let mut places: Vec<PlaceId> = Vec::new();
-    for (a, b) in links(net) {
-        for (p, other) in [(a, b), (b, a)] {
-            if inside(p) && !inside(other) && !places.contains(&p) {
-                places.push(p);
-            }
-        }
-    }
-    places.len()
-}
-
-/// Ports of the collapsed objects among `frames`.
-pub(crate) fn ports(net: &Net, frames: &[Frame]) -> Vec<Port> {
-    let boxes: HashMap<ObjectId, Rect> = frames
-        .iter()
-        .filter(|f| f.collapsed)
-        .map(|f| (f.object, f.rect))
-        .collect();
-    // Where a node is seen: itself, or the box it is folded into.
-    let seen = |p: PlaceId| {
-        let node = Node::Place(p);
-        node.folded_into(net)
-            .and_then(|o| boxes.get(&o))
-            .map_or(node.position(net), |r| r.center())
-    };
-    // Each port and the points it is linked to.
-    let mut partners: Vec<(ObjectId, PlaceId, Vec<Pos2>)> = Vec::new();
-    for (a, b) in links(net) {
-        let (oa, ob) = (
-            Node::Place(a).folded_into(net),
-            Node::Place(b).folded_into(net),
-        );
-        if oa == ob {
-            continue;
-        }
-        for (mine, other, object) in [(a, b, oa), (b, a, ob)] {
-            let Some(object) = object.filter(|o| boxes.contains_key(o)) else {
-                continue;
-            };
-            match partners.iter_mut().find(|(_, p, _)| *p == mine) {
-                Some((_, _, points)) => points.push(seen(other)),
-                None => partners.push((object, mine, vec![seen(other)])),
-            }
-        }
-    }
-    // A side of the box for each (0 left, 1 right, 2 top, 3 bottom), and where along it.
-    let mut sides: HashMap<(ObjectId, u8), Vec<(f32, PlaceId)>> = HashMap::new();
-    for (object, place, points) in partners {
-        let rect = boxes[&object];
-        #[allow(clippy::cast_precision_loss)]
-        let toward = points.iter().fold(Vec2::ZERO, |s, p| s + p.to_vec2()) / points.len() as f32;
-        let d = toward.to_pos2() - rect.center();
-        let half = rect.size() / 2.0;
-        // On the left or the right unless what it links to is well above or below.
-        let (side, along) = if d.y.abs() - half.y <= 2.0 * (d.x.abs() - half.x).max(0.0) {
-            (u8::from(d.x > 0.0), toward.y)
-        } else {
-            (2 + u8::from(d.y > 0.0), toward.x)
-        };
-        sides
-            .entry((object, side))
-            .or_default()
-            .push((along, place));
-    }
-    let mut ports = Vec::new();
-    for ((object, side), mut places) in sides {
-        let rect = boxes[&object];
-        places.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)));
-        #[allow(clippy::cast_precision_loss)]
-        let n = places.len() as f32;
-        for (k, (_, place)) in places.into_iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let t = (k as f32 + 1.0) / (n + 1.0);
-            let (at, outward) = match side {
-                0 => (
-                    Pos2::new(rect.min.x, rect.min.y + rect.height() * t),
-                    -Vec2::X,
-                ),
-                1 => (
-                    Pos2::new(rect.max.x, rect.min.y + rect.height() * t),
-                    Vec2::X,
-                ),
-                2 => (
-                    Pos2::new(rect.min.x + rect.width() * t, rect.min.y),
-                    -Vec2::Y,
-                ),
-                _ => (
-                    Pos2::new(rect.min.x + rect.width() * t, rect.max.y),
-                    Vec2::Y,
-                ),
-            };
-            let label = net.place_name(place).to_owned();
-            ports.push(Port {
-                place,
-                label,
-                at,
-                outward,
-            });
-        }
-    }
-    ports.sort_by_key(|p| p.place.0);
-    // Ports of one box with one name: by the object of their place.
-    let owners: Vec<Option<ObjectId>> = ports
-        .iter()
-        .map(|p| Node::Place(p.place).object(net))
-        .collect();
-    let clash: Vec<bool> = (0..ports.len())
-        .map(|i| {
-            (0..ports.len())
-                .any(|j| j != i && owners[j] == owners[i] && ports[j].label == ports[i].label)
-        })
-        .collect();
-    for (port, clash) in ports.iter_mut().zip(clash) {
-        if clash {
-            port.label = net.qualified_place_name(port.place);
-        }
-    }
-    ports
+    (0..net.places.len())
+        .map(place_id)
+        .filter_map(|p| Some((p, net.link_end(p)?)))
 }
 
 /// The object whose name band (or collapsed box) is at `p`; the topmost one.
@@ -531,11 +410,14 @@ fn join(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
     for place in &mut net.places {
         if place.reference == Some(from) {
             place.reference = Some(to);
+            // Its line stays where it went.
+            place.line.to = place.line.to.or(Some(from));
         }
     }
     let same_name = net.places[to.0 as usize].name == net.places[from.0 as usize].name;
     let a = &mut net.places[from.0 as usize];
     a.reference = Some(to);
+    a.line = petri_core::LinkLine::default();
     a.initial_tokens = 0;
     a.tokens_symbol = None;
     if same_name {
@@ -547,28 +429,40 @@ fn join(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
     }
 }
 
-/// Whether the priority of `t` decides a conflict: another transition with a different priority
-/// takes tokens from a place `t` takes from (the same place through reference places too).
+/// Pairs of a transition `mine` holds and another one that takes tokens from the same place (the
+/// same through reference places too): they may compete.
+fn rivals(net: &Net, mine: impl Fn(TransitionId) -> bool) -> Vec<(TransitionId, TransitionId)> {
+    let takes = |a: &&Arc| a.direction == Direction::Input && a.kind == "standard";
+    let mut pairs = Vec::new();
+    for a in net.arcs.iter().filter(takes).filter(|a| mine(a.transition)) {
+        let place = net.resolve(a.place);
+        for b in net.arcs.iter().filter(takes) {
+            if b.transition != a.transition && net.resolve(b.place) == place {
+                pairs.push((a.transition, b.transition));
+            }
+        }
+    }
+    pairs
+}
+
+/// Whether the priority of `t` decides a conflict: a transition with a different priority takes
+/// tokens from a place `t` takes from, and the priorities of their objects do not decide first.
 pub(crate) fn priority_decides(net: &Net, t: TransitionId) -> bool {
-    let takes = |a: &Arc| a.direction == Direction::Input && a.kind == "standard";
-    let Some(own) = net.transitions.get(t.0 as usize).map(|x| x.priority) else {
+    let own = |t: TransitionId| net.transitions.get(t.0 as usize).map(|x| x.priority);
+    rivals(net, |x| x == t)
+        .into_iter()
+        .any(|(a, b)| net.object_priority(a) == net.object_priority(b) && own(a) != own(b))
+}
+
+/// Whether the priority of object `o` decides a conflict: a transition of an object with a
+/// different priority (or of none) takes tokens from a place one of its own takes from.
+pub(crate) fn object_priority_decides(net: &Net, o: ObjectId) -> bool {
+    // Without a priority anywhere, nothing to look for.
+    if net.objects.iter().all(|x| x.priority == 0) {
         return false;
-    };
-    let mine: Vec<PlaceId> = net
-        .arcs
-        .iter()
-        .filter(|a| a.transition == t && takes(a))
-        .map(|a| net.resolve(a.place))
-        .collect();
-    net.arcs.iter().any(|a| {
-        a.transition != t
-            && takes(a)
-            && mine.contains(&net.resolve(a.place))
-            && net
-                .transitions
-                .get(a.transition.0 as usize)
-                .is_some_and(|x| x.priority != own)
-    })
+    }
+    let mine = |t: TransitionId| Node::Transition(t).object(net) == Some(o);
+    (rivals(net, mine).into_iter()).any(|(a, b)| net.object_priority(a) != net.object_priority(b))
 }
 
 /// What drawing a line from one place to another did. Places are linked through reference
@@ -584,7 +478,9 @@ pub(crate) enum Link {
     BothReal,
     /// Two places of their own that both have tokens: nothing changed.
     BothMarked,
-    /// The same place, or a reference to it already.
+    /// The two were one place already: the line of `reference` now goes to `place`.
+    Redrawn { reference: PlaceId, place: PlaceId },
+    /// The same place, or joined by a line already.
     Already,
 }
 
@@ -599,13 +495,31 @@ pub(crate) fn link(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
         (false, true) => (to, from),
     };
     if reference == target || net.resolve(reference) == target {
-        return Link::Already;
+        return match net.draw_link(from, to) {
+            Some(reference) => Link::Redrawn {
+                reference,
+                place: net.link_end(reference).unwrap_or(target),
+            },
+            None => Link::Already,
+        };
     }
-    net.places[reference.0 as usize].reference = Some(target);
+    // Between two references, to the one the line was drawn to.
+    connect_reference(net, reference, if reference == from { to } else { target });
     Link::Linked {
         reference,
         place: target,
     }
+}
+
+/// Makes `reference` stand for the place `to` is or stands for, with its line to `to`.
+pub(crate) fn connect_reference(net: &mut Net, reference: PlaceId, to: PlaceId) {
+    let target = net.resolve(to);
+    let place = &mut net.places[reference.0 as usize];
+    place.reference = Some(target);
+    place.line = petri_core::LinkLine {
+        to: (to != target && to != reference).then_some(to),
+        ..petri_core::LinkLine::default()
+    };
 }
 
 /// Copies object `o` with its nodes and the arcs between them, moved by `offset`, as a new
@@ -659,6 +573,8 @@ pub(crate) struct ArcPath {
     pub(crate) points: Vec<Pos2>,
     /// Unit vector of the arc's direction where it reaches its target.
     pub(crate) end_direction: Vec2,
+    /// Unit vector of its direction at the label.
+    pub(crate) label_direction: Vec2,
     /// Point to put the weight label at.
     pub(crate) label: Pos2,
 }
@@ -736,8 +652,13 @@ pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
                 return ArcPath {
                     points: Vec::new(),
                     end_direction: Vec2::X,
+                    label_direction: Vec2::X,
                     label: source.center(),
                 };
+            }
+            let bends = bends(net, arc);
+            if !bends.is_empty() {
+                return bent_path(source, target, &bends);
             }
             // Shift sideways relative to place → transition, so opposite arcs do not cancel out.
             let place = Node::Place(arc.place).position(net);
@@ -746,6 +667,111 @@ pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
             path_between(source, target, normal * offset)
         })
         .collect()
+}
+
+/// The points `arc` bends at in the view shown. None where an end is in a folded object.
+pub(crate) fn bends(net: &Net, arc: &Arc) -> Vec<Pos2> {
+    let transition = Node::Transition(arc.transition);
+    let folded = |n: Node| n.folded_into(net).is_some();
+    if folded(transition) || folded(Node::Place(arc.place)) {
+        return Vec::new();
+    }
+    let from = transition.position(net);
+    (arc.bends.get(net.view).iter())
+        .map(|b| from + Vec2::new(b[0], b[1]))
+        .collect()
+}
+
+/// Changes the points arc `index` bends at in the view shown.
+pub(crate) fn set_bends(net: &mut Net, index: usize, points: &[Pos2]) {
+    let Some(arc) = net.arcs.get(index) else {
+        return;
+    };
+    let from = Node::Transition(arc.transition).position(net);
+    let steps = points.iter().map(|&p| p - from).map(|d| [d.x, d.y]);
+    let steps = steps.collect();
+    let view = net.view;
+    *net.arcs[index].bends.get_mut(view) = steps;
+}
+
+/// Adds a bend at `p` to arc `index`, in the part of its line nearest to `p`. Returns its index.
+pub(crate) fn add_bend(net: &mut Net, path: &ArcPath, index: usize, p: Pos2) -> Option<usize> {
+    let (part, _) = (path.points.windows(2))
+        .map(|w| geometry::distance_to_segment(p, w[0], w[1]))
+        .enumerate()
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let mut points = bends(net, net.arcs.get(index)?);
+    let part = part.min(points.len());
+    points.insert(part, p);
+    set_bends(net, index, &points);
+    Some(part)
+}
+
+/// Drops bend `bend` of arc `index` where it hardly bends the line.
+pub(crate) fn tidy_bend(net: &mut Net, index: usize, bend: usize) {
+    let paths = arc_paths(net);
+    if let Some(path) = paths.get(index)
+        && let Some(&[before, at, after]) =
+            (path.points.get(bend..bend + 3)).and_then(|w| w.first_chunk())
+        && geometry::distance_to_segment(at, before, after) < 4.0
+    {
+        remove_bend(net, index, bend);
+    }
+}
+
+pub(crate) fn remove_bend(net: &mut Net, index: usize, bend: usize) {
+    let Some(arc) = net.arcs.get(index) else {
+        return;
+    };
+    let mut points = bends(net, arc);
+    if bend < points.len() {
+        points.remove(bend);
+        set_bends(net, index, &points);
+    }
+}
+
+/// Before `nodes` move by `by`: the bends of an arc whose transition moves without its place stay
+/// where they are. Those of an arc moved whole go along.
+pub(crate) fn hold_bends(net: &mut Net, nodes: &[Node], by: Vec2) {
+    let view = net.view;
+    let shown = |net: &Net, p: PlaceId| {
+        if view == petri_core::View::Net {
+            net.resolve(p)
+        } else {
+            p
+        }
+    };
+    for i in 0..net.arcs.len() {
+        let (place, transition) = (net.arcs[i].place, net.arcs[i].transition);
+        if net.arcs[i].bends.get(view).is_empty()
+            || !nodes.contains(&Node::Transition(transition))
+            || nodes.contains(&Node::Place(shown(net, place)))
+        {
+            continue;
+        }
+        for b in net.arcs[i].bends.get_mut(view) {
+            *b = [b[0] - by.x, b[1] - by.y];
+        }
+    }
+}
+
+/// A line through `bends`, from the edge of the source to the edge of the target.
+fn bent_path(source: NodeShape, target: NodeShape, bends: &[Pos2]) -> ArcPath {
+    let (a, b) = (source.center(), target.center());
+    let (first, last) = (bends[0], bends[bends.len() - 1]);
+    let start = (source.exit_along(a, (first - a).normalized())).unwrap_or(a);
+    let dir = (b - last).normalized();
+    let end = target.exit_along(b, -dir).unwrap_or(b);
+    let mut points = vec![start];
+    points.extend(bends);
+    points.push(end);
+    let (label, label_direction) = geometry::middle(&points).unwrap_or((start, dir));
+    ArcPath {
+        points,
+        end_direction: dir,
+        label_direction,
+        label,
+    }
 }
 
 fn path_between(source: NodeShape, target: NodeShape, shift: Vec2) -> ArcPath {
@@ -758,6 +784,7 @@ fn path_between(source: NodeShape, target: NodeShape, shift: Vec2) -> ArcPath {
     ArcPath {
         points: vec![start, end],
         end_direction: dir,
+        label_direction: dir,
         label: start.lerp(end, 0.5),
     }
 }
@@ -865,6 +892,7 @@ pub(crate) fn reverse(net: &mut Net, index: usize) -> bool {
     }
     let arc = &mut net.arcs[index];
     arc.direction = direction;
+    arc.bends.reverse();
     arc.kind = "standard".to_owned();
     arc.weight = arc.weight.saturating_abs().max(1);
     true
@@ -891,7 +919,7 @@ pub(crate) fn delete_all(net: &mut Net, items: &[Selection]) {
                     .map(|i| ObjectId(u32::try_from(i).unwrap_or(u32::MAX)))
                     .filter(|&x| net.within(x, o)),
             ),
-            Selection::Node(_) => {}
+            Selection::Node(_) | Selection::Link(_) => {}
         }
     }
     // Highest index first, so that removing one does not shift the ones still to remove.
@@ -990,6 +1018,15 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
                     .copied()
                     .unwrap_or(PlaceId(OUTSIDE | target.0)),
             );
+            // A line to a place that is not copied goes to the one stood for.
+            if let Some(to) = place.line.to {
+                match places.get(&to) {
+                    Some(&copy) => place.line.to = Some(copy),
+                    None => place.line = petri_core::LinkLine::default(),
+                }
+            } else if !places.contains_key(&target) {
+                place.line = petri_core::LinkLine::default();
+            }
         }
     }
     // The parameters its fields are bound to go with it, for pasting into another net.
@@ -1074,8 +1111,16 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
             free_name(&place.name, net.places.iter().map(|p| p.name.as_str()))
         };
         let object = object(place.object, net);
+        let mut line = place.line.clone();
+        line.to = line.to.map(|p| place_id(place_base + p.0 as usize));
+        for route in [&mut line.objects, &mut line.folded] {
+            for bend in &mut route.bends {
+                *bend = shifted(*bend);
+            }
+        }
         net.places.push(petri_core::Place {
             name,
+            line,
             position: shifted(place.position),
             layouts: petri_core::Layouts::default(),
             reference,
@@ -1581,20 +1626,37 @@ mod tests {
     #[test]
     fn a_folded_object_shows_its_linked_places_as_ports_facing_their_links() {
         let (mut net, source, server, queue, reference) = shop();
-        assert!(ports(&net, &frames(&net)).is_empty());
+        let ports = |net: &Net| crate::links::drawing(net, &frames(net)).ports;
+        assert!(ports(&net).is_empty());
         net.objects[server.0 as usize].collapsed = true;
-        let ports_now = ports(&net, &frames(&net));
+        let ports_now = ports(&net);
         assert_eq!(ports_now.len(), 1);
         // The reference, on the left of the box: its place is to the left.
         assert_eq!(ports_now[0].place, reference);
         assert_eq!(ports_now[0].outward, -Vec2::X);
         net.objects[source.0 as usize].collapsed = true;
         let frames = frames(&net);
-        let ports = ports(&net, &frames);
+        let ports = ports(&net);
         assert_eq!(ports.len(), 2);
         let queue_port = ports.iter().find(|p| p.place == queue).unwrap();
         assert_eq!(queue_port.outward, Vec2::X);
         assert_eq!(queue_port.at.x, frames[0].rect.max.x);
+    }
+
+    #[test]
+    fn an_objects_priority_decides_before_those_of_its_transitions() {
+        let (mut net, source, server, queue, reference) = shop();
+        let own = net.add_transition("Other", 5);
+        Node::Transition(own).set_object(&mut net, Some(source));
+        net.add_input(queue, own, 1, "standard");
+        let takes = net.add_transition("Take", 1);
+        Node::Transition(takes).set_object(&mut net, Some(server));
+        net.add_input(reference, takes, 1, "standard");
+        assert!(priority_decides(&net, own));
+        assert!(!object_priority_decides(&net, source));
+        net.objects[server.0 as usize].priority = 1;
+        assert!(object_priority_decides(&net, source) && object_priority_decides(&net, server));
+        assert!(net.object_priority(takes) > net.object_priority(own));
     }
 
     #[test]
@@ -1804,6 +1866,7 @@ mod unfinished_tests {
             weight: 1,
             kind: kind.to_owned(),
             weight_symbol: None,
+            bends: petri_core::ArcBends::default(),
         }
     }
 

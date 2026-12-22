@@ -231,6 +231,83 @@ impl Layouts {
     }
 }
 
+/// A side of an object's box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// Where on an object's box a line ends: the side, and how far from its middle (down or to the
+/// right, in diagram units).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PortSpot {
+    pub side: Side,
+    pub along: f32,
+}
+
+/// The way of a link's line in one view.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Route {
+    /// The points it bends at, from the reference place on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bends: Vec<[f32; 2]>,
+    /// Where it leaves the box the reference place is folded into; chosen by the program if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<PortSpot>,
+    /// Where it reaches the box of the place at its other end; chosen by the program if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<PortSpot>,
+}
+
+impl Route {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How the link of a reference place is drawn. The firing rules do not use it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LinkLine {
+    /// The place its line goes to: another place standing for the same one. The place it stands
+    /// for if none (see [`Net::link_end`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<PlaceId>,
+    /// Its way in the view of the objects.
+    #[serde(default, skip_serializing_if = "Route::is_empty")]
+    pub objects: Route,
+    /// Its way in the folded view.
+    #[serde(default, skip_serializing_if = "Route::is_empty")]
+    pub folded: Route,
+}
+
+impl LinkLine {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The way in `view`. The view of the net draws no links; it has the way of the objects.
+    #[must_use]
+    pub fn route(&self, view: View) -> &Route {
+        match view {
+            View::Folded => &self.folded,
+            View::Net | View::Objects => &self.objects,
+        }
+    }
+
+    pub fn route_mut(&mut self, view: View) -> &mut Route {
+        match view {
+            View::Folded => &mut self.folded,
+            View::Net | View::Objects => &mut self.objects,
+        }
+    }
+}
+
 /// A place and its initial number of tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -255,6 +332,9 @@ pub struct Place {
     /// another object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<PlaceId>,
+    /// For a reference place: how its link is drawn.
+    #[serde(default, skip_serializing_if = "LinkLine::is_empty")]
+    pub line: LinkLine,
     /// In an instance of a template: which node of the template this is. Nodes with the same
     /// role, in objects with the same role (see [`PetriObject::role`]), in instances of one
     /// template correspond.
@@ -437,9 +517,52 @@ pub enum Direction {
     Output,
 }
 
+/// The points an arc's line bends at, from its source on, each as a step from its transition: so
+/// they go along with it wherever its object is drawn. The firing rules do not use them.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ArcBends {
+    /// In the views of the objects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<[f32; 2]>,
+    /// In the view of the net; as in those of the objects if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<Vec<[f32; 2]>>,
+}
+
+impl ArcBends {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    #[must_use]
+    pub fn get(&self, view: View) -> &[[f32; 2]] {
+        match (view, &self.net) {
+            (View::Net, Some(net)) => net,
+            _ => &self.objects,
+        }
+    }
+
+    /// Those of `view`, to change: the view of the net gets its own.
+    pub fn get_mut(&mut self, view: View) -> &mut Vec<[f32; 2]> {
+        match view {
+            View::Net => self.net.get_or_insert_with(|| self.objects.clone()),
+            View::Objects | View::Folded => &mut self.objects,
+        }
+    }
+
+    /// Turns their order around, for the arc turned around.
+    pub fn reverse(&mut self) {
+        self.objects.reverse();
+        if let Some(net) = &mut self.net {
+            net.reverse();
+        }
+    }
+}
+
 /// An arc between a place and a transition. Its meaning is given by `kind`, an id in an
 /// [`ArcKindRegistry`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Arc {
     pub place: PlaceId,
     pub transition: TransitionId,
@@ -450,6 +573,9 @@ pub struct Arc {
     /// The symbol its weight is bound to (see [`Net::apply_symbols`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_symbol: Option<String>,
+    /// The points its line bends at.
+    #[serde(default, skip_serializing_if = "ArcBends::is_empty")]
+    pub bends: ArcBends,
 }
 
 /// Number of tokens in each place, indexed by [`PlaceId`].
@@ -532,6 +658,7 @@ impl Net {
             label: LabelPosition::Auto,
             object: None,
             reference: None,
+            line: LinkLine::default(),
             role: None,
             tokens_symbol: None,
         });
@@ -602,6 +729,11 @@ impl Net {
         for place in &mut self.places {
             match &mut place.reference {
                 Some(r) if *r == id => place.reference = None,
+                Some(r) if *r > id => r.0 -= 1,
+                _ => {}
+            }
+            match &mut place.line.to {
+                Some(r) if *r == id => place.line = LinkLine::default(),
                 Some(r) if *r > id => r.0 -= 1,
                 _ => {}
             }
@@ -715,6 +847,67 @@ impl Net {
             .unwrap_or(place)
     }
 
+    /// The place the line of reference place `place` goes to: the one chosen
+    /// ([`LinkLine::to`]) if it stands for the same place and the lines from it lead on to that
+    /// place, else the place itself. `None` for a place of its own.
+    #[must_use]
+    pub fn link_end(&self, place: PlaceId) -> Option<PlaceId> {
+        let first = self.places.get(place.0 as usize)?;
+        let target = first.reference?;
+        let Some(chosen) = first.line.to else {
+            return Some(target);
+        };
+        let alike = |p: PlaceId| (p.0 as usize) < self.places.len() && self.resolve(p) == target;
+        let mut at = chosen;
+        for _ in 0..self.places.len() {
+            if at == target {
+                return Some(chosen);
+            }
+            if at == place || !alike(at) {
+                break;
+            }
+            // A line to a place that no longer fits goes to the place itself.
+            at = self.places[at.0 as usize]
+                .line
+                .to
+                .filter(|&next| alike(next))
+                .unwrap_or(target);
+        }
+        Some(target)
+    }
+
+    /// Draws the link between `a` and `b`, which stand for the same place, as a line from one to
+    /// the other, instead of the line `a` (or, where that would cut both off, `b`) had. Returns
+    /// the reference place whose line changed, or `None` if they are joined by a line already or
+    /// are not the same place.
+    pub fn draw_link(&mut self, a: PlaceId, b: PlaceId) -> Option<PlaceId> {
+        let target = self.resolve(a);
+        if a == b || self.resolve(b) != target {
+            return None;
+        }
+        if self.link_end(a) == Some(b) || self.link_end(b) == Some(a) {
+            return None;
+        }
+        // Whether the lines from `b` lead through `a`.
+        let mut at = b;
+        let mut through = a == target;
+        for _ in 0..self.places.len() {
+            match self.link_end(at) {
+                Some(next) if !through => {
+                    through = next == a;
+                    at = next;
+                }
+                _ => break,
+            }
+        }
+        let (reference, to) = if through { (b, a) } else { (a, b) };
+        self.places.get_mut(reference.0 as usize)?.line = LinkLine {
+            to: (to != target).then_some(to),
+            ..LinkLine::default()
+        };
+        Some(reference)
+    }
+
     /// The priority of the object `t` belongs to; 0 outside objects.
     #[must_use]
     pub fn object_priority(&self, t: TransitionId) -> i64 {
@@ -788,6 +981,7 @@ impl Net {
             weight,
             kind: kind.to_owned(),
             weight_symbol: None,
+            bends: ArcBends::default(),
         });
     }
 
@@ -800,6 +994,7 @@ impl Net {
             weight,
             kind: "standard".to_owned(),
             weight_symbol: None,
+            bends: ArcBends::default(),
         });
     }
 
@@ -1264,6 +1459,7 @@ mod tests {
             weight: 1,
             kind: "inhibitor".into(),
             weight_symbol: None,
+            bends: ArcBends::default(),
         });
         assert_eq!(
             net.validate(&registry),

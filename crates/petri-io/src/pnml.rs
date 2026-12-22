@@ -294,6 +294,24 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         }
         place_ids.insert(reference, place);
     }
+    // The lines of the links, once every place they may go to is known.
+    for node in nodes.iter().filter(|n| n.has_tag_name("referencePlace")) {
+        let Some(&place) = node.attribute("id").and_then(|id| place_ids.get(id)) else {
+            continue;
+        };
+        let line = tool_value(*node, OURS, "link")
+            .and_then(|v| serde_json::from_str::<petri_core::LinkLine>(&v).ok());
+        if let Some(mut line) = line {
+            let chosen = line.to.is_some();
+            line.to = line
+                .to
+                .and_then(|p| place_ids.get(format!("p{}", p.0).as_str()).copied());
+            // Its bends are those of the line to that place.
+            if chosen == line.to.is_some() {
+                net.places[place.0 as usize].line = line;
+            }
+        }
+    }
 
     for node in nodes.iter().filter(|n| n.has_tag_name("transition")) {
         let Some(id) = node.attribute("id") else {
@@ -449,6 +467,10 @@ fn read_arc(
         .filter(|v| !v.is_empty())
         .or_else(|| symbol_name(node, "multiplicityParameter"));
 
+    let bends: petri_core::ArcBends = tool_value(node, OURS, "bends")
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default();
+
     match (
         places.get(source),
         transitions.get(target),
@@ -466,6 +488,7 @@ fn read_arc(
             net.add_input(place, transition, weight, &kind);
             if let Some(arc) = net.arcs.last_mut() {
                 arc.weight_symbol = weight_symbol;
+                arc.bends = bends;
             }
         }
         (_, _, Some(&transition), Some(&place)) => {
@@ -478,6 +501,7 @@ fn read_arc(
             net.add_output(transition, place, weight.max(1));
             if let Some(arc) = net.arcs.last_mut() {
                 arc.weight_symbol = weight_symbol;
+                arc.bends = bends;
             }
         }
         _ => {
@@ -924,6 +948,11 @@ fn write_page(
                 ));
             }
         }
+        if !arc.bends.is_empty()
+            && let Ok(json) = serde_json::to_string(&arc.bends)
+        {
+            own.push(format!("<bends>{}</bends>", escape(&json)));
+        }
         for (header, lines) in [(pobj, paint), (ours, own)] {
             if !lines.is_empty() {
                 line(4, header);
@@ -960,6 +989,11 @@ fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ou
             .then(|| format!("<label>{}</label>", kebab_name(&place.label))),
         place.role.map(|r| format!("<role>{r}</role>")),
         layouts_extra(&place.layouts),
+        // Places in it by their number, as in the ids `p…` of this file.
+        (place.reference.is_some() && !place.line.is_empty())
+            .then(|| serde_json::to_string(&place.line).ok())
+            .flatten()
+            .map(|v| format!("<link>{}</link>", escape(&v))),
     ];
     if extras.iter().any(Option::is_some) {
         line(4, ours);
@@ -1519,5 +1553,49 @@ mod tests {
         assert_eq!(back.net.templates, net.templates);
         assert_eq!(back.net.objects, net.objects);
         assert_eq!(back.net.transitions, net.transitions);
+    }
+
+    #[test]
+    fn the_line_of_a_link_survives_whatever_order_the_places_come_in() {
+        use petri_core::{PortSpot, Side};
+        let mut net = Net::new("links");
+        let first = net.add_place("", 0);
+        let second = net.add_place("", 0);
+        let store = net.add_place("Store", 1);
+        for (i, name) in ["A", "B", "C"].iter().enumerate() {
+            let o = net.add_object(*name, 0);
+            net.places[i].object = Some(o);
+        }
+        for r in [first, second] {
+            net.places[r.0 as usize].reference = Some(store);
+        }
+        assert_eq!(net.draw_link(first, second), Some(first));
+        let line = &mut net.places[first.0 as usize].line;
+        line.folded.bends = vec![[10.0, 20.0]];
+        line.folded.from = Some(PortSpot {
+            side: Side::Top,
+            along: -30.0,
+        });
+        let back = from_pnml(&to_pnml(&net)).unwrap().net;
+        let i = (back.places.iter())
+            .position(|p| p.line.to.is_some())
+            .unwrap();
+        let end = back.link_end(PlaceId(index(i))).unwrap();
+        assert_eq!(back.places[end.0 as usize].object, Some(ObjectId(1)));
+        assert_eq!(back.places[i].line.folded, net.places[0].line.folded);
+    }
+
+    #[test]
+    fn the_bends_of_arcs_both_ways_survive() {
+        let mut net = Net::new("bends");
+        let p = net.add_place("P", 1);
+        let t = net.add_transition("T", 0);
+        net.add_input(p, t, 1, "standard");
+        net.add_output(t, p, 1);
+        net.arcs[0].bends.objects = vec![[-20.0, 40.5], [10.0, 0.0]];
+        net.arcs[1].bends.net = Some(vec![[0.0, -60.0]]);
+        let back = from_pnml(&to_pnml(&net)).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert_eq!(back.net.arcs, net.arcs);
     }
 }

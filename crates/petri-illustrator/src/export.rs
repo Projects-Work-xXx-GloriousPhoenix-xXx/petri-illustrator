@@ -572,6 +572,11 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
     let targets: Vec<petri_core::PlaceId> = net.arcs.iter().map(|a| net.resolve(a.place)).collect();
     for (arc, place) in net.arcs.iter_mut().zip(targets) {
         arc.place = place;
+        // Drawn as a plain net: with the bends of the view it was in, whatever it shows then.
+        arc.bends = petri_core::ArcBends {
+            objects: arc.bends.get(model.view).to_vec(),
+            net: None,
+        };
     }
     let references: Vec<petri_core::PlaceId> = net
         .places
@@ -1681,5 +1686,17 @@ mod tests {
         );
         assert_eq!(file_name(&["bank", ""], "png"), "bank.png");
         assert_eq!(file_name(&["", ""], "png"), "net.png");
+    }
+
+    #[test]
+    fn the_picture_of_the_net_has_the_bends_of_its_view() {
+        let mut net = petri_core::Net::new("bends");
+        let p = net.add_place("P", 1);
+        let t = net.add_transition("T", 0);
+        net.add_input(p, t, 1, "standard");
+        net.arcs[0].bends.net = Some(vec![[-50.0, 40.0]]);
+        assert!(fused(&net).arcs[0].bends.objects.is_empty());
+        net.view = petri_core::View::Net;
+        assert_eq!(fused(&net).arcs[0].bends.objects, [[-50.0, 40.0]]);
     }
 }

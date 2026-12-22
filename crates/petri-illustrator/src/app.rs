@@ -127,6 +127,8 @@ pub(crate) struct App {
     pub(crate) selection: Vec<Selection>,
     /// Nodes being dragged, with where each started.
     pub(crate) moving: Vec<(Node, egui::Pos2)>,
+    /// The parts of links\' lines being dragged (see [`crate::canvas::Drag::Link`]).
+    pub(crate) link_drag: Vec<(PlaceId, crate::links::Handle)>,
     /// What the canvas showed when last made consistent with the templates.
     pub(crate) synced: Net,
     /// The template shown on the canvas (its index), or `None` for the net.
@@ -198,6 +200,7 @@ impl Default for App {
             arc_kind: "standard",
             selection: Vec::new(),
             moving: Vec::new(),
+            link_drag: Vec::new(),
             synced: Net::default(),
             tab: None,
             stash: None,
@@ -377,6 +380,7 @@ impl App {
         crate::templates::derive_all(&mut net);
         // A model opens folded: its objects first.
         if !net.objects.is_empty() {
+            crate::views::mend_folded(&mut net);
             crate::views::show(&mut net, petri_core::View::Folded);
             crate::templates::derive_all(&mut net);
         }
@@ -652,7 +656,8 @@ impl App {
         crate::views::follow_references(&mut self.net);
         // A node of an instance dragged apart from the rest moves in its template.
         let adopted = crate::templates::adopt_moves(&mut self.net, &self.synced);
-        let expected = expected || adopted;
+        let bent = crate::templates::adopt_bends(&mut self.net, &self.synced);
+        let expected = expected || adopted || bent;
         let before = self.net.clone();
         let arcs: Vec<_> = self
             .selection
@@ -671,6 +676,10 @@ impl App {
                 .filter_map(|s| match *s {
                     Selection::Node(n) => removed.remap(n).map(Selection::Node),
                     Selection::Object(o) => removed.remap_object(o).map(Selection::Object),
+                    Selection::Link(p) => match removed.remap(Node::Place(p))? {
+                        Node::Place(p) => Some(Selection::Link(p)),
+                        Node::Transition(_) => None,
+                    },
                     Selection::Arc(_) => None,
                 })
                 .collect();
@@ -806,7 +815,7 @@ impl App {
     }
 
     /// The selected item, if exactly one is selected.
-    fn single(&self) -> Option<Selection> {
+    pub(crate) fn single(&self) -> Option<Selection> {
         match self.selection.as_slice() {
             [only] => Some(*only),
             _ => None,
@@ -1112,6 +1121,7 @@ impl App {
             return;
         }
         crate::views::show(&mut self.net, view);
+        self.link_drag.clear();
         crate::templates::derive_all(&mut self.net);
         crate::views::follow_references(&mut self.net);
         self.synced = self.net.clone();
@@ -1208,6 +1218,7 @@ impl App {
                 ui.end_row();
             });
             crate::symbols_ui::parameters_section(ui, &mut self.net);
+            self.object_priorities(ui);
         }
         ui.label(format!(
             "{} places, {} transitions, {} arcs",
@@ -1292,6 +1303,10 @@ impl App {
                     .clicked()
             }
             Selection::Object(o) => self.object_properties(ui, o),
+            Selection::Link(r) => {
+                self.link_properties(ui, r);
+                false
+            }
             Selection::Node(Node::Transition(id)) => {
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
@@ -1516,6 +1531,7 @@ impl App {
                         delete_arc = true;
                     }
                 });
+                self.arc_line(ui, index);
                 delete_arc
             }
         };
@@ -1566,7 +1582,121 @@ impl App {
         }
     }
 
-    /// The template of object `o`: its instances, and adding or leaving them.
+    /// The priorities of all objects in one list, to set them against each other.
+    fn object_priorities(&mut self, ui: &mut egui::Ui) {
+        if self.net.objects.is_empty() {
+            return;
+        }
+        let names = object_names(&self.net);
+        ui.collapsing("Object priorities", |ui| {
+            ui.label(
+                RichText::new(
+                    "Of objects competing for a token the one with the higher priority goes \
+                     first; between equal ones the transitions' own priorities decide.",
+                )
+                .weak(),
+            );
+            egui::Grid::new("object-priorities")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    for (object, name) in self.net.objects.iter_mut().zip(names) {
+                        ui.label(name);
+                        crate::tools_ui::number(
+                            ui,
+                            egui::DragValue::new(&mut object.priority).speed(0.1),
+                        );
+                        ui.end_row();
+                    }
+                });
+        });
+    }
+
+    /// What to do with the line of arc `index`: how to bend it, and a button to straighten it.
+    pub(crate) fn arc_line(&mut self, ui: &mut egui::Ui, index: usize) {
+        let Some(arc) = self.net.arcs.get(index) else {
+            return;
+        };
+        ui.add_space(6.0);
+        let bent = !diagram::bends(&self.net, arc).is_empty();
+        if ui
+            .add_enabled(bent, egui::Button::new("Straighten"))
+            .on_hover_text("Take out all bends")
+            .clicked()
+        {
+            diagram::set_bends(&mut self.net, index, &[]);
+        }
+        ui.label(
+            RichText::new(
+                "Drag the arc to bend it; drag a bend to move it, double-click it to take it out.",
+            )
+            .weak(),
+        );
+    }
+
+    /// The panel of a link's line.
+    fn link_properties(&mut self, ui: &mut egui::Ui, reference: PlaceId) {
+        let Some(end) = self.net.link_end(reference) else {
+            return;
+        };
+        let target = self.net.resolve(reference);
+        let from = self.net.qualified_place_name(reference);
+        properties_ui::header(ui, "Link", &from, paint_place);
+        let mut to = end;
+        // Every other place standing for the same one, and that place.
+        let choices: Vec<(PlaceId, String)> = (0..self.net.places.len())
+            .map(diagram::place_id)
+            .filter(|&p| p != reference && self.net.resolve(p) == target)
+            .map(|p| (p, self.net.qualified_place_name(p)))
+            .collect();
+        properties_ui::group(ui, "link", "General", |ui| {
+            ui.label("Goes to").on_hover_text(
+                "All these places are one place with one marking: choose which of them the line \
+                 is drawn to. You can also drag the line's end there",
+            );
+            crate::tools_ui::field(ui, |ui| {
+                crate::tools_ui::dropdown("link-end")
+                    .selected_text(self.net.qualified_place_name(end))
+                    .show_ui(ui, |ui| {
+                        for (p, name) in &choices {
+                            ui.selectable_value(&mut to, *p, name);
+                        }
+                    });
+            });
+            ui.end_row();
+        });
+        if to != end
+            && let Some(changed) = self.net.draw_link(reference, to)
+        {
+            self.select(Some(Selection::Link(changed)));
+            return;
+        }
+        let view = self.net.view;
+        let route = self.net.places[reference.0 as usize].line.route_mut(view);
+        ui.horizontal(|ui| {
+            if (ui.add_enabled(!route.bends.is_empty(), egui::Button::new("Straighten")))
+                .on_hover_text("Take out all bends")
+                .clicked()
+            {
+                route.bends.clear();
+            }
+            let placed = route.from.is_some() || route.to.is_some();
+            if (ui.add_enabled(placed, egui::Button::new("Reset ends")))
+                .on_hover_text("Let the program choose where the line leaves the boxes")
+                .clicked()
+            {
+                (route.from, route.to) = (None, None);
+            }
+        });
+        ui.label(
+            RichText::new(
+                "Drag the line to bend it; drag a bend to move it, double-click it to take it \
+                 out. Drag an end along a folded object's box to give the line an output of its \
+                 own.",
+            )
+            .weak(),
+        );
+    }
+
     /// The panel of a reference place. Returns whether to delete it.
     fn reference_properties(&mut self, ui: &mut egui::Ui, id: PlaceId) -> bool {
         let original = self.net.resolve(id);
@@ -1599,7 +1729,14 @@ impl App {
                     .selected_text(original_name)
                     .show_ui(ui, |ui| {
                         for (p, name) in &targets {
-                            ui.selectable_value(&mut place.reference, Some(*p), name);
+                            if ui
+                                .selectable_label(place.reference == Some(*p), name)
+                                .clicked()
+                                && place.reference != Some(*p)
+                            {
+                                place.reference = Some(*p);
+                                place.line = petri_core::LinkLine::default();
+                            }
                         }
                     });
             });
@@ -1823,9 +1960,10 @@ impl App {
                 .dynamic_priority(t, &self.marking, &self.registry)
                 .unwrap_or(0);
             let text = format!(
-                "{}. {}  (dynamic {dynamic}, static {})",
+                "{}. {}  (object {}, dynamic {dynamic}, static {})",
                 rank + 1,
                 self.net.qualified_transition_name(t),
+                self.net.object_priority(t),
                 transition.priority
             );
             if ui
@@ -1840,7 +1978,7 @@ impl App {
             self.fire(t);
         }
         ui.label(
-            RichText::new("Order: dynamic priority, then static priority.")
+            RichText::new("Order: the object's priority, dynamic priority, then static priority.")
                 .weak()
                 .small(),
         );
