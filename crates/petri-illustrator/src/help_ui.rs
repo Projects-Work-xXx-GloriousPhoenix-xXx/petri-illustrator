@@ -56,6 +56,10 @@ pub(crate) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Del, Backspace", "Delete the selection"),
             ("R", "Turn the selected transitions"),
             ("Alt while dragging", "Move off the grid"),
+            (
+                "Drag an edge or a corner",
+                "Stretch the box of the selected folded object",
+            ),
         ],
     ),
     (

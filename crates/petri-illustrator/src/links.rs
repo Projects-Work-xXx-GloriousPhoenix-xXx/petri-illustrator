@@ -536,6 +536,125 @@ pub(crate) fn drag(net: &mut Net, frames: &[Frame], reference: PlaceId, handle: 
     }
 }
 
+/// Which edges of a box a drag moves: to the side (-1 left, 1 right) and down (-1 top, 1 bottom).
+pub(crate) type Edges = [i8; 2];
+
+/// The edges of `rect` at `p`: one, or two at a corner.
+pub(crate) fn edges_at(rect: Rect, p: Pos2, tolerance: f32) -> Option<Edges> {
+    if !rect.expand(tolerance).contains(p) {
+        return None;
+    }
+    let near = |min: f32, max: f32, x: f32| {
+        if (x - max).abs() <= tolerance {
+            1
+        } else {
+            -i8::from((x - min).abs() <= tolerance)
+        }
+    };
+    let edges = [
+        near(rect.min.x, rect.max.x, p.x),
+        near(rect.min.y, rect.max.y, p.y),
+    ];
+    (edges != [0, 0]).then_some(edges)
+}
+
+/// Moves `edges` of the box of `object` to `p`; the others, and the ports with a chosen spot, stay
+/// where they are. The box gets no smaller than its ports and names need; at that size it is the
+/// program's to choose again.
+pub(crate) fn resize(net: &mut Net, object: ObjectId, edges: Edges, p: Pos2) {
+    let i = object.0 as usize;
+    let area = |net: &Net| {
+        (diagram::frames(net).iter())
+            .find(|f| f.object == object && f.collapsed)
+            .map(|f| f.rect)
+    };
+    let Some(before) = area(net) else {
+        return;
+    };
+    let p = geometry::snap(p, FRAME_GRID);
+    let mut size = before.size();
+    for axis in 0..2 {
+        match edges[axis] {
+            1 => size[axis] = p[axis] - before.min[axis],
+            -1 => size[axis] = before.max[axis] - p[axis],
+            _ => {}
+        }
+    }
+    let old = net.objects[i].folded_size.take();
+    let Some(least) = area(net).map(|r| r.size()) else {
+        net.objects[i].folded_size = old;
+        return;
+    };
+    let size = size.max(least);
+    if size != least {
+        net.objects[i].folded_size = Some(size.into());
+    }
+    let Some(after) = area(net) else {
+        return;
+    };
+    let mut corner = before.min;
+    for axis in 0..2 {
+        if edges[axis] == -1 {
+            corner[axis] = before.max[axis] - after.size()[axis];
+        }
+    }
+    keep_corner(net, object, before, after, corner);
+}
+
+/// Gives the size of the box of `object` back to the program; its top left corner stays.
+pub(crate) fn reset_size(net: &mut Net, object: ObjectId) {
+    let area = |net: &Net| {
+        (diagram::frames(net).iter())
+            .find(|f| f.object == object && f.collapsed)
+            .map(|f| f.rect)
+    };
+    let before = area(net);
+    net.objects[object.0 as usize].folded_size = None;
+    if let (Some(before), Some(after)) = (before, area(net)) {
+        keep_corner(net, object, before, after, before.min);
+    }
+}
+
+/// After the box of `object` changed from `before` to `after`: moves it to have its top left corner
+/// at `corner`, and its ports with a chosen spot back to where they were.
+fn keep_corner(net: &mut Net, object: ObjectId, before: Rect, after: Rect, corner: Pos2) {
+    let by = corner - after.min;
+    if by != Vec2::ZERO {
+        for n in diagram::nodes_within(net, object) {
+            let at = n.position(net) + by;
+            n.set_position(net, at);
+        }
+    }
+    let moved = after.center() + by - before.center();
+    if moved == Vec2::ZERO {
+        return;
+    }
+    let view = net.view;
+    let back = |spot: &mut Option<PortSpot>| {
+        if let Some(spot) = spot {
+            spot.along -= match spot.side {
+                Side::Left | Side::Right => moved.y,
+                Side::Top | Side::Bottom => moved.x,
+            };
+        }
+    };
+    for k in 0..net.places.len() {
+        let reference = diagram::place_id(k);
+        let Some(to) = net.link_end(reference) else {
+            continue;
+        };
+        let here = |p: PlaceId| Node::Place(p).folded_into(net) == Some(object);
+        let (from, to) = (here(reference), here(to));
+        let route = net.places[k].line.route_mut(view);
+        if from {
+            back(&mut route.from);
+        }
+        if to {
+            back(&mut route.to);
+        }
+    }
+}
+
 /// Drops the bend with index `i` where it hardly bends the line.
 pub(crate) fn tidy_bend(net: &mut Net, frames: &[Frame], reference: PlaceId, i: usize) {
     let points = match drawing(net, frames).line(reference) {

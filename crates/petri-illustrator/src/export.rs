@@ -1462,8 +1462,13 @@ impl crate::app::App {
         }
         if settings.scheme && has_objects {
             let mut texts = Vec::new();
+            // The view of the net has no frames to place the cards by.
+            let placed = match document.view {
+                petri_core::View::Net => &unfolded,
+                _ => document,
+            };
             let picture = Picture::capture(ctx, "objects", None, |painter| {
-                texts = draw_cards(painter, document);
+                texts = draw_cards(painter, placed);
             });
             pictures.extend(picture.map(|p| {
                 p.with_texts(texts, settings.textbook)

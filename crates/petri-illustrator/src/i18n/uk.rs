@@ -373,6 +373,21 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Усі ці позиції є однією позицією з одним маркуванням: виберіть, до якої з них вести лінію. Можна також перетягнути туди кінець лінії",
     ),
     ("Reset ends", "Скинути кінці"),
+    ("Box size", "Розмір блока"),
+    ("Automatic", "Автоматично"),
+    (
+        "Let the program choose the size of the box",
+        "Нехай розмір блока вибирає програма",
+    ),
+    (
+        "Drag an edge or a corner of the selected box to stretch it. It gets no smaller than the names of its ports need",
+        "Потягніть край або кут виділеного блока, щоб розтягнути його. Меншим, ніж потрібно назвам його виходів, він не стане",
+    ),
+    ("Drag an edge or a corner", "Тягнути край або кут"),
+    (
+        "Stretch the box of the selected folded object",
+        "Розтягнути блок виділеного згорнутого об’єкта",
+    ),
     (
         "Let the program choose where the line leaves the boxes",
         "Нехай програма сама вибере, де лінія виходить із блоків",

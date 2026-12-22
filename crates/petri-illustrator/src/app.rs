@@ -138,6 +138,9 @@ pub(crate) struct App {
     pub(crate) stash: Option<Net>,
     /// The view of the net, while a template is shown.
     pub(crate) net_view: Option<View>,
+    /// The net when a template was opened from it: on the way back, instances that grew with the
+    /// template make room.
+    before_template: Option<Net>,
     /// A change the program made to instances (a parameter value): not an edit to undo.
     pub(crate) expected: bool,
     /// The centre of the canvas, in diagram units, as last drawn.
@@ -206,6 +209,7 @@ impl Default for App {
             tab: None,
             stash: None,
             net_view: None,
+            before_template: None,
             expected: false,
             canvas_center: None,
             library: Vec::new(),
@@ -334,7 +338,7 @@ impl App {
         if tab == self.tab {
             return;
         }
-        let document = self.document();
+        let mut document = self.document();
         if tab.is_some_and(|i| i >= document.templates.len()) {
             return;
         }
@@ -345,9 +349,15 @@ impl App {
         match (self.tab, tab) {
             (None, Some(_)) => {
                 self.net_view = Some(self.view);
+                self.before_template = Some(document.clone());
                 self.fit_requested = true;
             }
             (Some(_), None) => {
+                if let Some(before) = self.before_template.take()
+                    && before != document
+                {
+                    crate::views::make_room(&mut document, &before);
+                }
                 if let Some(view) = self.net_view.take() {
                     self.view = view;
                 }
@@ -394,6 +404,7 @@ impl App {
         self.tab = None;
         self.stash = None;
         self.net_view = None;
+        self.before_template = None;
         self.saved = net.clone();
         self.marking = net.initial_marking();
         self.net = net;
@@ -1894,6 +1905,7 @@ impl App {
             .map(|(i, name)| (ObjectId(u32::try_from(i).unwrap_or(u32::MAX)), name))
             .filter(|&(id, _)| !self.net.within(id, o))
             .collect();
+        let mut reset_size = false;
         let object = &mut self.net.objects[o.0 as usize];
         properties_ui::header(ui, tr("Petri object"), &object.name, paint_object);
         properties_ui::group(ui, "petri-object", tr("General"), |ui| {
@@ -1920,8 +1932,22 @@ impl App {
                 .on_hover_text(tr("Draw it as one box (double-click its name to switch)"));
             crate::tools_ui::check(ui, &mut object.collapsed, "");
             ui.end_row();
+            if object.collapsed {
+                ui.label(tr("Box size")).on_hover_text(tr(
+                    "Drag an edge or a corner of the selected box to stretch it. It gets no \
+                     smaller than the names of its ports need",
+                ));
+                let own = object.folded_size.is_some();
+                reset_size = (ui.add_enabled(own, egui::Button::new(tr("Automatic"))))
+                    .on_hover_text(tr("Let the program choose the size of the box"))
+                    .clicked();
+                ui.end_row();
+            }
         });
         self.net.objects[o.0 as usize].parent = parent;
+        if reset_size {
+            crate::links::reset_size(&mut self.net, o);
+        }
         self.template_section(ui, o);
         let places = members
             .iter()

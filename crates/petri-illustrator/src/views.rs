@@ -239,6 +239,151 @@ pub(crate) fn settle(net: &mut Net, fresh: &[ObjectId]) {
     }
 }
 
+/// The frames, titles and all, of the objects at the top level, and the nodes in no object, in the
+/// view of the objects, which `net` shows.
+fn frames_and_nodes(net: &Net) -> Vec<(Option<ObjectId>, Vec<Node>, Rect)> {
+    let frames = (diagram::frames(net).into_iter())
+        .filter(|f| net.objects[f.object.0 as usize].parent.is_none())
+        .map(|f| {
+            let nodes = inside(net, f.object);
+            (Some(f.object), nodes, f.rect.union(f.title))
+        });
+    let nodes = (diagram::nodes(net))
+        .filter(|n| n.object(net).is_none())
+        .map(|n| (None, vec![n], n.shape(net).bounds()));
+    frames.chain(nodes).collect()
+}
+
+/// The pairs of objects at the top level whose frames lie over each other in the view of the
+/// objects.
+pub(crate) fn overlaps(net: &Net) -> Vec<(ObjectId, ObjectId)> {
+    let shown = in_view(net, View::Objects);
+    let frames: Vec<(ObjectId, Rect)> = (diagram::frames(&shown).iter())
+        .filter(|f| shown.objects[f.object.0 as usize].parent.is_none())
+        .map(|f| (f.object, f.rect))
+        .collect();
+    let mut pairs = Vec::new();
+    for (i, (a, r)) in frames.iter().enumerate() {
+        for (b, s) in &frames[i + 1..] {
+            // Frames side by side share an edge.
+            if r.shrink(0.5).intersects(s.shrink(0.5)) {
+                pairs.push((*a, *b));
+            }
+        }
+    }
+    pairs
+}
+
+/// Makes room in the view of the objects for frames that grew with their template: those now
+/// over, or touching, others they were apart from in `before` push what is below them down, or
+/// what is right of them to the right. All that is further that way moves along, so rows and
+/// columns stay in line. Frames that lay over each other before stay. Returns the objects moved.
+pub(crate) fn make_room(net: &mut Net, before: &Net) -> Vec<ObjectId> {
+    let name = |net: &Net, o: Option<ObjectId>| o.map(|o| net.objects[o.0 as usize].name.clone());
+    let touch = |a: Rect, b: Rect| a.expand(GAP - 0.5).intersects(b);
+    let old = in_view(before, View::Objects);
+    let old: Vec<(Option<String>, Rect)> = (frames_and_nodes(&old).into_iter())
+        .filter(|(o, ..)| o.is_some())
+        .map(|(o, _, rect)| (name(&old, o), rect))
+        .collect();
+    // How far apart two objects were, to the side and down; nothing for one that was not there.
+    let gaps = |a: &Option<String>, b: &Option<String>| {
+        let find = |x: &Option<String>| old.iter().find(|(y, _)| x.is_some() && x == y);
+        let (r, s) = (find(a)?.1, find(b)?.1);
+        Some((r.min - s.max).max(s.min - r.max))
+    };
+
+    let shown = net.view;
+    let mut open = in_view(net, View::Objects);
+    let mut items = frames_and_nodes(&open);
+    let start: Vec<Rect> = items.iter().map(|(.., rect)| *rect).collect();
+    // The pairs to part, down (1) or to the right (0).
+    let mut pairs: Vec<(usize, usize, usize)> = Vec::new();
+    for (i, (a, _, r)) in items.iter().enumerate() {
+        for (j, (b, _, s)) in items.iter().enumerate().skip(i + 1) {
+            if (a.is_none() && b.is_none()) || !touch(*r, *s) {
+                continue;
+            }
+            let axis = match gaps(&name(&open, *a), &name(&open, *b)) {
+                Some(gap) if gap.x < GAP - 0.5 && gap.y < GAP - 0.5 => continue,
+                // The way they were apart.
+                Some(gap) => usize::from(gap.y >= gap.x),
+                // The way they are less deep in each other.
+                None => {
+                    let deep = r.intersect(*s).size();
+                    usize::from(deep.y <= deep.x)
+                }
+            };
+            pairs.push((i, j, axis));
+        }
+    }
+    if pairs.is_empty() {
+        return Vec::new();
+    }
+    for axis in [1, 0] {
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by(|&a, &b| start[a].min[axis].total_cmp(&start[b].min[axis]));
+        // How far each goes: at least as far as those before it.
+        let mut shift = vec![0.0_f32; items.len()];
+        let mut far = 0.0_f32;
+        for (k, &j) in order.iter().enumerate() {
+            for &i in &order[..k] {
+                let parted = |p: &(usize, usize, usize)| {
+                    p.2 == axis && ((p.0, p.1) == (i, j) || (p.0, p.1) == (j, i))
+                };
+                if pairs.iter().any(parted) {
+                    let need = start[i].max[axis] + shift[i] + GAP - start[j].min[axis];
+                    far = far.max((need / diagram::FRAME_GRID).ceil() * diagram::FRAME_GRID);
+                }
+            }
+            shift[j] = far;
+        }
+        for ((.., rect), d) in items.iter_mut().zip(&shift) {
+            rect.min[axis] += d;
+            rect.max[axis] += d;
+        }
+    }
+
+    let mut moved = Vec::new();
+    let mut by: HashMap<Node, Vec2> = HashMap::new();
+    for ((o, nodes, rect), start) in items.iter().zip(&start) {
+        let d = rect.min - start.min;
+        if d == Vec2::ZERO {
+            continue;
+        }
+        for &n in nodes {
+            let at = n.position(&open) + d;
+            n.set_position(&mut open, at);
+            by.insert(n, d);
+        }
+        if let Some(o) = *o {
+            // Its box stays where it is in the folded view.
+            if let Some(at) = &mut open.objects[o.0 as usize].folded_offset {
+                *at = [at[0] - d.x, at[1] - d.y];
+            }
+            moved.push(o);
+        }
+    }
+    // The bends of a line go with its ends, or go away if these went different ways.
+    for (a, b) in diagram::links(&open).collect::<Vec<_>>() {
+        let end = |p| by.get(&Node::Place(p)).copied().unwrap_or(Vec2::ZERO);
+        let (from, to) = (end(a), end(b));
+        let bends = &mut (open.places[a.0 as usize].line)
+            .route_mut(View::Objects)
+            .bends;
+        if from == to {
+            for at in bends {
+                *at = [at[0] + from.x, at[1] + from.y];
+            }
+        } else {
+            bends.clear();
+        }
+    }
+    show(&mut open, shown);
+    *net = open;
+    moved
+}
+
 /// The shortest step on the grid that is `clear`.
 fn nearest_clear(clear: impl Fn(Vec2) -> bool) -> Option<Vec2> {
     const FAR: i16 = 80;
@@ -446,6 +591,53 @@ mod tests {
         show(&mut net, View::Objects);
         let after: Vec<Pos2> = diagram::nodes(&net).map(|n| n.position(&net)).collect();
         assert_eq!(before, after);
+    }
+
+    /// Instances in a column, one of another template beside each, that grew down with their
+    /// template: they come apart, those beside go down with them, and the boxes stay.
+    #[test]
+    fn frames_that_grew_make_room_and_rows_stay_in_line() {
+        let build = |tall: f32| {
+            let mut net = Net::new("grown");
+            for k in 0..3_u8 {
+                let y = 300.0 * f32::from(k);
+                let a = add_place(&mut net, Pos2::new(0.0, y));
+                let b = add_place(&mut net, Pos2::new(0.0, y + tall));
+                make_object(&mut net, &[a, b]);
+                let beside = add_place(&mut net, Pos2::new(300.0, y));
+                make_object(&mut net, &[beside]);
+            }
+            net
+        };
+        let before = build(60.0);
+        for view in [View::Objects, View::Folded, View::Net] {
+            let mut net = in_view(&build(400.0), view);
+            let boxes = |net: &Net| -> Vec<Rect> {
+                let folded = in_view(net, View::Folded);
+                diagram::frames(&folded).iter().map(|f| f.rect).collect()
+            };
+            let folded = boxes(&net);
+            assert!(!overlaps(&net).is_empty());
+            let moved = make_room(&mut net, &before);
+            assert_eq!(moved.len(), 4, "{view:?}: the first row stays");
+            assert_eq!(net.view, view);
+            assert!(overlaps(&net).is_empty(), "{view:?}");
+            if view == View::Folded {
+                assert_eq!(boxes(&net), folded);
+            }
+            let open = in_view(&net, View::Objects);
+            for row in open.places.chunks(3) {
+                assert_eq!(row[0].position[1], row[2].position[1], "{view:?}");
+            }
+            let again = net.clone();
+            assert!(make_room(&mut net, &before).is_empty());
+            assert_eq!(net, again);
+        }
+        // Frames put over each other by the user stay so.
+        let mut net = build(400.0);
+        let same = net.clone();
+        assert!(make_room(&mut net, &same).is_empty());
+        assert_eq!(net, same);
     }
 
     #[test]
