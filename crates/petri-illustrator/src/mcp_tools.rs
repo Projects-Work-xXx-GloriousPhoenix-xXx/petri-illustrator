@@ -1934,6 +1934,12 @@ impl App {
             _ => document = net,
         }
         crate::templates::derive_all(&mut document);
+        let moved = if scope.is_some() {
+            crate::views::make_room(&mut document, &whole)
+        } else {
+            Vec::new()
+        };
+        let moved: Vec<String> = moved.iter().map(|o| format!("o{}", o.0)).collect();
         document.validate(&self.registry).map_err(|e| {
             format!("the result would not be a valid net: {e}. Nothing was changed.")
         })?;
@@ -1943,11 +1949,17 @@ impl App {
             .iter()
             .map(|(k, item)| (k.clone(), json!(item.id())))
             .collect();
-        Ok(Output::Json(json!({
+        let mut result = json!({
             "revision": revision(&self.document()),
             "operations": operations.len(),
             "created": created,
-        })))
+        });
+        if !moved.is_empty() {
+            result["moved"] = json!(moved);
+            result["moved_note"] =
+                json!("The instances grew with their template; these objects moved to make room.");
+        }
+        Ok(Output::Json(result))
     }
 
     fn tool_apply(&mut self, args: &Value) -> Result<Output, String> {
@@ -1998,6 +2010,17 @@ impl App {
                     transition_name(&net, i)
                 ));
             }
+        }
+        for (a, b) in crate::views::overlaps(&net) {
+            let name = |o: ObjectId| &net.objects[o.0 as usize].name;
+            warnings.push(format!(
+                "the frames of o{} ({}) and o{} ({}) lie over each other in the view of the \
+                 objects: move one",
+                a.0,
+                name(a),
+                b.0,
+                name(b)
+            ));
         }
         json!({
             "valid": error.is_none(),
@@ -2128,6 +2151,7 @@ impl App {
                 "{name} cannot go into {into}: a template would lie inside itself"
             ));
         }
+        let before = document.clone();
         let mut net = std::mem::take(&mut document.templates[outer].net);
         net.templates = document.templates.clone();
         let placed = crate::templates::place_instance(&mut net, index, at(args)?);
@@ -2141,6 +2165,7 @@ impl App {
         template.net = net;
         crate::templates::tidy_template(template);
         crate::templates::derive_all(&mut document);
+        crate::views::make_room(&mut document, &before);
         document
             .validate(&self.registry)
             .map_err(|e| e.to_string())?;
@@ -2310,6 +2335,9 @@ impl App {
             }
             "net" => ("net", None),
             "folded" if !document.objects.is_empty() => ("folded", None),
+            "links" if document.objects.is_empty() => {
+                return Err("the net has no Petri objects: no links to draw".to_owned());
+            }
             "links" => ("links", None),
             _ if document.objects.is_empty() => ("net", None),
             _ => ("model", None),
@@ -3166,6 +3194,57 @@ mod tests {
         assert!(e.contains("edit the template"), "{e}");
         let list = call(&mut app, "list_templates", json!({})).unwrap();
         assert_eq!(list["templates"][0]["parameters"][0]["name"], "service");
+    }
+
+    /// The scheme of links is drawn in every view; without objects the error says why.
+    #[test]
+    fn links_are_drawn_whatever_view_is_shown() {
+        let mut app = built();
+        for view in petri_core::View::ALL {
+            crate::views::show(&mut app.net, view);
+            let drawn = call(&mut app, "render_model", json!({ "view": "links" }));
+            assert!(drawn.is_ok(), "{view:?}: {drawn:?}");
+        }
+        let empty = call(
+            &mut App::default(),
+            "render_model",
+            json!({ "view": "links" }),
+        );
+        assert!(empty.unwrap_err().contains("no Petri objects"));
+    }
+
+    /// Editing a template so that its instances grow does not leave them over each other.
+    #[test]
+    fn instances_that_grow_make_room() {
+        let mut app = built();
+        call(
+            &mut app,
+            "make_template",
+            json!({ "object": "o1", "name": "Q" }),
+        )
+        .unwrap();
+        let frame = {
+            let open = crate::views::in_view(&app.document(), petri_core::View::Objects);
+            crate::diagram::frames(&open)[1].rect
+        };
+        let below = json!({
+            "template": "Q", "x": frame.center().x, "y": frame.max.y + frame.height() / 2.0 + 60.0
+        });
+        call(&mut app, "insert_template", below).unwrap();
+        assert!(crate::views::overlaps(&app.document()).is_empty());
+        let read = call(&mut app, "get_model", json!({ "template": "Q" })).unwrap();
+        let t = read["transitions"][0]["id"].as_str().unwrap().to_owned();
+        let grown = call(
+            &mut app,
+            "edit_model",
+            json!({ "template": "Q", "operations": [
+                { "op": "add_place", "key": "$far", "name": "Far", "x": frame.center().x, "y": frame.max.y + 200.0 },
+                { "op": "add_arc", "from": t, "to": "$far" }
+            ] }),
+        )
+        .unwrap();
+        assert!(grown["moved"].is_array(), "{grown}");
+        assert!(crate::views::overlaps(&app.document()).is_empty());
     }
 
     #[test]

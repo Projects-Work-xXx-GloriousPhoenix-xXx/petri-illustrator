@@ -138,6 +138,9 @@ pub(crate) struct App {
     pub(crate) stash: Option<Net>,
     /// The view of the net, while a template is shown.
     pub(crate) net_view: Option<View>,
+    /// The net when a template was opened from it: on the way back, instances that grew with the
+    /// template make room.
+    before_template: Option<Net>,
     /// A change the program made to instances (a parameter value): not an edit to undo.
     pub(crate) expected: bool,
     /// The centre of the canvas, in diagram units, as last drawn.
@@ -206,6 +209,7 @@ impl Default for App {
             tab: None,
             stash: None,
             net_view: None,
+            before_template: None,
             expected: false,
             canvas_center: None,
             library: Vec::new(),
@@ -334,7 +338,7 @@ impl App {
         if tab == self.tab {
             return;
         }
-        let document = self.document();
+        let mut document = self.document();
         if tab.is_some_and(|i| i >= document.templates.len()) {
             return;
         }
@@ -345,9 +349,15 @@ impl App {
         match (self.tab, tab) {
             (None, Some(_)) => {
                 self.net_view = Some(self.view);
+                self.before_template = Some(document.clone());
                 self.fit_requested = true;
             }
             (Some(_), None) => {
+                if let Some(before) = self.before_template.take()
+                    && before != document
+                {
+                    crate::views::make_room(&mut document, &before);
+                }
                 if let Some(view) = self.net_view.take() {
                     self.view = view;
                 }
@@ -394,6 +404,7 @@ impl App {
         self.tab = None;
         self.stash = None;
         self.net_view = None;
+        self.before_template = None;
         self.saved = net.clone();
         self.marking = net.initial_marking();
         self.net = net;
