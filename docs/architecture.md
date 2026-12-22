@@ -177,8 +177,9 @@ channel to the window, which wakes, runs it in its next frame (`App::serve_mcp`)
 result back. So a tool works on the same `App` as the user, between two frames, and every change
 it makes is one entry of the history. `--mcp-stdio` runs `mcp::bridge` instead of the window:
 newline-delimited JSON-RPC from standard input is posted to the server and the replies are
-written to standard output; if nothing answers, it starts the window as a detached process and
-waits for it.
+written to standard output; if no window listens, it answers the greeting and the list of tools
+itself, so that a client starting up opens nothing, and for a tool call it starts the window as a
+detached process and waits for it.
 
 `mcp_tools` holds the tools. Elements have ids of the revision read (`p3`, `t0`, `a5`, `o1`);
 the revision is a hash of the document, and an edit given an older one is refused. An

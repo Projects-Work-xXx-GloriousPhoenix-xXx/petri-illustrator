@@ -20,6 +20,15 @@ run:
 release:
     cargo run --release -p petri-illustrator
 
+# A running program cannot be replaced, but can be renamed; the renamed ones go at the next install.
+# Renew target/release/petri-illustrator.exe, the copy AI assistants start (also while it runs)
+install:
+    cargo build --release --locked -p petri-illustrator --target-dir target/install
+    New-Item -ItemType Directory -Force target/release | Out-Null
+    Remove-Item target/release/petri-illustrator.old-*.exe -ErrorAction SilentlyContinue; exit 0
+    if (Test-Path target/release/petri-illustrator.exe) { Move-Item target/release/petri-illustrator.exe "target/release/petri-illustrator.old-$(Get-Date -Format yyyyMMdd-HHmmss).exe" }
+    Copy-Item target/install/release/petri-illustrator.exe target/release/petri-illustrator.exe
+
 # Format, lint and test — what CI checks
 check:
     cargo fmt --all

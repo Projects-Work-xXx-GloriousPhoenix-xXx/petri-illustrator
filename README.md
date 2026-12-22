@@ -114,8 +114,10 @@ For Claude Desktop, in `claude_desktop_config.json`:
 For Claude Code: `claude mcp add petri-illustrator -- "C:\path\to\petri-illustrator.exe" --mcp-stdio`.
 
 The client starts the program with `--mcp-stdio`: a bridge with no window that passes messages
-to the window's server at `http://127.0.0.1:8766/mcp`, and opens the window first if it is not
-running, minimized and without taking the focus. Clients that speak HTTP can use that address directly. The port can be changed with
+to the window's server at `http://127.0.0.1:8766/mcp`. Starting the client opens nothing; a tool
+the assistant uses opens the window if none is running, minimized and without taking the focus. A
+window already open is used whatever build it is. Working on the editor itself, point the client at
+`target\release\petri-illustrator.exe` and renew that copy with `just install`. Clients that speak HTTP can use that address directly. The port can be changed with
 the `PETRI_ILLUSTRATOR_MCP_PORT` environment variable; only programs on this computer can
 connect.
 

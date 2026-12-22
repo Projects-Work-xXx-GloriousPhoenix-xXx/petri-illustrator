@@ -3,8 +3,8 @@
 //!
 //! The window listens on `http://127.0.0.1:<port>/mcp` (JSON-RPC over HTTP POST). Assistants
 //! that talk to a program over its standard input and output start `petri-illustrator
-//! --mcp-stdio`, a bridge that passes each message on to the window, and opens the window if it
-//! is not running.
+//! --mcp-stdio`, a bridge that passes each message on to the window, and opens the window for the
+//! first tool call if it is not running.
 //!
 //! The protocol itself (`initialize`, `tools/list`, `ping`) is answered on the server's thread;
 //! a tool call is handed to the window, which runs it in its next frame on the net it shows:
@@ -256,40 +256,59 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 // ---- the bridge ---------------------------------------------------------------------------
 
 /// `--mcp-stdio`: passes newline-delimited JSON-RPC messages between standard input and output
-/// and the window's server, opening the window first if no one answers.
+/// and the window's server.
 pub(crate) fn bridge() -> std::io::Result<()> {
     let port = port();
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
-    let mut started = false;
     for line in stdin.lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
-        let mut reply = post(port, &line);
-        if reply.is_err() && !started {
-            started = true;
-            open_window();
-            // Up to half a minute for the window to come up.
-            for _ in 0..60 {
-                std::thread::sleep(Duration::from_millis(500));
-                reply = post(port, &line);
-                if reply.is_ok() {
-                    break;
-                }
-            }
-        }
-        let text = match reply {
-            Ok(text) => text,
-            Err(e) => unreachable_window(&line, port, &e),
-        };
+        let text = relay(port, &line, &open_window);
         if !text.is_empty() {
             writeln!(stdout, "{text}")?;
             stdout.flush()?;
         }
     }
     Ok(())
+}
+
+/// The reply to one message, empty if it needs none. With no window, only a tool call opens one
+/// (by `open`): a client greets the server and lists its tools as soon as it starts itself, and
+/// is answered here.
+fn relay(port: u16, line: &str, open: &dyn Fn()) -> String {
+    if !listening(port) {
+        if !calls_tool(line) {
+            let no_window = |_: &str, _: Value| Err("no window is open".to_owned());
+            return handle_text(line, &no_window).unwrap_or_default();
+        }
+        open();
+        // Up to half a minute for the window to come up.
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_millis(500));
+            if listening(port) {
+                break;
+            }
+        }
+    }
+    post(port, line).unwrap_or_else(|e| unreachable_window(line, port, &e))
+}
+
+/// Whether a window serves on `port`.
+fn listening(port: u16) -> bool {
+    std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+
+/// Whether a message, or one of a batch, calls a tool.
+fn calls_tool(line: &str) -> bool {
+    let calls = |m: &Value| m.get("method").and_then(Value::as_str) == Some("tools/call");
+    match serde_json::from_str(line) {
+        Ok(Value::Array(batch)) => batch.iter().any(calls),
+        Ok(message) => calls(&message),
+        Err(_) => false,
+    }
 }
 
 /// An error reply to a request when the window cannot be reached; nothing for a notification.
@@ -504,5 +523,41 @@ mod tests {
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
         );
         assert_eq!(note.unwrap(), "");
+    }
+
+    #[test]
+    fn the_bridge_opens_a_window_for_a_tool_call_only() {
+        // A port nothing listens on.
+        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let opened = std::cell::Cell::new(0);
+        let open = || {
+            opened.set(opened.get() + 1);
+            let server = tiny_http::Server::http(("127.0.0.1", port)).unwrap();
+            std::thread::spawn(move || {
+                for mut request in server.incoming_requests() {
+                    let mut body = String::new();
+                    request.as_reader().read_to_string(&mut body).unwrap();
+                    let text = handle_text(&body, &no_window).unwrap_or_default();
+                    let _ = request.respond(tiny_http::Response::from_string(text));
+                }
+            });
+        };
+        let ask = |method: &str, params: Value| {
+            let line = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+            serde_json::from_str::<Value>(&relay(port, &line.to_string(), &open)).unwrap()
+        };
+        let hello = ask("initialize", json!({}));
+        assert_eq!(hello["result"]["serverInfo"]["name"], "petri-illustrator");
+        assert!(ask("tools/list", json!({}))["result"]["tools"].is_array());
+        let note = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+        assert_eq!(relay(port, note, &open), "");
+        assert_eq!(opened.get(), 0);
+
+        let reply = ask("tools/call", json!({ "name": "get_model" }));
+        assert!(reply["result"]["isError"].is_null(), "{reply}");
+        ask("tools/call", json!({ "name": "get_model" }));
+        assert_eq!(opened.get(), 1);
     }
 }
