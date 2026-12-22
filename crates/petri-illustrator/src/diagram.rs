@@ -22,6 +22,8 @@ pub(crate) const FRAME_GRID: f32 = 20.0;
 pub(crate) const FRAME_TITLE: f32 = 20.0;
 /// Size of a collapsed object's box: a whole number of grid squares.
 pub(crate) const COLLAPSED_SIZE: Vec2 = Vec2::new(160.0, 60.0);
+/// The most a collapsed object's box can be stretched to.
+const MOST_SIZE: f32 = 4000.0;
 /// Radius of a port on a collapsed object's box.
 pub(crate) const PORT_RADIUS: f32 = 5.0;
 /// Marks a reference, in a copied fragment, to a place that was not copied: the rest is the
@@ -268,7 +270,16 @@ pub(crate) fn frames(net: &Net) -> Vec<Frame> {
     // Then the boxes with room for their ports.
     let ports = crate::links::drawing(net, &frames).ports;
     let sizes = (frames.iter().filter(|f| f.collapsed))
-        .map(|f| (f.object, crate::links::box_size(net, f.object, &ports)))
+        .map(|f| {
+            let least = crate::links::box_size(net, f.object, &ports);
+            // Not past what a drawing holds, whatever a file says.
+            let chosen = (net.objects[f.object.0 as usize].folded_size)
+                .filter(|s| s.iter().all(|x| x.is_finite()))
+                .map_or(Vec2::ZERO, |[w, h]| {
+                    (Vec2::new(w, h).min(Vec2::splat(MOST_SIZE)) / FRAME_GRID).round() * FRAME_GRID
+                });
+            (f.object, least.max(chosen))
+        })
         .collect();
     frames_with(net, &sizes)
 }

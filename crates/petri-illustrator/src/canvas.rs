@@ -57,6 +57,11 @@ pub(crate) enum Drag {
     },
     /// Moving the parts of links' lines in `App::link_drag`.
     Link,
+    /// Stretching the box of a folded object by its edges.
+    Resize {
+        object: petri_core::ObjectId,
+        edges: crate::links::Edges,
+    },
     /// Selecting with a box from `origin`; `adding` keeps what was selected before.
     Select {
         origin: Pos2,
@@ -194,6 +199,7 @@ impl App {
         self.draw_links(&painter, tf, &lines, &palette);
         self.draw_ports(&painter, tf, &links.ports, &palette, None);
         self.draw_link_ends(&painter, tf, &links, pointer, &palette);
+        self.draw_box_corners(&painter, tf, &frames, &palette);
         self.draw_arc_preview(&painter, tf, &links, pointer, &palette);
         self.draw_nodes(&painter, tf, hovered, &palette);
         self.draw_labels(&painter, tf, &paths, &palette, None);
@@ -217,10 +223,28 @@ impl App {
                 palette.weak,
             );
         }
-        if hovered.is_some() || self.drag.is_some() {
+        let edges = match self.drag {
+            Some(Drag::Resize { edges, .. }) => Some(edges),
+            None if self.mode == Mode::Edit && self.tool == Tool::Select => (pointer)
+                .filter(|&p| links.ends_at_port(p, tolerance).is_empty())
+                .and_then(|p| self.grab_edge(&frames, p, tolerance, None))
+                .and_then(|drag| match drag {
+                    Drag::Resize { edges, .. } => Some(edges),
+                    _ => None,
+                }),
+            _ => None,
+        };
+        if let Some(edges) = edges {
+            ui.ctx().set_cursor_icon(match edges {
+                [_, 0] => egui::CursorIcon::ResizeHorizontal,
+                [0, _] => egui::CursorIcon::ResizeVertical,
+                [x, y] if x == y => egui::CursorIcon::ResizeNwSe,
+                _ => egui::CursorIcon::ResizeNeSw,
+            });
+        } else if hovered.is_some() || self.drag.is_some() {
             ui.ctx().set_cursor_icon(match self.drag {
                 Some(Drag::Pan) => egui::CursorIcon::Grabbing,
-                Some(Drag::Move { .. } | Drag::Link | Drag::Bend { .. }) => {
+                Some(Drag::Move { .. } | Drag::Link | Drag::Bend { .. } | Drag::Resize { .. }) => {
                     egui::CursorIcon::Grabbing
                 }
                 Some(Drag::Arc { .. }) => egui::CursorIcon::Crosshair,
@@ -591,7 +615,8 @@ impl App {
                 && !shift
                 && self.link_drag.is_empty()
             {
-                self.grab_arc(&paths, start, tolerance, at)
+                (self.grab_edge(&frames, start, tolerance, at))
+                    .or_else(|| self.grab_arc(&paths, start, tolerance, at))
             } else {
                 None
             };
@@ -652,6 +677,13 @@ impl App {
                         *point = p;
                         diagram::set_bends(&mut self.net, arc, &points);
                     }
+                }
+            }
+            Some(Drag::Resize { object, edges }) => {
+                if let Some(p) = response.interact_pointer_pos()
+                    && (object.0 as usize) < self.net.objects.len()
+                {
+                    crate::links::resize(&mut self.net, object, edges, tf.to_diagram(p));
                 }
             }
             Some(Drag::Link) => {
@@ -805,6 +837,26 @@ impl App {
         };
         self.select(Some(Selection::Arc(arc)));
         Some(Drag::Bend { arc, bend })
+    }
+
+    /// The drag that starts at `p` on an edge or a corner of the selected folded object's box.
+    fn grab_edge(
+        &self,
+        frames: &[Frame],
+        p: Pos2,
+        tolerance: f32,
+        at: Option<Selection>,
+    ) -> Option<Drag> {
+        let Some(Selection::Object(object)) = self.single() else {
+            return None;
+        };
+        // Not through what lies over the edge.
+        if at.is_some_and(|item| item != Selection::Object(object)) {
+            return None;
+        }
+        let frame = (frames.iter()).find(|f| f.object == object && f.collapsed)?;
+        let edges = crate::links::edges_at(frame.rect, p, tolerance)?;
+        Some(Drag::Resize { object, edges })
     }
 
     /// The parts of links' lines a drag from `p` moves: an end or a bend of the selected link, the
@@ -1192,6 +1244,40 @@ impl App {
                 tf.scale(3.0),
                 tf.scale(4.0),
             ));
+        }
+    }
+
+    /// The corners of the selected folded object's box, to stretch it by.
+    fn draw_box_corners(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        frames: &[Frame],
+        palette: &Palette,
+    ) {
+        let Some(Selection::Object(object)) = self.single() else {
+            return;
+        };
+        if self.mode != Mode::Edit {
+            return;
+        }
+        let Some(frame) = (frames.iter()).find(|f| f.object == object && f.collapsed) else {
+            return;
+        };
+        let r = frame.rect;
+        for p in [
+            r.left_top(),
+            r.right_top(),
+            r.left_bottom(),
+            r.right_bottom(),
+        ] {
+            painter.rect(
+                Rect::from_center_size(tf.to_screen(p), Vec2::splat(7.0)),
+                1.0,
+                palette.background,
+                Stroke::new(1.5, palette.accent),
+                StrokeKind::Middle,
+            );
         }
     }
 
@@ -2401,6 +2487,72 @@ mod link_tests {
         assert_eq!(app.net.link_end(a), Some(b));
         assert_eq!(app.net.resolve(a), app.net.resolve(b));
         assert!(app.drag.is_none() && app.link_drag.is_empty());
+    }
+
+    /// The box of the selected object goes with the mouse: only the edge dragged moves, and a port
+    /// put somewhere stays there.
+    #[test]
+    fn the_mouse_stretches_a_folded_box() {
+        let (mut app, a, _) = app();
+        app.net.places[a.0 as usize].line.folded.to = Some(petri_core::PortSpot {
+            side: Side::Bottom,
+            along: 20.0,
+        });
+        let shared = petri_core::ObjectId(0);
+        let rect = |app: &App| diagram::frames(&app.net)[0].rect;
+        let least = rect(&app);
+        let port = *line(&app, a).last().unwrap();
+        let size = |app: &App| app.net.objects[0].folded_size;
+
+        // Not selected, it moves.
+        let right = Pos2::new(least.max.x, least.min.y + 10.0);
+        drag(&mut app, right, right + Vec2::new(40.0, 0.0));
+        assert_eq!(rect(&app), least.translate(Vec2::new(40.0, 0.0)));
+        assert_eq!(size(&app), None);
+        app.selection = vec![Selection::Object(shared)];
+        let start = rect(&app);
+        let port = port + Vec2::new(40.0, 0.0);
+
+        // Each edge and corner, there and by an odd number of squares.
+        for (from, by) in [
+            (
+                Pos2::new(start.max.x, start.min.y + 10.0),
+                Vec2::new(100.0, 0.0),
+            ),
+            (
+                Pos2::new(start.min.x, start.min.y + 10.0),
+                Vec2::new(-60.0, 0.0),
+            ),
+        ] {
+            let before = rect(&app);
+            drag(&mut app, from, from + by);
+            let after = rect(&app);
+            let mut want = before;
+            if by.x > 0.0 {
+                want.max.x += by.x;
+            } else {
+                want.min.x += by.x;
+            }
+            assert_eq!(after, want);
+            let at = *line(&app, a).last().unwrap();
+            assert!((at.x - port.x).abs() < 3.0, "{at:?} {port:?}");
+        }
+        let before = rect(&app);
+        drag(
+            &mut app,
+            before.left_top(),
+            before.left_top() - Vec2::new(20.0, 40.0),
+        );
+        let after = rect(&app);
+        assert_eq!(after.max, before.max);
+        assert_eq!(after.min, before.min - Vec2::new(20.0, 40.0));
+
+        // As far as it goes back: the size is the program's again, the other corner stays.
+        drag(&mut app, after.left_top(), after.right_bottom());
+        assert_eq!(rect(&app).size(), least.size());
+        assert_eq!(rect(&app).max, after.max);
+        assert_eq!(size(&app), None);
+        assert!(app.drag.is_none());
     }
 
     #[test]

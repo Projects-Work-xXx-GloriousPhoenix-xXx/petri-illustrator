@@ -1905,6 +1905,7 @@ impl App {
             .map(|(i, name)| (ObjectId(u32::try_from(i).unwrap_or(u32::MAX)), name))
             .filter(|&(id, _)| !self.net.within(id, o))
             .collect();
+        let mut reset_size = false;
         let object = &mut self.net.objects[o.0 as usize];
         properties_ui::header(ui, tr("Petri object"), &object.name, paint_object);
         properties_ui::group(ui, "petri-object", tr("General"), |ui| {
@@ -1931,8 +1932,22 @@ impl App {
                 .on_hover_text(tr("Draw it as one box (double-click its name to switch)"));
             crate::tools_ui::check(ui, &mut object.collapsed, "");
             ui.end_row();
+            if object.collapsed {
+                ui.label(tr("Box size")).on_hover_text(tr(
+                    "Drag an edge or a corner of the selected box to stretch it. It gets no \
+                     smaller than the names of its ports need",
+                ));
+                let own = object.folded_size.is_some();
+                reset_size = (ui.add_enabled(own, egui::Button::new(tr("Automatic"))))
+                    .on_hover_text(tr("Let the program choose the size of the box"))
+                    .clicked();
+                ui.end_row();
+            }
         });
         self.net.objects[o.0 as usize].parent = parent;
+        if reset_size {
+            crate::links::reset_size(&mut self.net, o);
+        }
         self.template_section(ui, o);
         let places = members
             .iter()

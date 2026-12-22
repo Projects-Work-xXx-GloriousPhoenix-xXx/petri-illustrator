@@ -194,6 +194,8 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             .unwrap_or(0.0);
         o.folded_offset =
             tool_value(*page, OURS, "foldedOffset").and_then(|v| serde_json::from_str(&v).ok());
+        o.folded_size = tool_value(*page, OURS, "foldedSize")
+            .and_then(|v| serde_json::from_str::<[f32; 2]>(&v).ok());
         if let Some(values) = tool_value(*page, OURS, "values") {
             match serde_json::from_str(&values) {
                 Ok(values) => o.values = values,
@@ -714,7 +716,8 @@ impl Pages<'_> {
             if let Some(object) = page.map(|o| &net.objects[o.0 as usize])
                 && (object.template.is_some()
                     || object.role.is_some()
-                    || object.folded_offset.is_some())
+                    || object.folded_offset.is_some()
+                    || object.folded_size.is_some())
             {
                 line(3, self.ours);
                 if let Some(template) = &object.template {
@@ -730,6 +733,9 @@ impl Pages<'_> {
                 }
                 if let Some([x, y]) = object.folded_offset {
                     line(4, &format!("<foldedOffset>[{x},{y}]</foldedOffset>"));
+                }
+                if let Some([w, h]) = object.folded_size {
+                    line(4, &format!("<foldedSize>[{w},{h}]</foldedSize>"));
                 }
                 // Which object of its instance's template it comes from.
                 if let Some(role) = object.role {
@@ -1465,6 +1471,7 @@ mod tests {
         // A turned instance stays turned; the three views keep their layouts.
         net.objects[1].rotation = 72.5;
         net.objects[0].folded_offset = Some([20.0, -40.0]);
+        net.objects[0].folded_size = Some([400.0, 80.0]);
         net.places[0].layouts.net = Some([100.0, 60.0]);
         net.places[0].layouts.net_label = Some(LabelPosition::SouthWest);
         net.transitions[1].layouts.objects = Some([-20.0, 0.0]);

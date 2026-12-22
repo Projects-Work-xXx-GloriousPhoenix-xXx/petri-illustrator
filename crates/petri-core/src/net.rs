@@ -56,6 +56,10 @@ pub struct PetriObject {
     /// nodes are in the view of the objects. Not used by the firing rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folded_offset: Option<[f32; 2]>,
+    /// The least size of its box when folded, chosen by the user; the box still grows for the
+    /// names of its ports. Not used by the firing rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folded_size: Option<[f32; 2]>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
@@ -756,6 +760,7 @@ impl Net {
             values: BTreeMap::new(),
             rotation: 0.0,
             folded_offset: None,
+            folded_size: None,
         });
         ObjectId(index(self.objects.len() - 1))
     }
