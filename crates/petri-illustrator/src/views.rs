@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use eframe::egui::{Pos2, Vec2};
+use eframe::egui::{Pos2, Rect, Vec2};
 use petri_core::{Layouts, Net, ObjectId, View};
 
 use crate::diagram::{self, Node};
@@ -51,8 +51,203 @@ pub(crate) fn show(net: &mut Net, view: View) {
     if net.view == view {
         return;
     }
+    // Objects made in another view have no place of their own in this one yet.
+    let origin = net.view;
+    let fresh = if origin == View::Folded {
+        fresh(net, View::Objects)
+    } else {
+        fresh(net, view)
+    };
     store(net);
+    if origin == View::Folded {
+        // Made in the folded view: beside their like in the view of the objects.
+        for &o in &fresh {
+            let by = guess(net, o, &fresh, true);
+            shift_objects(net, o, -by);
+        }
+    } else if view == View::Folded {
+        for &o in &fresh {
+            let by = guess(net, o, &fresh, false);
+            net.objects[o.0 as usize].folded_offset = (by != Vec2::ZERO).then_some([by.x, by.y]);
+        }
+    }
     load(net, view);
+    if view != View::Net {
+        settle(net, &fresh);
+    }
+}
+
+/// The nodes in the top-level object `o`.
+fn inside(net: &Net, o: ObjectId) -> Vec<Node> {
+    diagram::nodes_within(net, o)
+}
+
+/// The top-level objects with no place of their own in `view`, one of the views of objects.
+fn fresh(net: &Net, view: View) -> Vec<ObjectId> {
+    let all = (0..net.objects.len())
+        .map(|i| ObjectId(u32::try_from(i).unwrap_or(u32::MAX)))
+        .filter(|&o| net.objects[o.0 as usize].parent.is_none());
+    match view {
+        View::Net => Vec::new(),
+        View::Folded => all
+            .filter(|&o| net.objects[o.0 as usize].folded_offset.is_none())
+            .collect(),
+        View::Objects => all
+            .filter(|&o| {
+                let nodes = inside(net, o);
+                !nodes.is_empty() && nodes.iter().all(|&n| layouts(net, n).objects.is_none())
+            })
+            .collect(),
+    }
+}
+
+/// The bounds of the nodes of `o`, in the folded view or in the view of the objects.
+fn area(net: &Net, o: ObjectId, folded: bool) -> Rect {
+    let by = if folded { offset(net, o) } else { Vec2::ZERO };
+    let mut area = Rect::NOTHING;
+    for n in inside(net, o) {
+        area.extend_with(in_objects(net, n) + by);
+    }
+    area
+}
+
+/// The offset a new object `o` gets in the folded view, so that it is beside the same object as
+/// in the view of the objects: the nearest one of its template, or the nearest one. `o` has a
+/// place in only one of the views yet, the same in both: the folded one if `made_folded`.
+fn guess(net: &Net, o: ObjectId, fresh: &[ObjectId], made_folded: bool) -> Vec2 {
+    let here = area(net, o, false);
+    let template = &net.objects[o.0 as usize].template;
+    let known = |x: ObjectId| area(net, x, made_folded);
+    let near = (0..net.objects.len())
+        .map(|i| ObjectId(u32::try_from(i).unwrap_or(u32::MAX)))
+        .filter(|x| {
+            let object = &net.objects[x.0 as usize];
+            object.parent.is_none()
+                && object.folded_offset.is_some()
+                && !fresh.contains(x)
+                && known(*x).is_finite()
+        })
+        .min_by(|&a, &b| {
+            let far = |x: ObjectId| {
+                let other = &net.objects[x.0 as usize].template;
+                let alike = template.is_some() && other == template;
+                (!alike, (known(x).center() - here.center()).length())
+            };
+            let (a, b) = (far(a), far(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        });
+    let Some(near) = near else {
+        return Vec2::ZERO;
+    };
+    // On the same side of it, one step away.
+    let there = area(net, near, !made_folded);
+    let size = if made_folded {
+        (there.size() + here.size()) / 2.0 + Vec2::splat(100.0)
+    } else {
+        diagram::COLLAPSED_SIZE + Vec2::splat(GAP)
+    };
+    let d = here.center() - known(near).center();
+    let step = if d.x.abs() > d.y.abs() {
+        Vec2::new(size.x * d.x.signum(), 0.0)
+    } else {
+        Vec2::new(0.0, size.y * d.y.signum())
+    };
+    let by = there.center() + step - here.center();
+    let by = crate::geometry::snap(by.to_pos2(), diagram::FRAME_GRID).to_vec2();
+    if made_folded { -by } else { by }
+}
+
+/// Moves object `o` by `by` in the view of the objects only.
+fn shift_objects(net: &mut Net, o: ObjectId, by: Vec2) {
+    if by == Vec2::ZERO {
+        return;
+    }
+    for n in inside(net, o) {
+        let at = in_objects(net, n) + by;
+        layouts_mut(net, n).objects = Some([at.x, at.y]);
+    }
+    let folded = offset(net, o) - by;
+    net.objects[o.0 as usize].folded_offset = Some([folded.x, folded.y]);
+}
+
+/// Least space between the boxes or frames of objects.
+const GAP: f32 = 20.0;
+
+/// Mends a net saved in the folded view: an object that never got a place there and lies over
+/// another goes beside its like, and boxes that touch come apart.
+pub(crate) fn mend_folded(net: &mut Net) {
+    if net.view != View::Folded {
+        return;
+    }
+    let unplaced = fresh(net, View::Folded);
+    let frames = diagram::frames(net);
+    let covered: Vec<ObjectId> = (unplaced.iter().copied())
+        .filter(|&o| {
+            (frames.iter().find(|f| f.object == o)).is_some_and(|f| {
+                (frames.iter())
+                    .any(|g| g.object != o && g.rect.intersects(f.rect.expand(GAP / 2.0)))
+            })
+        })
+        .collect();
+    for &o in &covered {
+        let by = guess(net, o, &unplaced, false);
+        for n in inside(net, o) {
+            let at = in_objects(net, n) + by;
+            n.set_position(net, at);
+        }
+    }
+    settle(net, &covered);
+}
+
+/// Moves objects off the ones they lie over in the view shown: those `fresh` in it, and in the
+/// folded view any box over, or touching, one before it. Each goes to the nearest free spot.
+pub(crate) fn settle(net: &mut Net, fresh: &[ObjectId]) {
+    let folded = net.view == View::Folded;
+    let mut frames: Vec<(ObjectId, Rect)> = diagram::frames(net)
+        .into_iter()
+        .filter(|f| net.objects[f.object.0 as usize].parent.is_none())
+        .map(|f| (f.object, f.rect.union(f.title)))
+        .collect();
+    // Those with a place of their own keep it.
+    frames.sort_by_key(|(o, _)| fresh.contains(o));
+    let mut taken: Vec<Rect> = diagram::nodes(net)
+        .filter(|n| n.object(net).is_none() && n.visible(net))
+        .map(|n| n.shape(net).bounds())
+        .collect();
+    for (o, rect) in frames {
+        let clear = |r: Rect| {
+            let r = r.expand(GAP - 0.5);
+            taken.iter().all(|t| !r.intersects(*t))
+        };
+        let mut rect = rect;
+        if (folded || fresh.contains(&o))
+            && !clear(rect)
+            && let Some(by) = nearest_clear(|by| clear(rect.translate(by)))
+        {
+            for n in inside(net, o) {
+                let at = n.position(net) + by;
+                n.set_position(net, at);
+            }
+            if !folded {
+                // Its box stays where it is in the folded view.
+                let at = offset(net, o) - by;
+                net.objects[o.0 as usize].folded_offset = Some([at.x, at.y]);
+            }
+            rect = rect.translate(by);
+        }
+        taken.push(rect);
+    }
+}
+
+/// The shortest step on the grid that is `clear`.
+fn nearest_clear(clear: impl Fn(Vec2) -> bool) -> Option<Vec2> {
+    const FAR: i16 = 80;
+    let step = |k: i16| f32::from(k) * diagram::FRAME_GRID;
+    let mut steps: Vec<Vec2> = (-FAR..=FAR)
+        .flat_map(|x| (-FAR..=FAR).map(move |y| Vec2::new(step(x), step(y))))
+        .collect();
+    steps.sort_by(|a, b| a.length_sq().total_cmp(&b.length_sq()));
+    steps.into_iter().find(|&by| clear(by))
 }
 
 /// A copy of `net` showing `view`.
@@ -100,8 +295,8 @@ fn store(net: &mut Net) {
             }
         }
         let shift = before + whole;
-        net.objects[o.0 as usize].folded_offset =
-            (shift != Vec2::ZERO).then_some([shift.x, shift.y]);
+        // Zero too: it has a place in the folded view now.
+        net.objects[o.0 as usize].folded_offset = Some([shift.x, shift.y]);
         for (&n, &d) in nodes.iter().zip(&deltas) {
             if !close(d, whole) || layouts(net, n).objects.is_none() {
                 let at = n.position(net) - shift;
@@ -214,5 +409,63 @@ mod tests {
         queue.set_position(&mut net, Pos2::new(0.0, 60.0));
         show(&mut net, View::Objects);
         assert_eq!(queue.position(&net), Pos2::new(0.0, 60.0));
+    }
+
+    #[test]
+    fn an_object_made_after_folding_goes_beside_its_like_and_boxes_stay_apart() {
+        let mut net = Net::new("late");
+        let mut objects = Vec::new();
+        for k in 0..3_u8 {
+            let y = 300.0 * f32::from(k);
+            let p = add_place(&mut net, Pos2::new(0.0, y));
+            objects.push((make_object(&mut net, &[p]), p));
+        }
+        show(&mut net, View::Folded);
+        // Stacked closer, and away from where they are in the view of the objects.
+        for (k, &(_, p)) in (0_u8..).zip(&objects) {
+            p.set_position(&mut net, Pos2::new(400.0, 100.0 * f32::from(k)));
+        }
+        show(&mut net, View::Objects);
+        // A new object there: no place of its own in the folded view.
+        let late = add_place(&mut net, Pos2::new(0.0, 900.0));
+        make_object(&mut net, &[late]);
+        let before: Vec<Pos2> = diagram::nodes(&net).map(|n| n.position(&net)).collect();
+        show(&mut net, View::Folded);
+        for (k, &(_, p)) in (0_u8..).zip(&objects) {
+            let at = Pos2::new(400.0, 100.0 * f32::from(k));
+            assert_eq!(p.position(&net), at);
+        }
+        assert!((late.position(&net).x - 400.0).abs() < 100.0);
+        let frames = diagram::frames(&net);
+        for a in &frames {
+            for b in &frames {
+                assert!(a == b || !a.rect.expand(GAP / 2.0).intersects(b.rect));
+            }
+        }
+        // And back again: nothing moved.
+        show(&mut net, View::Objects);
+        let after: Vec<Pos2> = diagram::nodes(&net).map(|n| n.position(&net)).collect();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn an_object_made_in_the_folded_view_is_not_put_over_others_in_the_objects() {
+        let mut net = Net::new("late");
+        let a = add_place(&mut net, Pos2::new(0.0, 0.0));
+        make_object(&mut net, &[a]);
+        let b = add_place(&mut net, Pos2::new(0.0, 300.0));
+        make_object(&mut net, &[b]);
+        show(&mut net, View::Folded);
+        b.set_position(&mut net, Pos2::new(600.0, 0.0));
+        let late = add_place(&mut net, Pos2::new(0.0, 300.0));
+        make_object(&mut net, &[late]);
+        show(&mut net, View::Objects);
+        let rects: Vec<Rect> = (diagram::frames(&net).iter())
+            .map(|f| f.rect.union(f.title))
+            .collect();
+        assert!(!rects[1].intersects(rects[2]), "{rects:?}");
+        show(&mut net, View::Folded);
+        assert_eq!(b.position(&net), Pos2::new(600.0, 0.0));
+        assert_eq!(late.position(&net), Pos2::new(0.0, 300.0));
     }
 }

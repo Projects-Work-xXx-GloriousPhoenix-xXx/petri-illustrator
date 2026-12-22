@@ -148,7 +148,7 @@ fn tools() -> Vec<Tool> {
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
-- link {reference, place}: makes a reference place stand for another place.\n\
+- link {reference, place}: makes a reference place stand for another place. Between two places that are one place already, draws the line of the link from one to the other (get_model: line_to).\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
 - rename_model {name}\n\
 - arrange {items?}: lays out the nodes (all of the net without items; objects count with all their members) left to right along the flow, on the grid; Petri objects as whole blocks, instances keeping their template's shape. Moves nothing else.\n\
@@ -408,6 +408,9 @@ fn describe(net: &Net) -> Value {
             }
             if let Some(r) = p.reference {
                 v["reference_to"] = json!(format!("p{}", r.0));
+                if let Some(to) = net.link_end(diagram::place_id(i)).filter(|&to| to != r) {
+                    v["line_to"] = json!(format!("p{}", to.0));
+                }
             } else if unconnected_input(net, i) {
                 v["unconnected_input"] = json!(true);
             }
@@ -1401,7 +1404,7 @@ fn apply(
                         "p{place} is in the same object: an input connects to a place outside"
                     ));
                 }
-                net.places[reference].reference = Some(target);
+                diagram::connect_reference(net, r, diagram::place_id(place));
                 return Ok(());
             }
             if net.places[reference].reference.is_none() {
@@ -1416,6 +1419,7 @@ fn apply(
                 }
                 diagram::Link::Linked { .. }
                 | diagram::Link::Joined { .. }
+                | diagram::Link::Redrawn { .. }
                 | diagram::Link::Already => {}
             }
         }

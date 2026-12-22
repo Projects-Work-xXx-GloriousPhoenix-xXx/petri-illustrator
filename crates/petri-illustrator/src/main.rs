@@ -14,6 +14,7 @@ mod history;
 mod icons;
 mod labels;
 mod layout;
+mod links;
 mod mcp;
 mod mcp_script;
 mod mcp_tools;

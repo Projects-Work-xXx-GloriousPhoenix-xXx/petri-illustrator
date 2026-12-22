@@ -14,8 +14,8 @@ pub use arc_kind::{
 };
 pub use error::Error;
 pub use net::{
-    Arc, Delay, Direction, LabelPosition, Layouts, Marking, Net, ObjectId, Orientation, Parameter,
-    ParameterTarget, ParameterValue, PetriObject, Place, PlaceId, Template, Transition,
-    TransitionId, View,
+    Arc, ArcBends, Delay, Direction, LabelPosition, Layouts, LinkLine, Marking, Net, ObjectId,
+    Orientation, Parameter, ParameterTarget, ParameterValue, PetriObject, Place, PlaceId, PortSpot,
+    Route, Side, Template, Transition, TransitionId, View,
 };
 pub use symbols::{Symbol, SymbolUses, TransitionSymbols};

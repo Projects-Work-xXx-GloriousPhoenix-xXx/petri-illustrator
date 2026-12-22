@@ -10,6 +10,7 @@ use crate::app::{App, Mode, Tool};
 use crate::diagram::{self, ArcPath, Connect, Frame, Link, Node, Selection};
 use crate::geometry::{self, PLACE_RADIUS};
 use crate::labels;
+use crate::links::{Drawing, Handle, Hopped, Line, Port};
 
 /// Grid line spacing and snapping step, in diagram units.
 const GRID: f32 = 20.0;
@@ -48,6 +49,13 @@ pub(crate) enum Drag {
     Arc {
         from: Node,
     },
+    /// Moving a point an arc bends at.
+    Bend {
+        arc: usize,
+        bend: usize,
+    },
+    /// Moving the parts of links' lines in `App::link_drag`.
+    Link,
     /// Selecting with a box from `origin`; `adding` keeps what was selected before.
     Select {
         origin: Pos2,
@@ -174,14 +182,18 @@ impl App {
         let hovered = pointer.and_then(|p| diagram::node_at(&self.net, p, tolerance));
 
         let frames = diagram::frames(&self.net);
+        let links = crate::links::drawing(&self.net, &frames);
         let painter = painter.with_clip_rect(rect);
+        let (arcs, lines) = self.lines(&paths, &links, hovered);
         draw_grid(&painter, rect, tf, &palette);
         draw_origin(&painter, rect, tf, &palette);
-        self.draw_frames(&painter, tf, &frames, &palette, false, None);
-        self.draw_arcs(&painter, tf, &paths, &palette);
-        self.draw_frames(&painter, tf, &frames, &palette, true, None);
-        self.draw_links(&painter, tf, &frames, hovered, &palette);
-        self.draw_arc_preview(&painter, tf, pointer, &palette);
+        self.draw_frames(&painter, tf, &frames, &palette, false, &[], None);
+        self.draw_arcs(&painter, tf, &paths, &arcs, &palette);
+        self.draw_frames(&painter, tf, &frames, &palette, true, &links.ports, None);
+        self.draw_links(&painter, tf, &lines, &palette);
+        self.draw_ports(&painter, tf, &links.ports, &palette, None);
+        self.draw_link_ends(&painter, tf, &links, pointer, &palette);
+        self.draw_arc_preview(&painter, tf, &links, pointer, &palette);
         self.draw_nodes(&painter, tf, hovered, &palette);
         self.draw_labels(&painter, tf, &paths, &palette, None);
         if let (Some(Drag::Select { origin, .. }), Some(pointer)) = (self.drag, pointer) {
@@ -207,7 +219,9 @@ impl App {
         if hovered.is_some() || self.drag.is_some() {
             ui.ctx().set_cursor_icon(match self.drag {
                 Some(Drag::Pan) => egui::CursorIcon::Grabbing,
-                Some(Drag::Move { .. }) => egui::CursorIcon::Grabbing,
+                Some(Drag::Move { .. } | Drag::Link | Drag::Bend { .. }) => {
+                    egui::CursorIcon::Grabbing
+                }
                 Some(Drag::Arc { .. }) => egui::CursorIcon::Crosshair,
                 Some(Drag::Select { .. }) => egui::CursorIcon::Crosshair,
                 None if self.mode == Mode::Play => egui::CursorIcon::PointingHand,
@@ -326,6 +340,11 @@ impl App {
         let mut bounds = Rect::NOTHING;
         for node in diagram::nodes(&self.net) {
             bounds.extend_with(node.position(&self.net));
+        }
+        if self.net.view != petri_core::View::Net {
+            for bend in (self.net.places.iter()).flat_map(|p| &p.line.route(self.net.view).bends) {
+                bounds.extend_with(Pos2::new(bend[0], bend[1]));
+            }
         }
         let bounds = bounds.expand(PLACE_RADIUS + 40.0);
         let zoom = (rect.width() / bounds.width())
@@ -504,11 +523,27 @@ impl App {
     fn pointer(&mut self, ui: &egui::Ui, response: &egui::Response, tf: Transform, tolerance: f32) {
         let paths = diagram::arc_paths(&self.net);
         let frames = diagram::frames(&self.net);
+        let links = crate::links::drawing(&self.net, &frames);
         let hit = |app: &Self, screen: Pos2| -> Option<Selection> {
             let p = tf.to_diagram(screen);
+            // Drawing arcs, a port is the place it stands for.
+            let port = || {
+                (app.mode == Mode::Edit && app.tool == Tool::Arc)
+                    .then(|| links.port_at(p, tolerance))
+                    .flatten()
+                    .map(|place| Selection::Node(Node::Place(place)))
+            };
+            let link = || {
+                (app.mode == Mode::Edit)
+                    .then(|| links.line_at(p, tolerance, |l| app.link_shown(l, None)))
+                    .flatten()
+                    .map(Selection::Link)
+            };
             diagram::node_at(&app.net, p, tolerance)
                 .map(Selection::Node)
+                .or_else(port)
                 .or_else(|| diagram::arc_at(&paths, p, tolerance).map(Selection::Arc))
+                .or_else(link)
                 .or_else(|| diagram::object_at(&frames, p).map(Selection::Object))
         };
 
@@ -539,7 +574,23 @@ impl App {
                 Some(Selection::Object(o)) => diagram::nodes_within(&self.net, o).first().copied(),
                 _ => None,
             };
+            self.link_drag = if self.mode == Mode::Edit && self.tool == Tool::Select && !shift {
+                self.grab_link(&links, start, tolerance, at)
+            } else {
+                Vec::new()
+            };
+            let bend = if self.mode == Mode::Edit
+                && self.tool == Tool::Select
+                && !shift
+                && self.link_drag.is_empty()
+            {
+                self.grab_arc(&paths, start, tolerance, at)
+            } else {
+                None
+            };
             self.drag = Some(match (self.mode, self.tool, at, grabbed) {
+                _ if bend.is_some() => bend.unwrap_or(Drag::Pan),
+                _ if !self.link_drag.is_empty() => Drag::Link,
                 (Mode::Edit, Tool::Select, Some(item), Some(node)) => {
                     if !self.is_selected(item) {
                         if shift {
@@ -579,12 +630,46 @@ impl App {
                     );
                 }
             }
+            Some(Drag::Bend { arc, bend }) => {
+                if let Some(p) = response.interact_pointer_pos()
+                    && arc < self.net.arcs.len()
+                {
+                    let p = tf.to_diagram(p);
+                    let p = if ui.input(|i| i.modifiers.alt) {
+                        p
+                    } else {
+                        geometry::snap(p, SNAP)
+                    };
+                    let mut points = diagram::bends(&self.net, &self.net.arcs[arc]);
+                    if let Some(point) = points.get_mut(bend) {
+                        *point = p;
+                        diagram::set_bends(&mut self.net, arc, &points);
+                    }
+                }
+            }
+            Some(Drag::Link) => {
+                if let Some(p) = response.interact_pointer_pos() {
+                    let p = tf.to_diagram(p);
+                    let p = if ui.input(|i| i.modifiers.alt) {
+                        p
+                    } else {
+                        geometry::snap(p, SNAP)
+                    };
+                    for &(reference, handle) in &self.link_drag {
+                        crate::links::drag(&mut self.net, &frames, reference, handle, p);
+                    }
+                }
+            }
             _ => {}
         }
 
         // End of a drag.
         if response.drag_stopped() {
             match (self.drag, response.interact_pointer_pos()) {
+                (Some(Drag::Bend { arc, bend }), _) => {
+                    diagram::tidy_bend(&mut self.net, arc, bend);
+                }
+                (Some(Drag::Link), Some(p)) => self.drop_link(tf.to_diagram(p), tolerance),
                 (Some(Drag::Arc { from }), Some(p)) => {
                     if let Some(Selection::Node(to)) = hit(self, p)
                         && to != from
@@ -604,6 +689,29 @@ impl App {
             }
             self.drag = None;
             self.moving.clear();
+            self.link_drag.clear();
+        }
+
+        // A double click on a bend of the selected arc takes it out.
+        if response.double_clicked()
+            && self.mode == Mode::Edit
+            && let Some(p) = response.interact_pointer_pos()
+            && let Some(Selection::Arc(arc)) = self.single()
+            && let Some(bend) = self.bend_at(arc, tf.to_diagram(p), tolerance)
+        {
+            diagram::remove_bend(&mut self.net, arc, bend);
+            return;
+        }
+
+        // A double click on a bend of a selected link takes it out.
+        if response.double_clicked()
+            && self.mode == Mode::Edit
+            && let Some(p) = response.interact_pointer_pos()
+            && let Some(Selection::Link(r)) = self.single()
+            && let Some(Handle::Bend(i)) = links.handle_at(r, tf.to_diagram(p), tolerance)
+        {
+            crate::links::remove_bend(&mut self.net, r, i);
+            return;
         }
 
         // A double click on an object's name folds or unfolds it.
@@ -646,10 +754,116 @@ impl App {
         } else {
             geometry::snap(start + delta, SNAP) - start
         };
+        // The bends of the links between the nodes moved go along.
+        let nodes: Vec<Node> = self.moving.iter().map(|&(n, _)| n).collect();
+        let step = start + delta - grabbed.position(&self.net);
+        crate::links::move_bends(&mut self.net, &nodes, step);
+        diagram::hold_bends(&mut self.net, &nodes, step);
         for &(node, from) in &self.moving {
             if node.exists(&self.net) {
                 node.set_position(&mut self.net, from + delta);
             }
+        }
+    }
+
+    /// The bend of arc `arc` within `tolerance` of `p`.
+    fn bend_at(&self, arc: usize, p: Pos2, tolerance: f32) -> Option<usize> {
+        diagram::bends(&self.net, self.net.arcs.get(arc)?)
+            .iter()
+            .position(|b| b.distance(p) <= tolerance)
+    }
+
+    /// The drag that starts at `p` on an arc: of a bend of the selected one, or of a new bend of
+    /// the arc under it, which gets selected.
+    fn grab_arc(
+        &mut self,
+        paths: &[ArcPath],
+        p: Pos2,
+        tolerance: f32,
+        at: Option<Selection>,
+    ) -> Option<Drag> {
+        if let Some(Selection::Arc(arc)) = self.single()
+            && let Some(bend) = self.bend_at(arc, p, tolerance)
+        {
+            return Some(Drag::Bend { arc, bend });
+        }
+        let Some(Selection::Arc(arc)) = at else {
+            return None;
+        };
+        let bend = match self.bend_at(arc, p, tolerance) {
+            Some(bend) => bend,
+            None => {
+                diagram::add_bend(&mut self.net, paths.get(arc)?, arc, geometry::snap(p, SNAP))?
+            }
+        };
+        self.select(Some(Selection::Arc(arc)));
+        Some(Drag::Bend { arc, bend })
+    }
+
+    /// The parts of links' lines a drag from `p` moves: an end or a bend of the selected link, the
+    /// ends at the port under `p`, or a new bend of the line under it, which gets selected.
+    fn grab_link(
+        &mut self,
+        links: &Drawing,
+        p: Pos2,
+        tolerance: f32,
+        at: Option<Selection>,
+    ) -> Vec<(PlaceId, Handle)> {
+        if let Some(Selection::Link(r)) = self.single()
+            && let Some(handle) = links.handle_at(r, p, tolerance)
+        {
+            return vec![(r, handle)];
+        }
+        if matches!(at, Some(Selection::Node(_))) {
+            return Vec::new();
+        }
+        let ends = links.ends_at_port(p, tolerance);
+        if !ends.is_empty() {
+            if let [(r, _)] = ends[..] {
+                self.select(Some(Selection::Link(r)));
+            }
+            return ends;
+        }
+        if let Some(Selection::Link(r)) = at
+            && let Some(handle) = links.bend(&mut self.net, r, geometry::snap(p, SNAP))
+        {
+            self.select(Some(Selection::Link(r)));
+            return vec![(r, handle)];
+        }
+        Vec::new()
+    }
+
+    /// The end of a drag of links' lines at `p`: a bend that hardly bends goes, and an end let go
+    /// over another place standing for the same one goes to that place.
+    fn drop_link(&mut self, p: Pos2, tolerance: f32) {
+        let [(reference, handle)] = self.link_drag[..] else {
+            return;
+        };
+        let frames = diagram::frames(&self.net);
+        if let Handle::Bend(i) = handle {
+            crate::links::tidy_bend(&mut self.net, &frames, reference, i);
+            return;
+        }
+        let over = match diagram::node_at(&self.net, p, tolerance) {
+            Some(Node::Place(q)) => Some(q),
+            Some(Node::Transition(_)) => None,
+            None => crate::links::drawing(&self.net, &frames).port_at(p, tolerance),
+        };
+        let Some(q) = over.filter(|&q| {
+            q != reference
+                && Some(q) != self.net.link_end(reference)
+                && self.net.resolve(q) == self.net.resolve(reference)
+        }) else {
+            return;
+        };
+        if handle == Handle::From {
+            self.info("This end is the reference place itself: drag the other end of the line.");
+            return;
+        }
+        if let Some(changed) = self.net.draw_link(reference, q) {
+            self.select(Some(Selection::Link(changed)));
+            let name = self.net.qualified_place_name(q);
+            self.info(format!("The line now goes to {name}."));
         }
     }
 
@@ -693,6 +907,11 @@ impl App {
             self.link(a, b);
             return;
         }
+        // A port of a folded object links to places only: its arcs are inside.
+        if !from.visible(&self.net) || !to.visible(&self.net) {
+            self.error("A folded object's port links to places. Unfold the object to draw arcs.");
+            return;
+        }
         match diagram::connect(&mut self.net, from, to, self.arc_kind) {
             Connect::Added(i) => {
                 self.select(Some(Selection::Arc(i)));
@@ -717,13 +936,16 @@ impl App {
 
     /// A line from a place to a place: links a reference place to the other one.
     fn link(&mut self, a: PlaceId, b: PlaceId) {
+        // One place already: only its line may change.
+        let same = self.net.resolve(a) == self.net.resolve(b);
         // An input of an instance that is not connected yet is a place of its own.
         for (input, other) in [(a, b), (b, a)] {
-            if self.unconnected_input(input)
+            if !same
+                && self.unconnected_input(input)
                 && Node::Place(other).object(&self.net) != Node::Place(input).object(&self.net)
             {
                 let place = self.net.resolve(other);
-                self.net.places[input.0 as usize].reference = Some(place);
+                diagram::connect_reference(&mut self.net, input, other);
                 self.expected = true;
                 self.select(Some(Selection::Node(Node::Place(input))));
                 let name = self.net.qualified_place_name(place);
@@ -733,7 +955,7 @@ impl App {
         }
         // A place of an instance that is not an input yet: it becomes one (in the other
         // instances it stays a place of their own). The place the line starts from first.
-        if self.tab.is_none() {
+        if self.tab.is_none() && !same {
             for (input, other) in [(a, b), (b, a)] {
                 if let Some(text) = self.make_input(input, other) {
                     self.select(Some(Selection::Node(Node::Place(input))));
@@ -755,6 +977,12 @@ impl App {
                     "Linked: this place now stands for {name}, one place with one marking; \
                      each keeps its name."
                 ));
+            }
+            Link::Redrawn { reference, place } => {
+                self.select(Some(Selection::Link(reference)));
+                let from = self.net.qualified_place_name(reference);
+                let name = self.net.qualified_place_name(place);
+                self.info(format!("The line of {from} now goes to {name}."));
             }
             Link::Already => self.info("These places are linked already."),
             Link::BothReal => self.error(
@@ -784,7 +1012,7 @@ impl App {
             template.inputs.sort_unstable();
         }
         let target = self.net.resolve(other);
-        self.net.places[p.0 as usize].reference = Some(target);
+        diagram::connect_reference(&mut self.net, p, other);
         self.expected = true;
         let place_name = self.net.places[p.0 as usize].name.clone();
         let object = self.net.objects[o.0 as usize].name.clone();
@@ -857,13 +1085,28 @@ impl App {
         // With the frames, the links between objects: a dashed line from each reference place
         // to its place.
         let show_links = std::mem::replace(&mut self.show_links, true);
+        let links = if frames {
+            crate::links::drawing(&self.net, &boxes)
+        } else {
+            Drawing::default()
+        };
+        let (arcs, lines) = self.lines(&paths, &links, None);
         let picture = crate::export::Picture::capture(ctx, name, crop, |painter| {
-            self.draw_frames(painter, tf, &boxes, &palette, false, Some(&mut texts));
+            self.draw_frames(painter, tf, &boxes, &palette, false, &[], Some(&mut texts));
             if frames {
-                self.draw_links(painter, tf, &boxes, None, &palette);
+                self.draw_links(painter, tf, &lines, &palette);
             }
-            self.draw_arcs(painter, tf, &paths, &palette);
-            self.draw_frames(painter, tf, &boxes, &palette, true, Some(&mut texts));
+            self.draw_arcs(painter, tf, &paths, &arcs, &palette);
+            self.draw_frames(
+                painter,
+                tf,
+                &boxes,
+                &palette,
+                true,
+                &links.ports,
+                Some(&mut texts),
+            );
+            self.draw_ports(painter, tf, &links.ports, &palette, Some(&mut texts));
             self.draw_nodes(painter, tf, None, &palette);
             self.draw_labels(painter, tf, &paths, &palette, Some(&mut texts));
         })
@@ -879,53 +1122,59 @@ impl App {
         picture
     }
 
+    /// Whether the line of a link is drawn: always between boxes in the folded view, else with
+    /// "Show links", or if it or one of the things it joins is selected or hovered.
+    fn link_shown(&self, line: &Line, hovered: Option<Node>) -> bool {
+        if self.show_links
+            || self.net.view == petri_core::View::Folded
+            || self.is_selected(Selection::Link(line.reference))
+        {
+            return true;
+        }
+        [line.reference, line.to].into_iter().any(|p| {
+            let node = Node::Place(p);
+            hovered == Some(node)
+                || self.is_selected(Selection::Node(node))
+                || (node.object(&self.net)).is_some_and(|o| self.is_selected(Selection::Object(o)))
+        })
+    }
+
+    /// The lines of the arcs and of the links shown, with small arcs where they cross.
+    fn lines(
+        &self,
+        paths: &[ArcPath],
+        links: &Drawing,
+        hovered: Option<Node>,
+    ) -> (Vec<Hopped>, Vec<(PlaceId, Hopped)>) {
+        let shown: Vec<&Line> = (links.lines.iter())
+            .filter(|l| self.link_shown(l, hovered))
+            .collect();
+        let all: Vec<&[Pos2]> = (paths.iter().map(|p| p.points.as_slice()))
+            .chain(shown.iter().map(|l| l.points.as_slice()))
+            .collect();
+        let mut arcs = crate::links::with_hops(&all);
+        let lines = arcs.split_off(paths.len());
+        let lines = shown.iter().map(|l| l.reference).zip(lines).collect();
+        (arcs, lines)
+    }
+
     fn draw_links(
         &self,
         painter: &egui::Painter,
         tf: Transform,
-        frames: &[Frame],
-        hovered: Option<Node>,
+        lines: &[(PlaceId, Hopped)],
         palette: &Palette,
     ) {
-        let shown = |p: PlaceId| {
-            let node = Node::Place(p);
-            hovered == Some(node) || self.is_selected(Selection::Node(node))
-        };
-        // A folded object shows its linked places as ports on its box.
-        let ports = diagram::ports(&self.net, frames);
-        let end = |p: PlaceId| {
-            let node = Node::Place(p);
-            if node.visible(&self.net) {
-                Some((node.position(&self.net), PLACE_RADIUS + 3.0))
+        for (reference, line) in lines {
+            let stroke = if self.is_selected(Selection::Link(*reference)) {
+                Stroke::new(2.5, palette.accent)
             } else {
-                ports
-                    .iter()
-                    .find(|port| port.place == p)
-                    .map(|port| (port.at, diagram::PORT_RADIUS + 2.0))
-            }
-        };
-        let object_selected = |p: PlaceId| {
-            Node::Place(p)
-                .object(&self.net)
-                .is_some_and(|o| self.is_selected(Selection::Object(o)))
-        };
-        let stroke = Stroke::new(1.5, palette.accent.gamma_multiply(0.8));
-        for (reference, target) in diagram::links(&self.net) {
-            let wanted = self.show_links
-                || shown(reference)
-                || shown(target)
-                || object_selected(reference)
-                || object_selected(target);
-            if !wanted {
-                continue;
-            }
-            let (Some((a, ra)), Some((b, rb))) = (end(reference), end(target)) else {
-                continue;
+                Stroke::new(1.5, palette.accent.gamma_multiply(0.8))
             };
-            let (from, to) = (tf.to_screen(a), tf.to_screen(b));
-            let dir = (to - from).normalized();
+            let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
+            draw_hops(painter, line, &points, stroke);
             painter.extend(Shape::dashed_line(
-                &[from + dir * tf.scale(ra), to - dir * tf.scale(rb)],
+                &points,
                 stroke,
                 tf.scale(3.0),
                 tf.scale(4.0),
@@ -933,8 +1182,70 @@ impl App {
         }
     }
 
+    /// On the selected arc its bends; on the selected link, what can be dragged; while its end is, the places it can go to.
+    fn draw_link_ends(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        links: &Drawing,
+        pointer: Option<Pos2>,
+        palette: &Palette,
+    ) {
+        let handles = |points: &[Pos2]| {
+            for &p in points {
+                painter.rect(
+                    Rect::from_center_size(tf.to_screen(p), Vec2::splat(7.0)),
+                    1.0,
+                    palette.background,
+                    Stroke::new(1.5, palette.accent),
+                    StrokeKind::Middle,
+                );
+            }
+        };
+        let reference = match self.single() {
+            Some(Selection::Link(reference)) => reference,
+            Some(Selection::Arc(arc)) if arc < self.net.arcs.len() => {
+                handles(&diagram::bends(&self.net, &self.net.arcs[arc]));
+                return;
+            }
+            _ => return,
+        };
+        let Some(line) = links.line(reference) else {
+            return;
+        };
+        handles(&line.points);
+        let dragging = matches!(self.drag, Some(Drag::Link))
+            && self.link_drag.as_slice() == [(reference, Handle::To)];
+        if !dragging {
+            return;
+        }
+        if let Some(pointer) = pointer {
+            painter.line_segment(
+                [tf.to_screen(line.points[0]), tf.to_screen(pointer)],
+                Stroke::new(1.0, palette.accent.gamma_multiply(0.5)),
+            );
+        }
+        let ring = Stroke::new(2.0, palette.accent);
+        let target = self.net.resolve(reference);
+        for i in 0..self.net.places.len() {
+            let p = diagram::place_id(i);
+            let node = Node::Place(p);
+            if p != reference && self.net.resolve(p) == target && node.visible(&self.net) {
+                let at = tf.to_screen(node.position(&self.net));
+                painter.circle_stroke(at, tf.scale(PLACE_RADIUS + 5.0), ring);
+            }
+        }
+        for port in &links.ports {
+            if port.place != reference && self.net.resolve(port.place) == target {
+                let at = tf.to_screen(port.at);
+                painter.circle_stroke(at, tf.scale(diagram::PORT_RADIUS + 4.0), ring);
+            }
+        }
+    }
+
     /// Frames of open objects (`collapsed` false, under the arcs), or the boxes of collapsed
     /// ones (`collapsed` true, over the arcs that reach them).
+    #[allow(clippy::too_many_arguments)]
     fn draw_frames(
         &self,
         painter: &egui::Painter,
@@ -942,16 +1253,12 @@ impl App {
         frames: &[Frame],
         palette: &Palette,
         collapsed: bool,
+        ports: &[Port],
         mut texts: Option<&mut Vec<crate::export::Text>>,
     ) {
         use crate::export::{Anchor, Text};
         let font = FontId::proportional(tf.scale(13.0).clamp(7.0, 28.0));
         let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
-        let ports = if collapsed {
-            diagram::ports(&self.net, frames)
-        } else {
-            Vec::new()
-        };
         for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
             let object = &self.net.objects[frame.object.0 as usize];
             let selected = self.is_selected(Selection::Object(frame.object));
@@ -966,7 +1273,10 @@ impl App {
             let title =
                 Rect::from_min_max(tf.to_screen(frame.title.min), tf.to_screen(frame.title.max));
             let radius = tf.scale(6.0);
-            let mut priority = if object.priority != 0 || self.show_zero_parameters {
+            let mut priority = if object.priority != 0
+                || self.show_zero_parameters
+                || diagram::object_priority_decides(&self.net, frame.object)
+            {
                 format!("p = {}", object.priority)
             } else {
                 String::new()
@@ -990,6 +1300,12 @@ impl App {
                     ),
                     StrokeKind::Inside,
                 );
+                let middle = tf.to_screen(crate::links::name_center(
+                    &self.net,
+                    frame.object,
+                    frame.rect,
+                    ports,
+                ));
                 let up = if priority.is_empty() {
                     0.0
                 } else {
@@ -997,11 +1313,11 @@ impl App {
                 };
                 if let Some(texts) = texts.as_deref_mut() {
                     // For a picture: SVG text, centred whatever font draws it.
-                    let at = rect.center() + Vec2::new(0.0, 4.5 - up);
+                    let at = middle + Vec2::new(0.0, 4.5 - up);
                     texts.push(Text::new(at, object.name.clone(), 13.0, Anchor::Middle));
                     if !priority.is_empty() {
                         let mut kind = Text::new(
-                            rect.center() + Vec2::new(0.0, 14.0),
+                            middle + Vec2::new(0.0, 14.0),
                             priority,
                             10.5,
                             Anchor::Middle,
@@ -1012,7 +1328,7 @@ impl App {
                     continue;
                 }
                 painter.text(
-                    rect.center() - Vec2::new(0.0, up),
+                    middle - Vec2::new(0.0, up),
                     Align2::CENTER_CENTER,
                     &object.name,
                     font.clone(),
@@ -1020,7 +1336,7 @@ impl App {
                 );
                 if !priority.is_empty() {
                     painter.text(
-                        rect.center() + Vec2::new(0.0, tf.scale(10.0)),
+                        middle + Vec2::new(0.0, tf.scale(10.0)),
                         Align2::CENTER_CENTER,
                         priority,
                         small.clone(),
@@ -1074,7 +1390,19 @@ impl App {
                 }
             }
         }
-        for port in &ports {
+    }
+
+    fn draw_ports(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        ports: &[Port],
+        palette: &Palette,
+        mut texts: Option<&mut Vec<crate::export::Text>>,
+    ) {
+        use crate::export::{Anchor, Text};
+        let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
+        for port in ports {
             let at = tf.to_screen(port.at);
             let r = tf.scale(diagram::PORT_RADIUS);
             let fill = if self.textbook {
@@ -1083,16 +1411,43 @@ impl App {
                 palette.node_fill
             };
             painter.circle(at, r, fill, Stroke::new(1.3, palette.ink));
-            let gap = r + tf.scale(3.0);
-            let (offset, align) = if port.outward.x < 0.0 {
-                (Vec2::new(-gap, -gap), Align2::RIGHT_BOTTOM)
-            } else if port.outward.x > 0.0 || port.outward.y < 0.0 {
-                // Right of the box, or above it.
-                (Vec2::new(gap, -gap), Align2::LEFT_BOTTOM)
+            // Coloured as the links, apart from the object's name; grey in a figure.
+            let ink = if self.textbook {
+                Color32::from_gray(0x60)
             } else {
-                (Vec2::new(gap, gap), Align2::LEFT_TOP)
+                palette.accent
             };
-            painter.text(at + offset, align, &port.label, small.clone(), palette.ink);
+            // Inside the box, clear of the lines outside.
+            let gap = r + tf.scale(crate::links::LABEL_GAP);
+            let row = tf.scale(3.0);
+            let (offset, align) = if port.outward.x < 0.0 {
+                (Vec2::new(gap, 0.0), Align2::LEFT_CENTER)
+            } else if port.outward.x > 0.0 {
+                (Vec2::new(-gap, 0.0), Align2::RIGHT_CENTER)
+            } else if port.outward.y < 0.0 {
+                (Vec2::new(gap, row), Align2::LEFT_TOP)
+            } else {
+                (Vec2::new(gap, -row), Align2::LEFT_BOTTOM)
+            };
+            if let Some(texts) = texts.as_deref_mut() {
+                // For a picture: SVG text, held at the port whatever font draws it.
+                let baseline = match align.y() {
+                    egui::Align::Min => 9.5,
+                    egui::Align::Center => 3.8,
+                    egui::Align::Max => -2.0,
+                };
+                let anchor = if align.x() == egui::Align::Max {
+                    Anchor::End
+                } else {
+                    Anchor::Start
+                };
+                let at = at + offset + Vec2::new(0.0, baseline);
+                let mut label = Text::new(at, port.label.clone(), crate::links::SMALL_SIZE, anchor);
+                label.color = ink;
+                texts.push(label);
+                continue;
+            }
+            painter.text(at + offset, align, &port.label, small.clone(), ink);
         }
     }
 
@@ -1101,6 +1456,7 @@ impl App {
         painter: &egui::Painter,
         tf: Transform,
         paths: &[ArcPath],
+        lines: &[Hopped],
         palette: &Palette,
     ) {
         for (i, (arc, path)) in self.net.arcs.iter().zip(paths).enumerate() {
@@ -1114,7 +1470,15 @@ impl App {
                 palette.ink
             };
             let width = if selected { 2.5 } else { 1.4 };
-            draw_arc(painter, tf, arc, path, Stroke::new(width, color), palette);
+            draw_arc(
+                painter,
+                tf,
+                arc,
+                path,
+                &lines[i],
+                Stroke::new(width, color),
+                palette,
+            );
         }
     }
 
@@ -1122,6 +1486,7 @@ impl App {
         &self,
         painter: &egui::Painter,
         tf: Transform,
+        links: &Drawing,
         pointer: Option<Pos2>,
         palette: &Palette,
     ) {
@@ -1135,7 +1500,12 @@ impl App {
         if !from.exists(&self.net) {
             return;
         }
-        let start = from.shape(&self.net).boundary_toward(pointer);
+        // A place in a folded object: from its port.
+        let port = (links.ports.iter())
+            .filter(|p| !from.visible(&self.net) && from == Node::Place(p.place))
+            .map(|p| p.at)
+            .min_by(|a, b| (a.distance_sq(pointer)).total_cmp(&b.distance_sq(pointer)));
+        let start = port.unwrap_or_else(|| from.shape(&self.net).boundary_toward(pointer));
         let points = [tf.to_screen(start), tf.to_screen(pointer)];
         painter.extend(Shape::dashed_line(
             &points,
@@ -1600,6 +1970,14 @@ fn draw_tokens(painter: &egui::Painter, tf: Transform, center: Pos2, tokens: u64
     }
 }
 
+/// The arcs of `line` over the lines it crosses, solid on a dashed line too; `points` are its
+/// points on the screen.
+fn draw_hops(painter: &egui::Painter, line: &Hopped, points: &[Pos2], stroke: Stroke) {
+    for arc in &line.arcs {
+        painter.line(points[arc.clone()].to_vec(), stroke);
+    }
+}
+
 /// Draws one arc, its kind shown by the line and the end (see [`draw_arc_line`]); a kind the
 /// editor has no style for is drawn as standard with its name next to it.
 fn draw_arc(
@@ -1607,6 +1985,7 @@ fn draw_arc(
     tf: Transform,
     arc: &Arc,
     path: &ArcPath,
+    line: &Hopped,
     stroke: Stroke,
     palette: &Palette,
 ) {
@@ -1614,9 +1993,10 @@ fn draw_arc(
         Direction::Input => arc.kind.as_str(),
         Direction::Output => "standard",
     };
-    let points: Vec<Pos2> = path.points.iter().map(|&p| tf.to_screen(p)).collect();
+    let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
+    draw_hops(painter, line, &points, stroke);
     let dir = path.end_direction;
-    let normal = dir.rot90();
+    let normal = path.label_direction.rot90();
     let styled = draw_arc_line(
         painter,
         points,
@@ -1671,6 +2051,7 @@ pub(crate) fn draw_arc_line(
     let (Some(&start), Some(&tip)) = (points.first(), points.last()) else {
         return true;
     };
+    let halfway = geometry::middle(&points);
     let normal = dir.rot90();
     let head = 10.0 * scale;
     let wing = 4.5 * scale;
@@ -1732,7 +2113,7 @@ pub(crate) fn draw_arc_line(
                 n => format!("{sign}{n}"),
             };
             let short = text.chars().count() == 1;
-            let middle = start + (tip - start) / 2.0;
+            let middle = halfway.map_or(start, |(p, _)| p);
             let radius = if short { 6.5 } else { 9.0 } * scale;
             painter.circle(
                 middle,
@@ -1905,5 +2286,141 @@ mod wheel_tests {
         let tap = hold_a(0.1, |c, n| crate::arc_wheel::slot(c, i, n));
         assert_eq!(tap.arc_kind, "standard");
         assert_eq!(tap.tool, Tool::Arc);
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use petri_core::{Net, Side, View as NetView};
+
+    use super::*;
+    use crate::diagram::{add_place, add_reference, make_object};
+
+    /// A place shared by two other objects, folded: (the app, the references in them).
+    fn app() -> (App, PlaceId, PlaceId) {
+        let mut net = Net::new("star");
+        let shared = add_place(&mut net, Pos2::new(200.0, 100.0));
+        make_object(&mut net, &[shared]);
+        let Node::Place(shared) = shared else {
+            unreachable!()
+        };
+        let mut references = Vec::new();
+        for (x, y) in [(600.0, 100.0), (600.0, 400.0)] {
+            let seed = add_place(&mut net, Pos2::new(x, y));
+            let o = make_object(&mut net, &[seed]);
+            let r = add_reference(&mut net, shared, Some(o));
+            Node::Place(r).set_position(&mut net, Pos2::new(x, y));
+            references.push(r);
+        }
+        crate::views::show(&mut net, NetView::Folded);
+        let mut app = App::default();
+        app.net = net;
+        app.view = View {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+        };
+        (app, references[0], references[1])
+    }
+
+    fn frame(app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.canvas(ui));
+        output.textures_delta.clear();
+    }
+
+    /// Presses at `from`, moves by steps to `to` and lets go (points of the diagram).
+    fn drag(app: &mut App, from: Pos2, to: Pos2) {
+        let ctx = egui::Context::default();
+        frame(app, &ctx, Vec::new());
+        // Where the canvas begins in the window.
+        let shift = app
+            .canvas_center
+            .map_or(Vec2::ZERO, |c| Pos2::new(500.0, 350.0) - c);
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos: pos + shift,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(app, &ctx, vec![egui::Event::PointerMoved(from + shift)]);
+        frame(app, &ctx, vec![button(from, true)]);
+        for k in 1..=4_u8 {
+            let at = from.lerp(to, f32::from(k) / 4.0);
+            frame(app, &ctx, vec![egui::Event::PointerMoved(at + shift)]);
+        }
+        frame(app, &ctx, vec![button(to, false)]);
+        frame(app, &ctx, Vec::new());
+    }
+
+    fn line(app: &App, r: PlaceId) -> Vec<Pos2> {
+        let frames = diagram::frames(&app.net);
+        let drawing = crate::links::drawing(&app.net, &frames);
+        drawing.line(r).unwrap().points.clone()
+    }
+
+    #[test]
+    fn the_mouse_bends_a_link_moves_its_port_and_takes_it_to_another_place() {
+        let (mut app, a, b) = app();
+        let points = line(&app, a);
+        let middle = points[0].lerp(points[1], 0.5);
+        drag(&mut app, middle, Pos2::new(middle.x, 40.0));
+        assert_eq!(app.selection, [Selection::Link(a)]);
+        assert_eq!(line(&app, a).len(), 3);
+        assert_eq!(line(&app, a)[1].y, 40.0);
+
+        // Its end, along the box: an output of its own under the box.
+        let end = *line(&app, a).last().unwrap();
+        let bottom = Pos2::new(180.0, 140.0);
+        drag(&mut app, end, bottom);
+        let route = &app.net.places[a.0 as usize].line.folded;
+        assert_eq!(route.to.map(|s| s.side), Some(Side::Bottom));
+        // Of `b`, the port stays where it was.
+        assert!(app.net.places[b.0 as usize].line.is_empty());
+
+        // Let go over the other reference's port: the line goes there.
+        let end = *line(&app, a).last().unwrap();
+        let port = line(&app, b)[0];
+        drag(&mut app, end, port);
+        assert_eq!(app.net.link_end(a), Some(b));
+        assert_eq!(app.net.resolve(a), app.net.resolve(b));
+        assert!(app.drag.is_none() && app.link_drag.is_empty());
+    }
+
+    #[test]
+    fn the_mouse_bends_an_arc_in_each_view_and_a_flat_bend_goes() {
+        let mut net = Net::new("arc");
+        let p = add_place(&mut net, Pos2::new(200.0, 200.0));
+        let t = diagram::add_transition(&mut net, Pos2::new(500.0, 200.0));
+        diagram::connect(&mut net, p, t, "standard");
+        make_object(&mut net, &[p, t]);
+        crate::views::show(&mut net, NetView::Net);
+        let mut app = App::default();
+        app.net = net;
+        app.view = View {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+        };
+        drag(&mut app, Pos2::new(350.0, 200.0), Pos2::new(350.0, 100.0));
+        assert_eq!(app.selection, [Selection::Arc(0)]);
+        let bends = |app: &App| diagram::bends(&app.net, &app.net.arcs[0]);
+        assert_eq!(bends(&app), [Pos2::new(350.0, 100.0)]);
+        // The transition alone: the bend stays. With its place: it goes along.
+        drag(&mut app, Pos2::new(500.0, 200.0), Pos2::new(500.0, 260.0));
+        assert_eq!(bends(&app), [Pos2::new(350.0, 100.0)]);
+        app.selection = vec![Selection::Node(p), Selection::Node(t)];
+        drag(&mut app, Pos2::new(200.0, 200.0), Pos2::new(240.0, 200.0));
+        assert_eq!(bends(&app), [Pos2::new(390.0, 100.0)]);
+        // The views of the objects have bends of their own.
+        crate::views::show(&mut app.net, NetView::Objects);
+        assert!(bends(&app).is_empty());
+        crate::views::show(&mut app.net, NetView::Net);
+        // Dragged back onto the line, it goes.
+        app.selection = vec![Selection::Arc(0)];
+        drag(&mut app, Pos2::new(390.0, 100.0), Pos2::new(390.0, 230.0));
+        assert!(bends(&app).is_empty(), "{:?}", bends(&app));
     }
 }

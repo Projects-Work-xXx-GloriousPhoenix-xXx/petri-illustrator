@@ -781,7 +781,7 @@ impl App {
                 .arcs
                 .get(i)
                 .and_then(|a| Node::Transition(a.transition).object(&self.net)),
-            Selection::Object(_) => None,
+            Selection::Object(_) | Selection::Link(_) => None,
         };
         let objects = match home {
             Some(o) => {
@@ -835,7 +835,7 @@ impl App {
                     },
                 ));
             }
-            Selection::Object(_) => return,
+            Selection::Object(_) | Selection::Link(_) => return,
         }
         // Roles are given once the edit is in the template: wait a frame for new nodes.
         let Some(document) = self.stash.as_mut() else {
@@ -928,7 +928,7 @@ impl App {
                 };
                 ("Arc", text)
             }
-            Selection::Object(_) => return,
+            Selection::Object(_) | Selection::Link(_) => return,
         };
         ui.heading(heading);
         ui.label(RichText::new(name).strong());
@@ -940,6 +940,11 @@ impl App {
             .weak(),
         );
         self.describe(ui, selection);
+        match selection {
+            Selection::Arc(i) => self.arc_line(ui, i),
+            Selection::Node(n) => self.instance_label(ui, o, n),
+            Selection::Object(_) | Selection::Link(_) => {}
+        }
 
         // Where an input is connected.
         if let Selection::Node(Node::Place(p)) = selection {
@@ -994,6 +999,35 @@ impl App {
         self.template_buttons(ui, o, &template.name);
     }
 
+    /// Where the name of `n`, a node of instance `o`, is drawn: its own in the view of the net, its
+    /// template's in the views of the objects.
+    fn instance_label(&mut self, ui: &mut egui::Ui, o: ObjectId, n: Node) {
+        // In a template's tab it is that of the template inside, edited in its own tab.
+        if self.tab.is_some() {
+            return;
+        }
+        let before = n.label(&self.net);
+        let mut label = before;
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("Label")
+                .on_hover_text("Where the name is drawn; auto avoids arcs and other nodes");
+            crate::app::label_picker(ui, &mut label);
+        });
+        let own = self.net.view == petri_core::View::Net;
+        if !own {
+            ui.label(RichText::new("The same in every instance.").weak());
+        }
+        if label == before {
+            return;
+        }
+        if own {
+            n.set_label(&mut self.net, label);
+        } else if templates::set_template_label(&mut self.net, o, n, label) {
+            self.expected = true;
+        }
+    }
+
     /// The fields of a node or arc, read only.
     fn describe(&self, ui: &mut egui::Ui, selection: Selection) {
         let net = &self.net;
@@ -1024,7 +1058,7 @@ impl App {
                     format!("Weight: {}", arc.weight),
                 ]
             }
-            Selection::Object(_) => Vec::new(),
+            Selection::Object(_) | Selection::Link(_) => Vec::new(),
         };
         for line in lines {
             ui.label(line);
@@ -1063,7 +1097,9 @@ impl App {
             });
         });
         if chosen != current {
-            self.net.places[p.0 as usize].reference = chosen;
+            let place = &mut self.net.places[p.0 as usize];
+            place.reference = chosen;
+            place.line = petri_core::LinkLine::default();
             self.expected = true;
         }
     }

@@ -728,6 +728,11 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
         snap(before.min.x - after.min.x),
         snap(before.min.y - after.min.y),
     );
+    let apart = |net: &Net, a: &petri_core::Arc| {
+        Node::Place(net.resolve(a.place)).position(net)
+            - Node::Transition(a.transition).position(net)
+    };
+    let before: Vec<Vec2> = net.arcs.iter().map(|a| apart(net, a)).collect();
     let mut moved = false;
     for &n in &block.nodes {
         let p = block.at[&n] + shift;
@@ -735,6 +740,18 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
         if p != n.position(net) {
             n.set_position(net, p);
             moved = true;
+        }
+    }
+    if moved {
+        // Bends made for the old places of the ends.
+        crate::links::straighten(net, &block.nodes);
+        let view = net.view;
+        for (i, before) in before.into_iter().enumerate() {
+            let arc = &net.arcs[i];
+            // An arc that moved as a whole keeps its shape.
+            if !arc.bends.get(view).is_empty() && (apart(net, arc) - before).length() > 0.01 {
+                net.arcs[i].bends.get_mut(view).clear();
+            }
         }
     }
     moved

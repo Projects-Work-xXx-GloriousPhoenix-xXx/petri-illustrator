@@ -1,0 +1,874 @@
+//! The lines of links between Petri objects: which places they join, where they leave the boxes
+//! of folded objects (their ports) and the points they bend at. Pure functions, in diagram units.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use eframe::egui::{Pos2, Rect, Vec2};
+use petri_core::{Net, ObjectId, PlaceId, PortSpot, Side, View};
+
+use crate::diagram::{self, COLLAPSED_SIZE, FRAME_GRID, Frame, Node, PORT_RADIUS};
+use crate::geometry::{self, PLACE_RADIUS};
+
+/// Ports a user places lie on multiples of this from the middle of the side.
+const PORT_STEP: f32 = 10.0;
+/// Least distance between two ports on one side, and from a port to the box's corner.
+const PORT_GAP: f32 = 10.0;
+
+/// A place of a collapsed object that is linked to a place outside it, on the edge of the box. A
+/// place has a port for every side its lines leave on, and every spot chosen for one.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Port {
+    pub(crate) object: ObjectId,
+    pub(crate) place: PlaceId,
+    /// The place's name; with its object's when another port of the box has the same name.
+    pub(crate) label: String,
+    pub(crate) at: Pos2,
+    /// Out of the box, across its edge.
+    pub(crate) outward: Vec2,
+}
+
+/// The line of a reference place's link.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Line {
+    pub(crate) reference: PlaceId,
+    /// The place at its other end.
+    pub(crate) to: PlaceId,
+    /// From the reference's end to the other.
+    pub(crate) points: Vec<Pos2>,
+}
+
+/// A part of a line that can be dragged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Handle {
+    /// Its end at the reference place.
+    From,
+    /// Its other end.
+    To,
+    /// The bend with this index.
+    Bend(usize),
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Drawing {
+    pub(crate) ports: Vec<Port>,
+    pub(crate) lines: Vec<Line>,
+}
+
+/// A side of an object's box.
+type BoxSide = (ObjectId, Side);
+
+/// One end of a line, before the ports are placed.
+struct End {
+    line: usize,
+    place: PlaceId,
+    object: ObjectId,
+    /// Where the line comes from, to choose the side by.
+    toward: Pos2,
+    spot: Option<PortSpot>,
+}
+
+/// The lines with a drawing between two things: (the reference, the place its line goes to).
+fn drawn(net: &Net) -> Vec<(PlaceId, PlaceId)> {
+    diagram::links(net)
+        .filter(|&(a, b)| {
+            let (oa, ob) = (
+                Node::Place(a).folded_into(net),
+                Node::Place(b).folded_into(net),
+            );
+            oa.is_none() || oa != ob
+        })
+        .collect()
+}
+
+fn pos(p: [f32; 2]) -> Pos2 {
+    Pos2::new(p[0], p[1])
+}
+
+/// The ends of the lines `drawn` that lie on boxes.
+fn box_ends(net: &Net, drawn: &[(PlaceId, PlaceId)], boxes: &HashMap<ObjectId, Rect>) -> Vec<End> {
+    let seen = |p: PlaceId| {
+        let node = Node::Place(p);
+        node.folded_into(net)
+            .and_then(|o| boxes.get(&o))
+            .map_or(node.position(net), |r| r.center())
+    };
+    let mut ends = Vec::new();
+    for (line, &(a, b)) in drawn.iter().enumerate() {
+        let route = net.places[a.0 as usize].line.route(net.view);
+        let sides = [
+            (a, b, route.bends.first(), route.from),
+            (b, a, route.bends.last(), route.to),
+        ];
+        for (place, other, bend, spot) in sides {
+            let object = Node::Place(place)
+                .folded_into(net)
+                .filter(|o| boxes.contains_key(o));
+            if let Some(object) = object {
+                ends.push(End {
+                    line,
+                    place,
+                    object,
+                    toward: bend.map_or_else(|| seen(other), |&p| pos(p)),
+                    spot,
+                });
+            }
+        }
+    }
+    ends
+}
+
+/// The side of `rect` facing `p`: the left or the right unless it is well above or below.
+/// By the box's least size, for the side not to depend on how the box grew for its ports.
+fn side_facing(rect: Rect, p: Pos2) -> Side {
+    let d = p - rect.center();
+    let half = COLLAPSED_SIZE / 2.0;
+    if d.y.abs() - half.y <= 2.0 * (d.x.abs() - half.x).max(0.0) {
+        if d.x > 0.0 { Side::Right } else { Side::Left }
+    } else if d.y > 0.0 {
+        Side::Bottom
+    } else {
+        Side::Top
+    }
+}
+
+fn outward(side: Side) -> Vec2 {
+    match side {
+        Side::Left => -Vec2::X,
+        Side::Right => Vec2::X,
+        Side::Top => -Vec2::Y,
+        Side::Bottom => Vec2::Y,
+    }
+}
+
+/// How far from the middle of `side` a port may lie.
+fn reach(rect: Rect, side: Side) -> f32 {
+    let length = match side {
+        Side::Left | Side::Right => rect.height(),
+        Side::Top | Side::Bottom => rect.width(),
+    };
+    (length / 2.0 - PORT_GAP).max(0.0)
+}
+
+fn spot_at(rect: Rect, spot: PortSpot) -> Pos2 {
+    let reach = reach(rect, spot.side);
+    let along = spot.along.clamp(-reach, reach);
+    let c = rect.center();
+    match spot.side {
+        Side::Left => Pos2::new(rect.min.x, c.y + along),
+        Side::Right => Pos2::new(rect.max.x, c.y + along),
+        Side::Top => Pos2::new(c.x + along, rect.min.y),
+        Side::Bottom => Pos2::new(c.x + along, rect.max.y),
+    }
+}
+
+/// The spot on the edge of `rect` nearest to `p`.
+fn nearest_spot(rect: Rect, p: Pos2) -> PortSpot {
+    let d = p - rect.center();
+    [Side::Left, Side::Right, Side::Top, Side::Bottom]
+        .into_iter()
+        .map(|side| {
+            let along = match side {
+                Side::Left | Side::Right => d.y,
+                Side::Top | Side::Bottom => d.x,
+            };
+            let reach = reach(rect, side);
+            let along = ((along / PORT_STEP).round() * PORT_STEP).clamp(-reach, reach);
+            PortSpot { side, along }
+        })
+        .min_by(|&a, &b| {
+            let far = |s| spot_at(rect, s).distance_sq(p);
+            far(a).total_cmp(&far(b))
+        })
+        .unwrap_or(PortSpot {
+            side: Side::Left,
+            along: 0.0,
+        })
+}
+
+/// About how wide `text` is in letters of `size`.
+fn text_width(text: &str, size: f32) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let letters = text.chars().count() as f32;
+    letters * size * 0.6
+}
+
+/// Sizes of an object's name and of the smaller text under it and at the ports.
+pub(crate) const NAME_SIZE: f32 = 13.0;
+pub(crate) const SMALL_SIZE: f32 = 10.5;
+/// From a port, or the edge of the box, to a text beside it.
+pub(crate) const LABEL_GAP: f32 = 4.0;
+/// How much the name of a box moves away from a row of names of ports.
+const NAME_SHIFT: f32 = 7.0;
+
+/// What the names of a box's ports take of it.
+#[derive(Default)]
+struct Labels {
+    /// The widest ones on the left and on the right, with the port and the space around.
+    left: f32,
+    right: f32,
+    /// The widest one at the top or the bottom.
+    row: f32,
+    /// How many ports each side has: left, right, top, bottom.
+    count: [u8; 4],
+}
+
+fn labels_of(ports: &[Port], object: ObjectId) -> Labels {
+    let mut labels = Labels::default();
+    for port in ports.iter().filter(|p| p.object == object) {
+        let width = PORT_RADIUS + 2.0 * LABEL_GAP + text_width(&port.label, SMALL_SIZE);
+        let side = if port.outward.x < 0.0 {
+            labels.left = labels.left.max(width);
+            0
+        } else if port.outward.x > 0.0 {
+            labels.right = labels.right.max(width);
+            1
+        } else {
+            labels.row = labels.row.max(width);
+            if port.outward.y < 0.0 { 2 } else { 3 }
+        };
+        labels.count[side] = labels.count[side].saturating_add(1);
+    }
+    labels
+}
+
+/// How wide the name of `object` and the text under it are.
+fn name_width(net: &Net, object: ObjectId) -> f32 {
+    let o = &net.objects[object.0 as usize];
+    // With its priority, shown or not: the box does not change with it.
+    let under = format!(
+        "{}, p = {}",
+        o.template.as_deref().unwrap_or(""),
+        o.priority
+    );
+    text_width(&o.name, NAME_SIZE).max(text_width(&under, SMALL_SIZE))
+}
+
+/// The size of the box of `object` with these `ports`: room for their names inside it beside its
+/// own, and for the ports a grid square apart.
+pub(crate) fn box_size(net: &Net, object: ObjectId, ports: &[Port]) -> Vec2 {
+    let labels = labels_of(ports, object);
+    let [left, right, top, bottom] = labels.count.map(f32::from);
+    let beside = labels.left.max(LABEL_GAP) + name_width(net, object) + labels.right.max(LABEL_GAP);
+    let rows = labels.row * (top.max(bottom) + 1.0);
+    let mut height = FRAME_GRID * (left.max(right) + 1.0);
+    if top > 0.0 && bottom > 0.0 {
+        height = height.max(COLLAPSED_SIZE.y + FRAME_GRID);
+    }
+    let up = |x: f32| (x / FRAME_GRID).ceil() * FRAME_GRID;
+    Vec2::new(
+        up(beside.max(rows)).max(COLLAPSED_SIZE.x),
+        height.max(COLLAPSED_SIZE.y),
+    )
+}
+
+/// The middle of the name in the box `rect` of `object`: that of the box, or as near to it as the
+/// names of the ports leave free.
+pub(crate) fn name_center(net: &Net, object: ObjectId, rect: Rect, ports: &[Port]) -> Pos2 {
+    let labels = labels_of(ports, object);
+    let half = name_width(net, object) / 2.0;
+    let least = rect.min.x + labels.left + half;
+    let most = rect.max.x - labels.right - half;
+    let x = if least <= most {
+        rect.center().x.clamp(least, most)
+    } else {
+        f32::midpoint(least, most)
+    };
+    let shift = |count: u8| if count > 0 { NAME_SHIFT } else { 0.0 };
+    let y = rect.center().y + shift(labels.count[2]) - shift(labels.count[3]);
+    Pos2::new(x, y)
+}
+
+/// The ports of the collapsed objects among `frames`, and the lines of all links.
+pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
+    // In the view of the net a reference lies under its place.
+    if net.view == View::Net {
+        return Drawing::default();
+    }
+    let boxes: HashMap<ObjectId, Rect> = frames
+        .iter()
+        .filter(|f| f.collapsed)
+        .map(|f| (f.object, f.rect))
+        .collect();
+    let drawn = drawn(net);
+    let ends = box_ends(net, &drawn, &boxes);
+
+    // The ports: those with a chosen spot, then the others spread along the side they face.
+    let mut ports: Vec<Port> = Vec::new();
+    let mut port_of: HashMap<(usize, PlaceId), Pos2> = HashMap::new();
+    let mut taken: HashMap<BoxSide, Vec<f32>> = HashMap::new();
+    let mut free: HashMap<BoxSide, Vec<(PlaceId, Vec<&End>)>> = HashMap::new();
+    let mut add = |object: ObjectId, place: PlaceId, side: Side, at: Pos2| {
+        if !ports.iter().any(|p| p.place == place && p.at == at) {
+            ports.push(Port {
+                object,
+                place,
+                label: net.place_name(place).to_owned(),
+                at,
+                outward: outward(side),
+            });
+        }
+    };
+    for end in &ends {
+        let rect = boxes[&end.object];
+        if let Some(spot) = end.spot {
+            let at = spot_at(rect, spot);
+            add(end.object, end.place, spot.side, at);
+            port_of.insert((end.line, end.place), at);
+            let reach = reach(rect, spot.side);
+            taken
+                .entry((end.object, spot.side))
+                .or_default()
+                .push(spot.along.clamp(-reach, reach));
+        } else {
+            let places = free
+                .entry((end.object, side_facing(rect, end.toward)))
+                .or_default();
+            match places.iter_mut().find(|(p, _)| *p == end.place) {
+                Some((_, ends)) => ends.push(end),
+                None => places.push((end.place, vec![end])),
+            }
+        }
+    }
+    for ((object, side), mut places) in free {
+        let rect = boxes[&object];
+        let along = |ends: &[&End]| {
+            #[allow(clippy::cast_precision_loss)]
+            let n = ends.len() as f32;
+            ends.iter()
+                .map(|e| match side {
+                    Side::Left | Side::Right => e.toward.y,
+                    Side::Top | Side::Bottom => e.toward.x,
+                })
+                .sum::<f32>()
+                / n
+        };
+        places.sort_by(|a, b| along(&a.1).total_cmp(&along(&b.1)).then(a.0.0.cmp(&b.0.0)));
+        let used = taken.entry((object, side)).or_default();
+        let reach = reach(rect, side);
+        #[allow(clippy::cast_precision_loss)]
+        let n = places.len() as f32;
+        for (k, (place, ends)) in places.into_iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let even = ((k as f32 + 1.0) / (n + 1.0) - 0.5) * 2.0 * (reach + PORT_GAP);
+            let along = clear_spot(even, reach, used);
+            used.push(along);
+            let at = spot_at(rect, PortSpot { side, along });
+            add(object, place, side, at);
+            for end in ends {
+                port_of.insert((end.line, place), at);
+            }
+        }
+    }
+    ports.sort_by(|a, b| {
+        (a.place.0.cmp(&b.place.0))
+            .then(a.at.x.total_cmp(&b.at.x))
+            .then(a.at.y.total_cmp(&b.at.y))
+    });
+    name_ports(net, &mut ports);
+
+    let lines = drawn
+        .iter()
+        .enumerate()
+        .map(|(i, &(a, b))| {
+            // Each end's middle, and the space to leave round it.
+            let end = |p: PlaceId| match port_of.get(&(i, p)) {
+                Some(&at) => (at, PORT_RADIUS + 2.0),
+                None => (Node::Place(p).position(net), PLACE_RADIUS + 3.0),
+            };
+            let ((from, from_gap), (to, to_gap)) = (end(a), end(b));
+            let bends = &net.places[a.0 as usize].line.route(net.view).bends;
+            let mut points = vec![from];
+            points.extend(bends.iter().copied().map(pos));
+            points.push(to);
+            let last = points.len() - 1;
+            points[0] = from + (points[1] - from).normalized() * from_gap;
+            points[last] = to + (points[last - 1] - to).normalized() * to_gap;
+            Line {
+                reference: a,
+                to: b,
+                points,
+            }
+        })
+        .collect();
+    Drawing { ports, lines }
+}
+
+/// `along`, or the nearest spot to it clear of those `used`.
+fn clear_spot(along: f32, reach: f32, used: &[f32]) -> f32 {
+    let clear = |x: f32| used.iter().all(|u| (u - x).abs() >= PORT_GAP - 0.01);
+    if clear(along) {
+        return along;
+    }
+    (1_u8..80)
+        .flat_map(|k| {
+            let d = f32::from(k) * PORT_STEP / 2.0;
+            [along - d, along + d]
+        })
+        .find(|&x| x.abs() <= reach && clear(x))
+        .unwrap_or(along)
+}
+
+/// Ports of one box for different places of one name are called by the object of their place too.
+fn name_ports(net: &Net, ports: &mut [Port]) {
+    let clash: Vec<bool> = ports
+        .iter()
+        .map(|p| {
+            ports
+                .iter()
+                .any(|q| q.place != p.place && q.object == p.object && q.label == p.label)
+        })
+        .collect();
+    for (port, clash) in ports.iter_mut().zip(clash) {
+        if clash {
+            port.label = net.qualified_place_name(port.place);
+        }
+    }
+}
+
+impl Drawing {
+    /// The line passing within `tolerance` of `p`, of those `shown`.
+    pub(crate) fn line_at(
+        &self,
+        p: Pos2,
+        tolerance: f32,
+        shown: impl Fn(&Line) -> bool,
+    ) -> Option<PlaceId> {
+        self.lines
+            .iter()
+            .filter(|l| shown(l))
+            .map(|l| (l.reference, geometry::distance_to_polyline(p, &l.points)))
+            .filter(|&(_, d)| d <= tolerance)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(r, _)| r)
+    }
+
+    pub(crate) fn port_at(&self, p: Pos2, tolerance: f32) -> Option<PlaceId> {
+        self.ports
+            .iter()
+            .filter(|port| port.at.distance(p) <= PORT_RADIUS + tolerance)
+            .min_by(|a, b| a.at.distance_sq(p).total_cmp(&b.at.distance_sq(p)))
+            .map(|port| port.place)
+    }
+
+    /// The ends of the lines at the port under `p`.
+    pub(crate) fn ends_at_port(&self, p: Pos2, tolerance: f32) -> Vec<(PlaceId, Handle)> {
+        let Some(port) = (self.ports.iter())
+            .filter(|port| port.at.distance(p) <= PORT_RADIUS + tolerance)
+            .min_by(|a, b| a.at.distance_sq(p).total_cmp(&b.at.distance_sq(p)))
+        else {
+            return Vec::new();
+        };
+        let here = |end: Pos2| end.distance(port.at) <= PORT_RADIUS + 3.0;
+        (self.lines.iter())
+            .filter_map(|l| {
+                let (&first, &last) = (l.points.first()?, l.points.last()?);
+                if l.reference == port.place && here(first) {
+                    Some((l.reference, Handle::From))
+                } else if l.to == port.place && here(last) {
+                    Some((l.reference, Handle::To))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn line(&self, reference: PlaceId) -> Option<&Line> {
+        self.lines.iter().find(|l| l.reference == reference)
+    }
+
+    /// The handle of `reference`'s line within `tolerance` of `p`.
+    pub(crate) fn handle_at(&self, reference: PlaceId, p: Pos2, tolerance: f32) -> Option<Handle> {
+        let points = &self.line(reference)?.points;
+        (0..points.len())
+            .map(|i| (i, points[i].distance(p)))
+            .filter(|&(_, d)| d <= tolerance)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| match i {
+                0 => Handle::From,
+                i if i + 1 == points.len() => Handle::To,
+                i => Handle::Bend(i - 1),
+            })
+    }
+
+    /// Adds a bend at `p` to `reference`'s line, in its part nearest to `p`.
+    pub(crate) fn bend(&self, net: &mut Net, reference: PlaceId, p: Pos2) -> Option<Handle> {
+        let points = &self.line(reference)?.points;
+        let (part, _) = points
+            .windows(2)
+            .map(|w| geometry::distance_to_segment(p, w[0], w[1]))
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let view = net.view;
+        let bends = &mut net.places[reference.0 as usize].line.route_mut(view).bends;
+        bends.insert(part.min(bends.len()), [p.x, p.y]);
+        Some(Handle::Bend(part))
+    }
+}
+
+/// Moves a handle of `reference`'s line to `p`: a bend anywhere, an end along the edge of the box
+/// it is on. An end at a place stays there.
+pub(crate) fn drag(net: &mut Net, frames: &[Frame], reference: PlaceId, handle: Handle, p: Pos2) {
+    let view = net.view;
+    let spot = |net: &Net, place: PlaceId| {
+        let object = Node::Place(place).folded_into(net)?;
+        let frame = frames.iter().find(|f| f.object == object && f.collapsed)?;
+        Some(nearest_spot(frame.rect, p))
+    };
+    match handle {
+        Handle::Bend(i) => {
+            let route = net.places[reference.0 as usize].line.route_mut(view);
+            if let Some(bend) = route.bends.get_mut(i) {
+                *bend = [p.x, p.y];
+            }
+        }
+        Handle::From => {
+            if let Some(spot) = spot(net, reference) {
+                net.places[reference.0 as usize].line.route_mut(view).from = Some(spot);
+            }
+        }
+        Handle::To => {
+            if let Some(spot) = net.link_end(reference).and_then(|to| spot(net, to)) {
+                net.places[reference.0 as usize].line.route_mut(view).to = Some(spot);
+            }
+        }
+    }
+}
+
+/// Drops the bend with index `i` where it hardly bends the line.
+pub(crate) fn tidy_bend(net: &mut Net, frames: &[Frame], reference: PlaceId, i: usize) {
+    let points = match drawing(net, frames).line(reference) {
+        Some(line) => line.points.clone(),
+        None => return,
+    };
+    if let Some(&[before, at, after]) = points.get(i..i + 3).and_then(|w| w.first_chunk())
+        && geometry::distance_to_segment(at, before, after) < 4.0
+    {
+        remove_bend(net, reference, i);
+    }
+}
+
+pub(crate) fn remove_bend(net: &mut Net, reference: PlaceId, i: usize) {
+    let view = net.view;
+    let bends = &mut net.places[reference.0 as usize].line.route_mut(view).bends;
+    if i < bends.len() {
+        bends.remove(i);
+    }
+}
+
+/// Moves the bends of the lines between `nodes` along with them.
+pub(crate) fn move_bends(net: &mut Net, nodes: &[Node], by: Vec2) {
+    if by == Vec2::ZERO {
+        return;
+    }
+    let view = net.view;
+    for (a, b) in drawn(net) {
+        if nodes.contains(&Node::Place(a)) && nodes.contains(&Node::Place(b)) {
+            for p in &mut net.places[a.0 as usize].line.route_mut(view).bends {
+                *p = [p[0] + by.x, p[1] + by.y];
+            }
+        }
+    }
+}
+
+/// Forgets the bends of the lines that end at one of `nodes`, which were laid out anew.
+pub(crate) fn straighten(net: &mut Net, nodes: &[Node]) {
+    let view = net.view;
+    if view == View::Net {
+        return;
+    }
+    let ends: Vec<(PlaceId, PlaceId)> = diagram::links(net).collect();
+    for (a, b) in ends {
+        if nodes.contains(&Node::Place(a)) || nodes.contains(&Node::Place(b)) {
+            net.places[a.0 as usize].line.route_mut(view).bends.clear();
+        }
+    }
+}
+
+// ---- arcs over crossing lines ----------------------------------------------------------------
+
+/// How high a line rises over a line it crosses.
+const HOP: f32 = 6.0;
+/// No hop this near the ends of a line, room for its arrowhead.
+const HOP_END: f32 = 16.0;
+/// Above this many pieces of lines the hops are left out: they could not be told apart.
+const MOST_PIECES: usize = 4000;
+
+/// A line with arcs over the lines it crosses.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Hopped {
+    pub(crate) points: Vec<Pos2>,
+    /// Which of its points make each arc.
+    pub(crate) arcs: Vec<Range<usize>>,
+}
+
+/// `lines` with a small arc over each line they cross. Of two crossing lines the flatter one
+/// rises, or the later one where they are alike.
+pub(crate) fn with_hops(lines: &[&[Pos2]]) -> Vec<Hopped> {
+    struct Piece {
+        line: usize,
+        /// Its index in the line.
+        index: usize,
+        a: Pos2,
+        b: Pos2,
+    }
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (line, points) in lines.iter().enumerate() {
+        for (index, w) in points.windows(2).enumerate() {
+            pieces.push(Piece {
+                line,
+                index,
+                a: w[0],
+                b: w[1],
+            });
+        }
+    }
+    if pieces.len() > MOST_PIECES {
+        return lines
+            .iter()
+            .map(|l| Hopped {
+                points: l.to_vec(),
+                arcs: Vec::new(),
+            })
+            .collect();
+    }
+    // By their left ends: only pieces overlapping from left to right are compared.
+    pieces.sort_by(|p, q| p.a.x.min(p.b.x).total_cmp(&q.a.x.min(q.b.x)));
+    let mut hops: HashMap<(usize, usize), Vec<f32>> = HashMap::new();
+    for (i, p) in pieces.iter().enumerate() {
+        let right = p.a.x.max(p.b.x);
+        for q in &pieces[i + 1..] {
+            if q.a.x.min(q.b.x) > right {
+                break;
+            }
+            if p.line == q.line {
+                continue;
+            }
+            let Some(at) = geometry::crossing(p.a, p.b, q.a, q.b) else {
+                continue;
+            };
+            let steep = |s: &Piece| ((s.b.y - s.a.y) / (s.b - s.a).length()).abs();
+            let alike = (steep(p) - steep(q)).abs() < 0.05;
+            let p_rises = if alike {
+                p.line > q.line
+            } else {
+                steep(p) < steep(q)
+            };
+            let order = if p_rises { [p, q] } else { [q, p] };
+            // The other one, where the first has no room for it.
+            for s in order {
+                let last = s.index + 2 == lines[s.line].len();
+                let before = if s.index == 0 { HOP_END } else { HOP };
+                let after = if last { HOP_END } else { HOP };
+                if at.distance(s.a) >= before && at.distance(s.b) >= after {
+                    hops.entry((s.line, s.index))
+                        .or_default()
+                        .push(at.distance(s.a));
+                    break;
+                }
+            }
+        }
+    }
+    lines
+        .iter()
+        .enumerate()
+        .map(|(line, points)| {
+            let mut out = Hopped::default();
+            for (index, &p) in points.iter().enumerate() {
+                out.points.push(p);
+                let (Some(&next), Some(at)) = (points.get(index + 1), hops.get_mut(&(line, index)))
+                else {
+                    continue;
+                };
+                hop_over(&mut out, p, next, at);
+            }
+            out
+        })
+        .collect()
+}
+
+/// Adds to `out` the arcs of the piece `a`–`b` over the points at distances `at` from `a`. Arcs
+/// that would touch become one.
+fn hop_over(out: &mut Hopped, a: Pos2, b: Pos2, at: &mut [f32]) {
+    const STEPS: u8 = 12;
+    at.sort_by(f32::total_cmp);
+    let dir = (b - a).normalized();
+    // Up, or to the right for a standing line.
+    let mut up = dir.rot90();
+    if up.y > 0.01 || (up.y.abs() <= 0.01 && up.x < 0.0) {
+        up = -up;
+    }
+    let mut spans: Vec<(f32, f32)> = Vec::new();
+    for &d in at.iter() {
+        match spans.last_mut() {
+            Some(last) if d - HOP < last.1 + 1.0 => last.1 = d + HOP,
+            _ => spans.push((d - HOP, d + HOP)),
+        }
+    }
+    for (from, to) in spans {
+        let first = out.points.len();
+        let (middle, half) = (f32::midpoint(from, to), (to - from) / 2.0);
+        for k in 0..=STEPS {
+            let angle = std::f32::consts::PI * f32::from(k) / f32::from(STEPS);
+            out.points
+                .push(a + dir * (middle - half * angle.cos()) + up * (HOP * angle.sin()));
+        }
+        out.arcs.push(first..out.points.len());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagram::{add_place, add_reference, make_object};
+
+    /// A place of the first object used by three others, all folded: (net, the place, its
+    /// references).
+    fn star() -> (Net, PlaceId, Vec<PlaceId>) {
+        let mut net = Net::new("star");
+        let shared = add_place(&mut net, Pos2::ZERO);
+        make_object(&mut net, &[shared]);
+        let Node::Place(shared) = shared else {
+            unreachable!()
+        };
+        let mut references = Vec::new();
+        for (x, y) in [(400.0, 0.0), (-400.0, 0.0), (0.0, 400.0)] {
+            let seed = add_place(&mut net, Pos2::new(x, y));
+            let o = make_object(&mut net, &[seed]);
+            let r = add_reference(&mut net, shared, Some(o));
+            Node::Place(r).set_position(&mut net, Pos2::new(x, y));
+            references.push(r);
+        }
+        crate::views::show(&mut net, View::Folded);
+        (net, shared, references)
+    }
+
+    fn draw(net: &Net) -> Drawing {
+        drawing(net, &diagram::frames(net))
+    }
+
+    #[test]
+    fn a_place_has_a_port_on_every_side_its_lines_leave_on() {
+        let (net, shared, _) = star();
+        let ports = draw(&net).ports;
+        let sides: Vec<Vec2> = (ports.iter())
+            .filter(|p| p.place == shared)
+            .map(|p| p.outward)
+            .collect();
+        assert_eq!(sides.len(), 3);
+        for side in [Vec2::X, -Vec2::X, Vec2::Y] {
+            assert!(sides.contains(&side), "{sides:?}");
+        }
+    }
+
+    #[test]
+    fn the_names_of_ports_have_room_in_the_box_beside_its_own() {
+        let (mut net, shared, _) = star();
+        net.places[shared.0 as usize].name = "A rather long name".into();
+        let frames = diagram::frames(&net);
+        let ports = drawing(&net, &frames).ports;
+        for frame in &frames {
+            let labels = labels_of(&ports, frame.object);
+            let half = name_width(&net, frame.object) / 2.0;
+            let name = name_center(&net, frame.object, frame.rect, &ports);
+            assert!(frame.rect.min.x + labels.left <= name.x - half + 0.01);
+            assert!(name.x + half <= frame.rect.max.x - labels.right + 0.01);
+        }
+        // Two of them, on the left and on the right: wider than a box without ports.
+        assert!(frames[0].rect.width() > COLLAPSED_SIZE.x);
+    }
+
+    #[test]
+    fn the_line_goes_to_the_place_chosen_and_never_in_a_ring() {
+        let (mut net, shared, r) = star();
+        assert_eq!(net.draw_link(r[0], r[1]), Some(r[0]));
+        assert_eq!(net.link_end(r[0]), Some(r[1]));
+        // One place still, with the same tokens.
+        assert_eq!(net.resolve(r[0]), shared);
+        // Joined by a line already.
+        assert_eq!(net.draw_link(r[1], r[0]), None);
+        // The line of r1 may not go to r0, whose line leads to it: r2's does, then r1's.
+        assert_eq!(net.draw_link(r[2], r[0]), Some(r[2]));
+        assert_eq!(net.draw_link(r[1], r[2]), Some(r[2]));
+        assert_eq!(net.link_end(r[2]), Some(r[1]));
+        for &p in &r {
+            let mut at = p;
+            for _ in 0..4 {
+                at = net.link_end(at).unwrap_or(at);
+            }
+            assert_eq!(at, shared);
+        }
+        // Without the place its line went to, it goes to the place itself.
+        net.remove_places(&[r[1]]);
+        assert_eq!(net.link_end(r[0]), Some(shared));
+    }
+
+    #[test]
+    fn an_end_dragged_along_the_box_becomes_a_port_of_its_own() {
+        let (mut net, shared, r) = star();
+        // Both on the left: one port.
+        net.draw_link(r[1], shared);
+        let frames = diagram::frames(&net);
+        let before = draw(&net).ports.len();
+        let rect = frames[0].rect;
+        let top = Pos2::new(rect.center().x + 42.0, rect.min.y - 5.0);
+        drag(&mut net, &frames, r[0], Handle::To, top);
+        let drawing = draw(&net);
+        assert_eq!(drawing.ports.len(), before);
+        let end = drawing.ports.iter().find(|p| p.outward == -Vec2::Y);
+        assert_eq!(
+            end.map(|p| (p.place, p.at)),
+            Some((shared, Pos2::new(rect.center().x + 40.0, rect.min.y)))
+        );
+        assert_eq!(drawing.ends_at_port(top, 6.0), vec![(r[0], Handle::To)]);
+    }
+
+    #[test]
+    fn a_line_bends_where_dragged_and_straightens_when_flat() {
+        let (mut net, _, r) = star();
+        let drawing = draw(&net);
+        let straight = drawing.line(r[0]).unwrap().points.clone();
+        let handle = drawing.bend(&mut net, r[0], Pos2::new(200.0, 0.0));
+        assert_eq!(handle, Some(Handle::Bend(0)));
+        let frames = diagram::frames(&net);
+        drag(
+            &mut net,
+            &frames,
+            r[0],
+            Handle::Bend(0),
+            Pos2::new(200.0, 90.0),
+        );
+        let line = |net: &Net| draw(net).line(r[0]).unwrap().points.clone();
+        assert_eq!(line(&net)[1], Pos2::new(200.0, 90.0));
+        tidy_bend(&mut net, &frames, r[0], 0);
+        assert_eq!(line(&net).len(), 3);
+        // Another view has a way of its own.
+        crate::views::show(&mut net, View::Objects);
+        assert_eq!(line(&net).len(), 2);
+        crate::views::show(&mut net, View::Folded);
+        let middle = straight[0].lerp(straight[1], 0.5);
+        drag(&mut net, &frames, r[0], Handle::Bend(0), middle);
+        tidy_bend(&mut net, &frames, r[0], 0);
+        assert_eq!(line(&net).len(), 2);
+    }
+
+    #[test]
+    fn the_flatter_of_two_crossing_lines_rises_over_the_other() {
+        let flat = [Pos2::new(0.0, 0.0), Pos2::new(100.0, 0.0)];
+        let steep = [Pos2::new(50.0, -50.0), Pos2::new(50.0, 50.0)];
+        let out = with_hops(&[&steep, &flat]);
+        assert_eq!(out[0].points, steep);
+        assert_eq!(out[1].arcs.len(), 1);
+        let top = (out[1].points.iter()).fold(0.0_f32, |y, p| y.min(p.y));
+        assert!((top + HOP).abs() < 0.01, "{top}");
+        assert_eq!(out[1].points.last(), Some(&flat[1]));
+        // Two lines close together: one arc over both.
+        let near = [Pos2::new(56.0, -50.0), Pos2::new(56.0, 50.0)];
+        assert_eq!(with_hops(&[&steep, &near, &flat])[2].arcs.len(), 1);
+        // Lines meeting at an end do not cross.
+        let from_end = [Pos2::new(100.0, 0.0), Pos2::new(50.0, 80.0)];
+        let out = with_hops(&[&flat, &from_end]);
+        assert!(out.iter().all(|l| l.arcs.is_empty()));
+    }
+}

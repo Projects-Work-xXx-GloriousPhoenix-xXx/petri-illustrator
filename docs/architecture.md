@@ -68,7 +68,13 @@ of the objects inside it (`diagram::nodes_within`). Nesting is structure only, a
 PetriObjModelPaint: in a conflict each transition's own object priority counts, not those of the
 objects around it. Names take the whole path, `Bank.Hall.Cashier 3.Serve`. A frame goes round the
 frames inside it; a folded object hides everything inside it, and its ports are its places, at any
-depth, linked to places outside it. Removing an object leaves its nodes and the objects inside it
+depth, linked to places outside it. Links are drawn as lines (`links.rs`): `Place::line` of a
+reference place holds the place its line goes to, if not the one it stands for (any place standing
+for the same one; `Net::link_end` never lets the lines make a ring), and for each view of the
+objects its bends and the spots on the boxes chosen for its ends. The firing rules ignore it. An
+object with no place in the view shown yet gets one beside its like, clear of the others
+(`views::settle`). An arc keeps the points it bends at as steps from its transition (`Arc::bends`), so
+they follow it through folding, copies and turned instances; the view of the net has its own. Removing an object leaves its nodes and the objects inside it
 to the object around it. `diagram::group` makes an object of objects and nodes and puts it in the
 innermost object around all of them; copying an object copies the objects inside it, and
 deleting one deletes them.
@@ -171,8 +177,9 @@ channel to the window, which wakes, runs it in its next frame (`App::serve_mcp`)
 result back. So a tool works on the same `App` as the user, between two frames, and every change
 it makes is one entry of the history. `--mcp-stdio` runs `mcp::bridge` instead of the window:
 newline-delimited JSON-RPC from standard input is posted to the server and the replies are
-written to standard output; if nothing answers, it starts the window as a detached process and
-waits for it.
+written to standard output; if no window listens, it answers the greeting and the list of tools
+itself, so that a client starting up opens nothing, and for a tool call it starts the window as a
+detached process and waits for it.
 
 `mcp_tools` holds the tools. Elements have ids of the revision read (`p3`, `t0`, `a5`, `o1`);
 the revision is a hash of the document, and an edit given an older one is refused. An

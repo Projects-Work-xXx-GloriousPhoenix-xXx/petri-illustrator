@@ -171,6 +171,34 @@ fn segments_cross(a: Pos2, b: Pos2, c: Pos2, d: Pos2) -> bool {
     (d1 > 0.0) != (d2 > 0.0) && (d3 > 0.0) != (d4 > 0.0)
 }
 
+/// The point halfway along a polyline, and the direction there.
+pub(crate) fn middle(points: &[Pos2]) -> Option<(Pos2, Vec2)> {
+    let length = |w: &[Pos2]| w[0].distance(w[1]);
+    let mut left = points.windows(2).map(length).sum::<f32>() / 2.0;
+    for w in points.windows(2) {
+        let l = length(w);
+        if left <= l && l > 0.0 {
+            return Some((w[0].lerp(w[1], left / l), (w[1] - w[0]) / l));
+        }
+        left -= l;
+    }
+    None
+}
+
+/// Where the segments `a`–`b` and `c`–`d` cross, if they do.
+pub(crate) fn crossing(a: Pos2, b: Pos2, c: Pos2, d: Pos2) -> Option<Pos2> {
+    if !segments_cross(a, b, c, d) {
+        return None;
+    }
+    let (r, s) = (b - a, d - c);
+    let cross = r.x * s.y - r.y * s.x;
+    if cross.abs() < 1e-3 {
+        return None;
+    }
+    let t = ((c - a).x * s.y - (c - a).y * s.x) / cross;
+    Some(a + r * t)
+}
+
 impl NodeShape {
     /// The smallest box around the shape.
     pub(crate) fn bounds(self) -> Rect {
