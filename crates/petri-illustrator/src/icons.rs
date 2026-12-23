@@ -83,6 +83,12 @@ pub(crate) const FOLDER: Icon = Icon {
     svg: include_str!("../assets/icons/folder.svg"),
 };
 
+/// A triangle with an exclamation mark: something is not right yet.
+pub(crate) const WARNING: Icon = Icon {
+    name: "warning",
+    svg: include_str!("../assets/icons/warning.svg"),
+};
+
 /// A plus: place an instance.
 pub(crate) const PLUS: Icon = Icon {
     name: "plus",
@@ -235,6 +241,7 @@ mod tests {
             HOME,
             ZOOM,
             FOLDER,
+            WARNING,
             PLUS,
             CROSS,
             BOOKMARK,

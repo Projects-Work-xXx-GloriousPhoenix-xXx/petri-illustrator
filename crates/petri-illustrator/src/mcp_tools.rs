@@ -1721,7 +1721,11 @@ impl App {
                         .ok_or("the net has no file yet: give `path`")?,
                 };
                 self.save_file(path.clone())?;
-                Ok(Output::Json(json!({ "saved": path.display().to_string() })))
+                let mut result = json!({ "saved": path.display().to_string() });
+                if let Some(warning) = loose_warning(&self.document()) {
+                    result["warning"] = json!(warning);
+                }
+                Ok(Output::Json(result))
             }
             "new_model" => {
                 self.refuse_unsaved(args)?;
@@ -2048,6 +2052,7 @@ impl App {
                 ));
             }
         }
+        warnings.extend(loose_warning(&net));
         for (a, b) in crate::views::overlaps(&net) {
             let name = |o: ObjectId| &net.objects[o.0 as usize].name;
             warnings.push(format!(
@@ -2487,6 +2492,21 @@ pub(crate) fn export_files(model: &str, folder: &str) -> Result<Vec<String>, Str
             .collect()),
         Output::Image { .. } => Err("unexpected picture".to_owned()),
     }
+}
+
+/// What is in no Petri object, in a document that is a Petri-object model.
+fn loose_warning(net: &Net) -> Option<String> {
+    let nodes = crate::save_ui::loose(net);
+    let names: Vec<String> = (nodes.iter())
+        .map(|&n| format!("{} ({})", node_id(n), n.name(net)))
+        .collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "in no Petri object: {}. In a Petri-object model every place and transition belongs \
+             to one",
+            names.join(", ")
+        )
+    })
 }
 
 /// Why objects and templates are refused in a document that is only a Petri net.

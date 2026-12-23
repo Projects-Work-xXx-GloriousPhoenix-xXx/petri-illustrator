@@ -65,7 +65,8 @@ const FORM: f32 = 2.0 * CARD.x + GAP;
 const MIDDLE: f32 = 18.0;
 const HEIGHT: f32 = 320.0;
 /// The heights of a button and of a recent file.
-const BUTTON: f32 = 32.0;
+pub(crate) const BUTTON: f32 = 32.0;
+pub(crate) const BUTTON_SIZE: Vec2 = Vec2::new(100.0, BUTTON);
 const ROW: f32 = 42.0;
 /// The files offered below.
 const RECENT: usize = 5;
@@ -263,25 +264,27 @@ fn form(ui: &mut egui::Ui, column: Rect, new: &mut NewDocument) -> Option<Choice
     let layout = egui::Layout::right_to_left(egui::Align::Center);
     ui.scope_builder(egui::UiBuilder::new().max_rect(row).layout(layout), |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        let size = Vec2::new(100.0, BUTTON);
-        let (accent, on_accent) = (
-            ui.visuals().selection.stroke.color,
-            ui.visuals().extreme_bg_color,
-        );
-        let create = egui::Button::new(RichText::new(tr("Create")).color(on_accent).strong())
-            .fill(accent)
-            .min_size(size);
+        let create = main_button(ui, tr("Create"));
         if ui.add_enabled(named, create).clicked()
             || (named && ui.input(|i| i.key_pressed(Key::Enter)))
         {
             choice = Some(Choice::Create);
         }
-        let cancel = ui.add(egui::Button::new(tr("Cancel")).min_size(size));
+        let cancel = ui.add(egui::Button::new(tr("Cancel")).min_size(BUTTON_SIZE));
         if cancel.clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
             choice = Some(Choice::Cancel);
         }
     });
     choice
+}
+
+/// The main button of a window: filled with the accent.
+pub(crate) fn main_button(ui: &egui::Ui, text: &'static str) -> egui::Button<'static> {
+    let visuals = ui.visuals();
+    let text = RichText::new(text).color(visuals.extreme_bg_color).strong();
+    egui::Button::new(text)
+        .fill(visuals.selection.stroke.color)
+        .min_size(BUTTON_SIZE)
 }
 
 /// The title of a column.
