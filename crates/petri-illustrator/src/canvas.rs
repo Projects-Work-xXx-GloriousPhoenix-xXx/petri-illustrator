@@ -381,7 +381,7 @@ impl App {
     }
 
     fn keyboard(&mut self, ui: &egui::Ui, rect: Rect, pointer: Option<Pos2>) {
-        if ui.ctx().egui_wants_keyboard_input() {
+        if ui.ctx().egui_wants_keyboard_input() || self.new_document.is_some() {
             return;
         }
         let pressed = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
@@ -415,7 +415,14 @@ impl App {
             self.delete_selection();
         }
         if pressed(Key::R) {
-            self.turn_selection();
+            self.turn_or_reverse();
+        }
+        // Plus needs Shift on the main row: the key without it will do.
+        if pressed(Key::Plus) || pressed(Key::Equals) {
+            self.step_selection(true);
+        }
+        if pressed(Key::Minus) {
+            self.step_selection(false);
         }
         let command = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
         if command(Key::A) {
@@ -457,11 +464,13 @@ impl App {
             let item = |ui: &mut egui::Ui, enabled: bool, text: &str, keys: &str| {
                 ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(keys))
             };
-            if item(ui, any, tr("Make Petri object"), "Ctrl+G")
-                .on_hover_text(tr(
-                    "Put the selected nodes and objects into a new Petri object",
-                ))
-                .clicked()
+            // Not where there are no objects: only a Petri net.
+            if self.allows_objects()
+                && item(ui, any, tr("Make Petri object"), "Ctrl+G")
+                    .on_hover_text(tr(
+                        "Put the selected nodes and objects into a new Petri object",
+                    ))
+                    .clicked()
             {
                 self.make_object();
                 ui.close();
@@ -533,6 +542,17 @@ impl App {
             self.error(trf!("Cannot paste: {e}", e = crate::i18n::problem(&e)));
             return;
         }
+        // Into a document that is only a Petri net, the net the fragment stands for.
+        let nodes = fragment.places.len();
+        let whole = |p: &petri_core::Place| p.reference.is_none_or(|r| (r.0 as usize) < nodes);
+        let fragment = if self.allows_objects() {
+            fragment
+        } else if fragment.places.iter().all(whole) {
+            crate::export::fused(&fragment)
+        } else {
+            self.error(crate::app::no_objects());
+            return;
+        };
         let offset = match (pointer, diagram::center(&fragment)) {
             (Some(pointer), Some(center)) => {
                 geometry::snap(pointer, SNAP) - geometry::snap(center, SNAP)
@@ -2314,6 +2334,91 @@ mod firings_tests {
             unreachable!()
         };
         assert!(label.height() > label.width(), "{label:?}");
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use petri_core::Direction;
+
+    use super::*;
+    use crate::diagram::{add_place, add_transition, connect};
+
+    fn press(app: &mut App, key: Key, modifiers: Modifiers) {
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(input, |ui| app.canvas(ui));
+        output.textures_delta.clear();
+    }
+
+    /// P1 → T1 → P2.
+    fn chain() -> App {
+        let mut app = App::default();
+        let p = add_place(&mut app.net, Pos2::new(0.0, 0.0));
+        let t = add_transition(&mut app.net, Pos2::new(100.0, 0.0));
+        let q = add_place(&mut app.net, Pos2::new(200.0, 0.0));
+        connect(&mut app.net, p, t, "standard");
+        connect(&mut app.net, t, q, "standard");
+        app
+    }
+
+    #[test]
+    fn r_reverses_arcs_and_turns_transitions() {
+        let mut app = chain();
+        app.selection = vec![Selection::Arc(0)];
+        press(&mut app, Key::R, Modifiers::NONE);
+        assert_eq!(app.net.arcs[0].direction, Direction::Output);
+        press(&mut app, Key::R, Modifiers::NONE);
+        assert_eq!(app.net.arcs[0].direction, Direction::Input);
+
+        // With nodes selected the arcs stay as they are.
+        let before = app.net.transitions[0].orientation;
+        app.selection = diagram::select_all(&app.net);
+        press(&mut app, Key::R, Modifiers::NONE);
+        assert_ne!(app.net.transitions[0].orientation, before);
+        assert_eq!(app.net.arcs[0].direction, Direction::Input);
+    }
+
+    #[test]
+    fn plus_and_minus_change_tokens_and_weights() {
+        let mut app = chain();
+        app.selection = vec![Selection::Node(Node::Place(petri_core::PlaceId(0)))];
+        press(&mut app, Key::Plus, Modifiers::NONE);
+        press(&mut app, Key::Plus, Modifiers::SHIFT);
+        press(&mut app, Key::Equals, Modifiers::NONE);
+        assert_eq!(app.net.places[0].initial_tokens, 3);
+        for _ in 0..5 {
+            press(&mut app, Key::Minus, Modifiers::NONE);
+        }
+        assert_eq!(app.net.places[0].initial_tokens, 0);
+        assert_eq!(app.net.arcs[0].weight, 1);
+
+        app.selection = vec![Selection::Arc(0), Selection::Arc(1)];
+        press(&mut app, Key::Plus, Modifiers::NONE);
+        assert_eq!((app.net.arcs[0].weight, app.net.arcs[1].weight), (2, 2));
+        press(&mut app, Key::Minus, Modifiers::NONE);
+        press(&mut app, Key::Minus, Modifiers::NONE);
+        assert_eq!(app.net.arcs[0].weight, 1, "at least 1");
+
+        // A dynamic priority may be negative, and is never zero.
+        app.net.arcs[0].kind = "dynamic-priority".into();
+        press(&mut app, Key::Minus, Modifiers::NONE);
+        assert_eq!((app.net.arcs[0].weight, app.net.arcs[1].weight), (-1, 1));
+
+        // A value taken from a parameter is not changed here.
+        app.net.places[0].tokens_symbol = Some("N".into());
+        app.selection = vec![Selection::Node(Node::Place(petri_core::PlaceId(0)))];
+        press(&mut app, Key::Plus, Modifiers::NONE);
+        assert_eq!(app.net.places[0].initial_tokens, 0);
     }
 }
 

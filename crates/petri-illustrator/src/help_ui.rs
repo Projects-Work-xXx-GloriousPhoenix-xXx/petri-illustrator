@@ -54,7 +54,14 @@ pub(crate) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Drag on empty space", "Selection box (Shift adds)"),
             ("Ctrl+A", "Select everything"),
             ("Del, Backspace", "Delete the selection"),
-            ("R", "Turn the selected transitions"),
+            (
+                "R",
+                "Turn the selected transitions; reverse the arcs, if only arcs are selected",
+            ),
+            (
+                "+, −",
+                "One token more or less in the selected places; one more or less in the weight, if only arcs are selected",
+            ),
             ("Alt while dragging", "Move off the grid"),
             (
                 "Drag an edge or a corner",
@@ -104,6 +111,13 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
         "The switch at the top (or Shift+E, Shift+T, Shift+S): Edit builds the net, Token game \
          fires transitions by hand (enabled ones are green; click one, or Step), Simulation runs \
          the net in time and gathers statistics.",
+    ),
+    (
+        "Documents and views",
+        "A new document is a Petri net or a Petri-object model and starts with that one view. ＋ \
+         beside the views at the top adds another: Petri net, Objects or, for objects, Folded. \
+         It starts from what is shown and then keeps its own layout. A right click on a view \
+         removes it. Pictures are exported only of the views a document has.",
     ),
     (
         "Places, transitions, arcs",

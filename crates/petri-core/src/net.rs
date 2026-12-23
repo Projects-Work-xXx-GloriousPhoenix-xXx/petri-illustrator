@@ -638,6 +638,10 @@ pub struct Net {
     /// The view the nodes' positions are of.
     #[serde(default, skip_serializing_if = "is_objects")]
     pub view: View,
+    /// The views the user has made, of the three there may be. Empty in a net that does not say
+    /// (a file of an older version or another program): see [`Net::views_made`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<View>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
@@ -646,6 +650,47 @@ fn is_objects(v: &View) -> bool {
 }
 
 impl Net {
+    /// Whether it has something only a Petri-object model has: objects, templates or references.
+    #[must_use]
+    pub fn is_object_model(&self) -> bool {
+        !self.objects.is_empty()
+            || !self.templates.is_empty()
+            || self.places.iter().any(|p| p.reference.is_some())
+    }
+
+    /// The views it has, in the order of [`View::ALL`]. A net that does not say has those it
+    /// keeps a layout for: a plain net the view of the net, an object model that of the objects.
+    #[must_use]
+    pub fn views_made(&self) -> Vec<View> {
+        let model = self.is_object_model();
+        let made = |v: View| {
+            if !self.views.is_empty() {
+                return self.views.contains(&v) || (model && v == View::Objects);
+            }
+            match v {
+                View::Objects => model,
+                View::Net => {
+                    !model
+                        || self.view == View::Net
+                        || self.places.iter().any(|p| p.layouts.net.is_some())
+                        || self.transitions.iter().any(|t| t.layouts.net.is_some())
+                }
+                View::Folded => {
+                    model
+                        && (self.view == View::Folded
+                            || self.objects.iter().any(|o| o.folded_offset.is_some()))
+                }
+            }
+        };
+        View::ALL.into_iter().filter(|&v| made(v)).collect()
+    }
+
+    /// Whether it has `view` (see [`Net::views_made`]).
+    #[must_use]
+    pub fn has_view(&self, view: View) -> bool {
+        self.views_made().contains(&view)
+    }
+
     /// An empty net.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
@@ -1588,5 +1633,24 @@ mod tests {
             net.validate(&registry),
             Err(Error::UnknownObject(ObjectId(9)))
         );
+    }
+
+    #[test]
+    fn a_net_has_the_views_it_says_or_those_it_has_a_layout_for() {
+        let mut net = Net::new("views");
+        let p = net.add_place("P", 0);
+        assert_eq!(net.views_made(), [View::Net]);
+
+        let o = net.add_object("O", 0);
+        assert_eq!(net.views_made(), [View::Objects]);
+        net.objects[o.0 as usize].folded_offset = Some([0.0, 0.0]);
+        assert_eq!(net.views_made(), [View::Objects, View::Folded]);
+        net.places[p.0 as usize].layouts.net = Some([1.0, 2.0]);
+        assert_eq!(net.views_made(), View::ALL);
+
+        // What it says goes before what it has a layout for; objects are never without theirs.
+        net.views = vec![View::Net];
+        assert_eq!(net.views_made(), [View::Net, View::Objects]);
+        assert!(!net.has_view(View::Folded));
     }
 }

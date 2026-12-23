@@ -60,6 +60,8 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Copy, cut, paste, duplicate | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (pastes under the pointer, also between two windows), `Ctrl+D`; taken names get the next free number |
 | Change names, tokens, priority, weight, arc kind | Panel on the right, for the selected item |
 | Turn a transition (standing / lying bar) | `R`, or *Orientation* in the panel |
+| Reverse an arc | `R` with only arcs selected, or *Reverse arc* in the panel; the reversed arc is standard |
+| Tokens and weights by keys | `+` and `-`: a token more or less in the selected places; with only arcs selected, one more or less in their weight |
 | Change an output arc into an input arc (to give it a kind) | *Reverse arc* in the panel |
 | Language | *View → Language*: English or Ukrainian (*Вигляд → Мова*). It changes at once and is remembered; nets, names in them and what AI assistants read stay as they are |
 | Where a name is drawn | *Label* in the panel: one of eight arrows, or *A* (auto: the name keeps clear of arcs and other nodes). The view of the net has places of its own for the names; in the views of the objects a name in an instance is placed in its template, so in every instance |
@@ -77,6 +79,7 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Delete | `Del` or the button in the panel; deletes everything selected |
 | Pan / zoom | Scroll, or drag with the right or middle button (with the Place, Transition and Arc tools also the left one); `Ctrl` + scroll to zoom; `F` fits the net to the window. The origin of the grid is marked by a small sight, with its two axes a little stronger than the grid; `H`, the house at the canvas's top right or *View → Go to the origin* puts it in the middle of the canvas |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Y` |
+| New document | `Ctrl+N`, and at the start: a name and a kind, *Petri net* or *Petri-object model*. A document starts with that one view; the ＋ beside the views at the top adds another (*Petri net*, *Objects* or, for objects, *Folded*), which starts from what is shown and then keeps its own layout; a right click on a view removes it. No view is made by itself: a plain Petri net has no objects or templates until the *Objects* view is added, and only the views a document has are exported |
 | Files | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S`: PNML by default (pages are Petri objects), or native JSON for a `.json` file; *File → Open Recent* lists the last 10 files |
 | Tokens | Up to 9 are drawn as dots, more as a number, shortened from 1000 on: `1.5k`, `100M`; in the panel you can type `250k` or `1.5M` |
 | Token game | **Token game**: enabled transitions are green, the most preferred one brighter; click one to fire it, or **Step** |

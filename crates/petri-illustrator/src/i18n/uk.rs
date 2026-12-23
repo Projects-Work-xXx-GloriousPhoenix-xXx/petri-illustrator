@@ -133,7 +133,6 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     // Menus.
     ("File", "Файл"),
-    ("New", "Нова"),
     ("Open…", "Відкрити…"),
     ("Open Recent", "Нещодавні"),
     ("Clear the list", "Очистити список"),
@@ -197,6 +196,55 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     // Language.
     ("Help", "Довідка"),
     // Views.
+    ("Add this view. {hint}.", "Додати цей вигляд. {hint}."),
+    ("Remove this view", "Прибрати цей вигляд"),
+    (
+        "Its layout goes; the net stays as it is. Undo brings it back.",
+        "Зникне його розкладка, сама мережа не зміниться. Скасування поверне його.",
+    ),
+    (
+        "A net has at least one view, and one with Petri objects or their folded view has the view of the objects",
+        "У мережі є щонайменше один вигляд, а якщо в ній є Петрі-об’єкти чи їхній згорнутий вигляд, то й вигляд об’єктів",
+    ),
+    (
+        "This is a Petri net: add the Objects view (＋ at the top) to make Petri objects",
+        "Це мережа Петрі: щоб створювати Петрі-об’єкти, додайте вигляд «Об’єкти» (＋ угорі)",
+    ),
+    (
+        "The document has no such view: add it with ＋ at the top of the window",
+        "У документі немає такого вигляду: додайте його кнопкою ＋ угорі вікна",
+    ),
+    ("Documents and views", "Документи й вигляди"),
+    (
+        "A new document is a Petri net or a Petri-object model and starts with that one view. ＋ \
+         beside the views at the top adds another: Petri net, Objects or, for objects, Folded. \
+         It starts from what is shown and then keeps its own layout. A right click on a view \
+         removes it. Pictures are exported only of the views a document has.",
+        "Новий документ — це мережа Петрі або Петрі-об’єктна модель, і спершу в ньому один такий \
+         вигляд. ＋ поруч із виглядами вгорі додає інший: «Мережа Петрі», «Об’єкти» або, для \
+         об’єктів, «Згорнуто». Він починається з того, що показано, а далі має власну розкладку. \
+         Клацання правою кнопкою на вигляді дає змогу його прибрати. Експортувати можна лише ті \
+         вигляди, які є в документі.",
+    ),
+    // The window of a new document.
+    ("New document", "Новий документ"),
+    ("New…", "Створити…"),
+    ("Petri-object model", "Петрі-об’єктна модель"),
+    (
+        "Places, transitions and arcs in one drawing.",
+        "Позиції, переходи й дуги на одному рисунку.",
+    ),
+    (
+        "Petri objects joined by shared places, with templates.",
+        "Петрі-об’єкти зі спільними позиціями та шаблони.",
+    ),
+    ("Recent", "Нещодавні"),
+    ("Open file", "Відкрити файл"),
+    (
+        "Files you open will be here.",
+        "Тут будуть файли, які ви відкривали.",
+    ),
+    ("Create", "Створити"),
     (
         "The net the model stands for: no objects, references drawn as their places",
         "Мережа, яку задає модель: без об’єктів, посилання намальовані як їхні позиції",
@@ -340,8 +388,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("Reverse arc", "Обернути дугу"),
     (
-        "Turn place → transition into transition → place and back",
-        "Перетворити позиція → перехід на перехід → позиція і навпаки",
+        "Turn place → transition into transition → place and back (R)",
+        "Перетворити позиція → перехід на перехід → позиція і навпаки (R)",
     ),
     ("Delete arc", "Видалити дугу"),
     ("Selection", "Виділення"),
@@ -1012,8 +1060,21 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Select everything", "Виділити все"),
     ("Delete the selection", "Видалити виділене"),
     (
-        "Turn the selected transitions",
-        "Повернути виділені переходи",
+        "Turn the selected transitions; reverse the arcs, if only arcs are selected",
+        "Повернути виділені переходи; якщо виділено лише дуги — розвернути їх",
+    ),
+    ("+, −", "+, −"),
+    (
+        "One token more or less in the selected places; one more or less in the weight, if only arcs are selected",
+        "На один маркер більше чи менше у виділених позиціях; якщо виділено лише дуги — на одиницю більша чи менша вага",
+    ),
+    (
+        "It belongs to a template: open the template to change it",
+        "Це частина шаблону: щоб змінити, відкрийте шаблон",
+    ),
+    (
+        "It takes the value of the parameter {symbol}: change it there",
+        "Значення береться з параметра {symbol}: змініть його там",
     ),
     ("Alt while dragging", "Alt і тягнути"),
     ("Move off the grid", "Рухати не по сітці"),
