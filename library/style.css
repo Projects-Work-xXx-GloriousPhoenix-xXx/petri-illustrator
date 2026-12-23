@@ -115,9 +115,26 @@ code { background: var(--panel); padding: 0.05rem 0.3rem; border-radius: 4px; fo
 .form fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; display: grid; gap: 0.5rem; justify-items: start; }
 .form legend { font-weight: 600; font-size: 0.9rem; }
 .form .row { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-#answers, #pictures { display: grid; gap: 0.5rem; width: 100%; }
 .answer { display: grid; gap: 0.5rem; grid-template-columns: 2fr 2fr 2fr auto; }
 @media (max-width: 600px) { .answer { grid-template-columns: 1fr; } td.num { white-space: normal; } }
 .actions { display: flex; gap: 0.5rem; align-items: center; }
 .danger { color: #d9534f; }
 .button:disabled { opacity: 0.6; cursor: default; }
+
+.groups { display: grid; gap: 0.5rem; margin-bottom: 1.25rem; }
+.group { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.group-title { color: var(--muted); font-size: 0.85rem; min-width: 5.5rem; }
+.chip {
+  font: inherit; font-size: 0.85rem; color: var(--text); cursor: pointer; padding: 0.15rem 0.65rem;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+}
+.chip:hover { border-color: var(--accent); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tag.strong { color: var(--accent); background: var(--accent-soft); }
+.small { font-size: 0.85rem; }
+.solutions-title { margin-top: 2rem !important; border-bottom: 0 !important; }
+.solution { border: 1px solid var(--line); border-radius: 10px; padding: 1rem; display: grid; gap: 1rem; width: 100%; }
+.solution-head { display: flex; justify-content: space-between; align-items: center; }
+.form .solution-head h2 { font-size: 1.05rem; margin: 0; }
+#solutions-form { display: grid; gap: 1rem; }
+.answers-form, .pictures-form { display: grid; gap: 0.5rem; width: 100%; }

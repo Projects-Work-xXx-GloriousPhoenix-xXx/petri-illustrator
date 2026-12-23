@@ -54,11 +54,15 @@ const store = { tasks: null };
 async function readTasks() {
   const rows = await request("/rest/v1/library_tasks?select=*&order=created_at,id",
     { signal: AbortSignal.timeout(10000) });
-  return rows.map((t) => {
-    const file = (name) => `${SUPABASE.url}/storage/v1/object/public/${BUCKET}/${encodePath(`${t.folder}/${name}`)}`;
-    // A file of another site is saved, not opened, only when its server says so.
-    return { ...t, file, download: `${file(t.model)}?download=${encodeURIComponent(t.id)}.pnml` };
-  });
+  return rows.map((t) => ({
+    ...t,
+    solutions: t.solutions.map((s, i) => {
+      const file = (name) => `${SUPABASE.url}/storage/v1/object/public/${BUCKET}/${encodePath(`${s.folder}/${name}`)}`;
+      // A file of another site is saved, not opened, only when its server says so.
+      const name = `${t.id}${t.solutions.length > 1 ? `-${i + 1}` : ""}.pnml`;
+      return { ...s, file, download: `${file(s.model)}?download=${encodeURIComponent(name)}` };
+    }),
+  }));
 }
 
 function loadTasks() {
@@ -66,35 +70,39 @@ function loadTasks() {
   return store.tasks;
 }
 
-const paths = (t) => [t.model, ...t.pictures.map((p) => p.file)].map((name) => `${t.folder}/${name}`);
+const paths = (s) => [s.model, ...s.pictures.map((p) => p.file)].map((name) => `${s.folder}/${name}`);
 
 async function removeFiles(list) {
-  await request(`/storage/v1/object/${BUCKET}`, json("DELETE", { prefixes: list }));
+  if (list.length) await request(`/storage/v1/object/${BUCKET}`, json("DELETE", { prefixes: list }));
 }
 
-// Saves a task. `files` ([{ name, type, blob }]) replaces all its files; without it they stay.
-// The row is written after the files, so that visitors never see a task without them.
-async function saveTask(task, files, old) {
-  const row = { ...task };
-  if (files) {
-    row.folder = `${task.id}/${Date.now()}`;
-    const sent = [];
-    try {
-      for (const f of files) {
-        const path = `${row.folder}/${f.name}`;
-        await request(`/storage/v1/object/${BUCKET}/${encodePath(path)}`,
-          { method: "POST", headers: { "Content-Type": f.type }, body: f.blob });
-        sent.push(path);
+// Saves a task. A solution with `files` ([{ name, type, blob }]) gets them in a new folder; one
+// without keeps its folder. The row is written after the files, so that visitors never see a task
+// without them; what the row no longer names is deleted last.
+async function saveTask(task, old) {
+  const sent = [];
+  const solutions = [];
+  try {
+    for (const [i, { files, ...solution }] of task.solutions.entries()) {
+      if (files) {
+        solution.folder = `${task.id}/${Date.now() + i}`;
+        for (const f of files) {
+          const path = `${solution.folder}/${f.name}`;
+          await request(`/storage/v1/object/${BUCKET}/${encodePath(path)}`,
+            { method: "POST", headers: { "Content-Type": f.type }, body: f.blob });
+          sent.push(path);
+        }
       }
-      await writeRow(row, old);
-    } catch (e) {
-      if (sent.length) await removeFiles(sent).catch(() => {});
-      throw e;
+      solutions.push(solution);
     }
-    if (old) await removeFiles(paths(old)).catch(() => {});
-  } else {
-    await writeRow(row, old);
+    await writeRow({ ...task, solutions }, old);
+  } catch (e) {
+    await removeFiles(sent).catch(() => {});
+    throw e;
   }
+  const kept = new Set(solutions.map((s) => s.folder));
+  const unused = old ? old.solutions.filter((s) => !kept.has(s.folder)) : [];
+  await removeFiles(unused.flatMap(paths)).catch(() => {});
   store.tasks = null;
 }
 
@@ -116,6 +124,6 @@ async function deleteTask(t) {
   const rows = await request(`/rest/v1/library_tasks?id=eq.${encodeURIComponent(t.id)}`,
     { method: "DELETE", headers: { Prefer: "return=representation" } });
   if (rows.length !== 1) throw new Error("Не видалено: немає прав або задачу вже видалено");
-  await removeFiles(paths(t)).catch(() => {});
+  await removeFiles(t.solutions.flatMap(paths)).catch(() => {});
   store.tasks = null;
 }
