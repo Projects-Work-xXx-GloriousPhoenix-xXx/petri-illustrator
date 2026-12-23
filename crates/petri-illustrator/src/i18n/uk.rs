@@ -388,8 +388,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("Reverse arc", "Обернути дугу"),
     (
-        "Turn place → transition into transition → place and back",
-        "Перетворити позиція → перехід на перехід → позиція і навпаки",
+        "Turn place → transition into transition → place and back (R)",
+        "Перетворити позиція → перехід на перехід → позиція і навпаки (R)",
     ),
     ("Delete arc", "Видалити дугу"),
     ("Selection", "Виділення"),
@@ -1060,8 +1060,21 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Select everything", "Виділити все"),
     ("Delete the selection", "Видалити виділене"),
     (
-        "Turn the selected transitions",
-        "Повернути виділені переходи",
+        "Turn the selected transitions; reverse the arcs, if only arcs are selected",
+        "Повернути виділені переходи; якщо виділено лише дуги — розвернути їх",
+    ),
+    ("+, −", "+, −"),
+    (
+        "One token more or less in the selected places; one more or less in the weight, if only arcs are selected",
+        "На один маркер більше чи менше у виділених позиціях; якщо виділено лише дуги — на одиницю більша чи менша вага",
+    ),
+    (
+        "It belongs to a template: open the template to change it",
+        "Це частина шаблону: щоб змінити, відкрийте шаблон",
+    ),
+    (
+        "It takes the value of the parameter {symbol}: change it there",
+        "Значення береться з параметра {symbol}: змініть його там",
     ),
     ("Alt while dragging", "Alt і тягнути"),
     ("Move off the grid", "Рухати не по сітці"),

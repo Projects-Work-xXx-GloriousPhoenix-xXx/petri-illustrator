@@ -60,6 +60,8 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Copy, cut, paste, duplicate | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (pastes under the pointer, also between two windows), `Ctrl+D`; taken names get the next free number |
 | Change names, tokens, priority, weight, arc kind | Panel on the right, for the selected item |
 | Turn a transition (standing / lying bar) | `R`, or *Orientation* in the panel |
+| Reverse an arc | `R` with only arcs selected, or *Reverse arc* in the panel; the reversed arc is standard |
+| Tokens and weights by keys | `+` and `-`: a token more or less in the selected places; with only arcs selected, one more or less in their weight |
 | Change an output arc into an input arc (to give it a kind) | *Reverse arc* in the panel |
 | Language | *View → Language*: English or Ukrainian (*Вигляд → Мова*). It changes at once and is remembered; nets, names in them and what AI assistants read stay as they are |
 | Where a name is drawn | *Label* in the panel: one of eight arrows, or *A* (auto: the name keeps clear of arcs and other nodes). The view of the net has places of its own for the names; in the views of the objects a name in an instance is placed in its template, so in every instance |

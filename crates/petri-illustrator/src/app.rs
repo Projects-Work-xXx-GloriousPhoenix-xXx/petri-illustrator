@@ -940,6 +940,98 @@ impl App {
         }
     }
 
+    /// The selected arcs, if only arcs are selected: with nodes, the keys are about the nodes.
+    fn only_arcs(&self) -> Vec<usize> {
+        let arcs = self.selection.iter().map(|s| match s {
+            Selection::Arc(i) => Some(*i),
+            _ => None,
+        });
+        arcs.collect::<Option<_>>().unwrap_or_default()
+    }
+
+    /// R: the selected transitions turn, or, with only arcs selected, the arcs go the other way.
+    pub(crate) fn turn_or_reverse(&mut self) {
+        let arcs = self.only_arcs();
+        if arcs.is_empty() {
+            self.turn_selection();
+            return;
+        }
+        if self.mode != Mode::Edit {
+            return;
+        }
+        self.status = None;
+        for arc in arcs {
+            if self.locked_instance(Selection::Arc(arc)).is_some() {
+                self.info(tr(
+                    "It belongs to a template: open the template to change it",
+                ));
+            } else if !diagram::reverse(&mut self.net, arc) {
+                self.info(tr("The reversed arc already exists."));
+            }
+        }
+    }
+
+    /// Plus and minus: one token more or less in the selected places or, with only arcs selected, one
+    /// more or less in the weight of the arcs.
+    pub(crate) fn step_selection(&mut self, up: bool) {
+        if self.mode != Mode::Edit {
+            return;
+        }
+        // A reference stands for its place, which holds the tokens; each place counts once.
+        let mut places: Vec<petri_core::PlaceId> = (self.selection.iter())
+            .filter_map(|s| match *s {
+                Selection::Node(Node::Place(p)) => Some(self.net.resolve(p)),
+                _ => None,
+            })
+            .collect();
+        places.sort_unstable_by_key(|p| p.0);
+        places.dedup();
+        let places = (places.into_iter()).map(|p| Selection::Node(Node::Place(p)));
+        let arcs = self.only_arcs().into_iter().map(Selection::Arc);
+        let items: Vec<Selection> = places.chain(arcs).collect();
+        if !items.is_empty() {
+            self.status = None;
+        }
+        for item in items {
+            if self.locked_instance(item).is_some() {
+                self.info(tr(
+                    "It belongs to a template: open the template to change it",
+                ));
+                continue;
+            }
+            let bound = match item {
+                Selection::Node(Node::Place(p)) => {
+                    let place = &mut self.net.places[p.0 as usize];
+                    if place.tokens_symbol.is_none() {
+                        let tokens = place.initial_tokens;
+                        place.initial_tokens = if up {
+                            tokens.saturating_add(1)
+                        } else {
+                            tokens.saturating_sub(1)
+                        };
+                    }
+                    place.tokens_symbol.clone()
+                }
+                Selection::Arc(i) => {
+                    let arc = &mut self.net.arcs[i];
+                    if arc.weight_symbol.is_none() {
+                        let signed = arc.direction == Direction::Input
+                            && (self.registry.get(&arc.kind)).is_some_and(|k| k.signed_weight());
+                        arc.weight = next_weight(arc.weight, up, signed);
+                    }
+                    arc.weight_symbol.clone()
+                }
+                _ => None,
+            };
+            if let Some(symbol) = bound {
+                self.info(trf!(
+                    "It takes the value of the parameter {symbol}: change it there",
+                    symbol
+                ));
+            }
+        }
+    }
+
     pub(crate) fn set_mode(&mut self, mode: Mode) {
         if mode == self.mode {
             return;
@@ -1712,7 +1804,7 @@ impl App {
                     if ui
                         .button(tr("Reverse arc"))
                         .on_hover_text(tr(
-                            "Turn place → transition into transition → place and back",
+                            "Turn place → transition into transition → place and back (R)",
                         ))
                         .clicked()
                     {
@@ -2341,6 +2433,16 @@ fn parent_picker(ui: &mut egui::Ui, choices: &[(ObjectId, String)], value: &mut 
                 }
             });
     });
+}
+
+/// The weight one step from `weight`: never zero, and at least 1 unless it may be negative.
+fn next_weight(weight: i64, up: bool, signed: bool) -> i64 {
+    let step = if up { 1 } else { -1 };
+    match weight.saturating_add(step) {
+        0 if signed => step,
+        next if signed => next,
+        next => next.max(1),
+    }
 }
 
 /// Choice of the object a node belongs to.

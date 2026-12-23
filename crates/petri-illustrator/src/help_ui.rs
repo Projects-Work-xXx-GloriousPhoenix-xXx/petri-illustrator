@@ -54,7 +54,14 @@ pub(crate) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Drag on empty space", "Selection box (Shift adds)"),
             ("Ctrl+A", "Select everything"),
             ("Del, Backspace", "Delete the selection"),
-            ("R", "Turn the selected transitions"),
+            (
+                "R",
+                "Turn the selected transitions; reverse the arcs, if only arcs are selected",
+            ),
+            (
+                "+, −",
+                "One token more or less in the selected places; one more or less in the weight, if only arcs are selected",
+            ),
             ("Alt while dragging", "Move off the grid"),
             (
                 "Drag an edge or a corner",
