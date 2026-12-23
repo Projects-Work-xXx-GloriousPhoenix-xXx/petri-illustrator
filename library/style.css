@@ -38,8 +38,9 @@ a { color: var(--accent); }
 }
 .brand { font-weight: 650; font-size: 1.15rem; color: var(--text); text-decoration: none; }
 .sub { color: var(--muted); font-size: 0.9rem; }
+.account { margin-left: auto; font-size: 0.9rem; }
 .theme {
-  margin-left: auto; font: inherit; font-size: 0.85rem; color: var(--text); cursor: pointer;
+  font: inherit; font-size: 0.85rem; color: var(--text); cursor: pointer;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0.3rem 0.7rem;
 }
 .theme:hover { border-color: var(--accent); }
@@ -98,3 +99,25 @@ th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var
 th { background: var(--panel); font-weight: 600; }
 td.num { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
 code { background: var(--panel); padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.9em; }
+
+.form { display: grid; gap: 1rem; }
+.form.narrow { max-width: 340px; }
+.form h1 { font-size: 1.6rem; margin: 0; }
+.form label { display: grid; gap: 0.25rem; align-content: start; font-weight: 600; font-size: 0.9rem; min-width: 0; }
+.form small { font-weight: 400; color: var(--muted); }
+.form p { margin: 0; }
+.form input, .form select, .form textarea {
+  width: 100%; padding: 0.5rem 0.7rem; font: inherit; font-weight: 400; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+}
+.form textarea { resize: vertical; }
+.form input[readonly] { color: var(--muted); }
+.form fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; display: grid; gap: 0.5rem; justify-items: start; }
+.form legend { font-weight: 600; font-size: 0.9rem; }
+.form .row { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+#answers, #pictures { display: grid; gap: 0.5rem; width: 100%; }
+.answer { display: grid; gap: 0.5rem; grid-template-columns: 2fr 2fr 2fr auto; }
+@media (max-width: 600px) { .answer { grid-template-columns: 1fr; } td.num { white-space: normal; } }
+.actions { display: flex; gap: 0.5rem; align-items: center; }
+.danger { color: #d9534f; }
+.button:disabled { opacity: 0.6; cursor: default; }
