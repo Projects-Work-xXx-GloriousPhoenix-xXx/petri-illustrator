@@ -1,6 +1,5 @@
 // The library of solutions: a list of tasks (#) and a page for each (#/<id>).
-// Tasks are listed in tasks.json; each lives in tasks/<id>/ with task.json, the model and its
-// pictures.
+// store.js reads the tasks; edit.js has the editor's pages.
 "use strict";
 
 const view = document.getElementById("view");
@@ -24,7 +23,6 @@ themeButton.addEventListener("click", () => {
   localStorage.setItem("theme", next);
   setTheme(next);
 });
-const cache = new Map();
 
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({
@@ -68,22 +66,9 @@ function markdown(source) {
   return out.join("\n");
 }
 
-async function getJson(url) {
-  if (!cache.has(url)) {
-    cache.set(url, fetch(url).then((r) => {
-      if (!r.ok) throw new Error(`${url}: ${r.status}`);
-      return r.json();
-    }));
-  }
-  return cache.get(url);
-}
-
-const task = (id) => getJson(`tasks/${encodeURIComponent(id)}/task.json`);
-
 async function showList(section) {
   document.title = `${section.title} — Бібліотека розв'язків`;
-  const ids = await getJson("tasks.json");
-  const all = await Promise.all(ids.map(async (id) => ({ id, ...(await task(id)) })));
+  const all = await loadTasks();
   const tasks = all.filter((t) => sectionOf(t) === section);
   const tabs = SECTIONS.map((s) => {
     const count = all.filter((t) => sectionOf(t) === s).length;
@@ -102,7 +87,7 @@ async function showList(section) {
     list.innerHTML = shown.map((t) => {
       const picture = t.pictures && t.pictures[0];
       return `<li class="card"><a href="#/${encodeURIComponent(t.id)}">
-        ${picture ? `<span class="thumb"><img src="tasks/${encodeURIComponent(t.id)}/${encodeURIComponent(picture.file)}" alt="" loading="lazy"></span>` : ""}
+        ${picture ? `<span class="thumb"><img src="${escapeHtml(t.file(picture.file))}" alt="" loading="lazy"></span>` : ""}
         <span class="card-text">
           ${t.label ? `<span class="label">${escapeHtml(t.label)}</span>` : ""}
           <span class="card-title">${escapeHtml(t.title)}</span>
@@ -116,12 +101,12 @@ async function showList(section) {
 }
 
 async function showTask(id) {
-  const t = await task(id);
-  const base = `tasks/${encodeURIComponent(id)}/`;
+  const t = (await loadTasks()).find((one) => one.id === id);
+  if (!t) throw new Error(`немає задачі «${id}»`);
   document.title = `${t.title} — Бібліотека розв'язків`;
   const pictures = (t.pictures || []).map((p) => `
-    <figure><a href="${base}${encodeURIComponent(p.file)}" target="_blank" rel="noopener">
-      <img src="${base}${encodeURIComponent(p.file)}" alt="${escapeHtml(p.caption || t.title)}"></a>
+    <figure><a href="${escapeHtml(t.file(p.file))}" target="_blank" rel="noopener">
+      <img src="${escapeHtml(t.file(p.file))}" alt="${escapeHtml(p.caption || t.title)}"></a>
       ${p.caption ? `<figcaption>${escapeHtml(p.caption)}</figcaption>` : ""}</figure>`).join("");
   const answers = (t.answers || []).length ? `
     <section><h2>Відповіді</h2>
@@ -131,13 +116,14 @@ async function showTask(id) {
     </section>` : "";
   const section = sectionOf(t);
   view.innerHTML = `
-    <p><a href="#/${section.id}">← ${escapeHtml(section.title)}</a></p>
+    <p><a href="#/${section.id}">← ${escapeHtml(section.title)}</a>
+      ${session.get() ? `· <a href="#/edit/${encodeURIComponent(id)}">Змінити</a>` : ""}</p>
     <article class="task">
       <h1>${t.label ? `<span class="label">${escapeHtml(t.label)}</span> ` : ""}${escapeHtml(t.title)}</h1>
       <div class="tags">${(t.tags || []).map((g) => `<span class="tag">${escapeHtml(g)}</span>`).join("")}</div>
       <section><h2>Умова</h2>${markdown(t.condition)}</section>
       <section><h2>Схема</h2>${pictures}
-        <p><a class="button" href="${base}${encodeURIComponent(t.model)}" download>Завантажити ${escapeHtml(t.model)}</a>
+        <p><a class="button" href="${escapeHtml(t.download)}" download>Завантажити ${escapeHtml(t.model)}</a>
         <span class="muted">файл моделі для Petri Illustrator</span></p>
       </section>
       ${t.solution ? `<section><h2>Як побудована модель</h2>${markdown(t.solution)}</section>` : ""}
@@ -149,11 +135,28 @@ async function route() {
   const id = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
   const section = SECTIONS.find((s) => s.id === id);
   try {
-    await (id && !section ? showTask(id) : showList(section || SECTIONS[0]));
+    if (id === "login") showLogin();
+    else if (id === "new") await showEditor();
+    else if (id.startsWith("edit/")) await showEditor(id.slice(5));
+    else await (id && !section ? showTask(id) : showList(section || SECTIONS[0]));
   } catch (e) {
     view.innerHTML = `<p><a href="#">← До списку</a></p><p class="error">Не вдалося завантажити: ${escapeHtml(e.message)}</p>`;
   }
+  showAccount();
   window.scrollTo(0, 0);
+}
+
+// The editor's links in the header.
+const account = document.getElementById("account");
+function showAccount() {
+  account.innerHTML = session.get()
+    ? `<a href="#/new">Додати задачу</a> <button class="theme" type="button">Вийти</button>`
+    : `<a href="#/login">Увійти</a>`;
+  account.querySelector("button")?.addEventListener("click", async () => {
+    await signOut().catch(() => {});
+    location.hash = "#";
+    route();
+  });
 }
 
 window.addEventListener("hashchange", route);

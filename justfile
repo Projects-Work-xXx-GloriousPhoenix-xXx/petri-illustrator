@@ -39,11 +39,6 @@ check:
 test:
     cargo test --workspace
 
-# Redraw the pictures of every task in the library of solutions from its model
-library:
-    cargo build -p petri-illustrator
-    Get-ChildItem library/tasks -Directory | ForEach-Object { ./target/debug/petri-illustrator --export (Join-Path $_.FullName model.pnml) $_.FullName }
-
 # Serve the library of solutions at http://localhost:8000
 library-serve:
     python -m http.server 8000 --directory library
