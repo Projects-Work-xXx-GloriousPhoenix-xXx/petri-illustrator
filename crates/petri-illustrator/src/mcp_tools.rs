@@ -145,7 +145,8 @@ fn tools() -> Vec<Tool> {
 - update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, values?, rotation?, bind?}: parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
-- show_view {view}: net, objects or folded. A model with objects has three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all three.\n\
+- show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
+- add_view {view}: adds a view the document does not have, starting from the layout shown, and shows it. The user chooses the views of a document: add one only when they asked for it. A document with only the net view is a plain Petri net: it can have no objects, references or templates until the objects view is added. remove_view {view}: takes a view out with its layout.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
@@ -333,12 +334,13 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "new_model",
             title: "New net",
-            description: "Starts an empty net in place of the open one.",
+            description: "Starts an empty document in place of the open one: a plain Petri net, or a Petri-object model (kind objects) for a net with objects and templates.",
             schema: || {
                 json!({
                     "type": "object",
                     "properties": {
                         "name": { "type": "string" },
+                        "kind": { "type": "string", "enum": ["net", "objects"], "default": "net" },
                         "discard_unsaved": { "type": "boolean", "default": false },
                     },
                 })
@@ -1388,11 +1390,31 @@ fn apply(
             }
             batch.remember(op, Item::Place(r.0 as usize))?;
         }
-        "show_view" => {
+        what @ ("show_view" | "add_view" | "remove_view") => {
             let name = required(op, "view")?;
             let view = petri_core::View::named(name)
                 .ok_or_else(|| format!("unknown view `{name}`: net, objects or folded"))?;
-            crate::views::show(net, view);
+            match what {
+                "add_view" => {
+                    if view == petri_core::View::Folded && !net.has_view(petri_core::View::Objects)
+                    {
+                        return Err("add the objects view first: the folded view is of its \
+                                    objects"
+                            .to_owned());
+                    }
+                    crate::views::add(net, view);
+                }
+                "remove_view" => {
+                    if !crate::views::remove(net, view) {
+                        return Err(format!(
+                            "the {name} view cannot be removed: a document has at least one \
+                             view, and one with objects or a folded view has the objects view"
+                        ));
+                    }
+                }
+                _ if !net.has_view(view) => return Err(missing_view(name)),
+                _ => crate::views::show(net, view),
+            }
         }
         "link" => {
             let reference = batch.place(net, required(op, "reference")?)?;
@@ -1703,9 +1725,13 @@ impl App {
             }
             "new_model" => {
                 self.refuse_unsaved(args)?;
-                let mut net = Net::new(text(args, "name").unwrap_or("Untitled"));
-                net.name = net.name.trim().to_owned();
-                self.load_new(net);
+                let kind = match text(args, "kind").unwrap_or("net") {
+                    "net" => crate::new_ui::Kind::Net,
+                    "objects" => crate::new_ui::Kind::Objects,
+                    other => return Err(format!("unknown kind `{other}`: net or objects")),
+                };
+                let name = text(args, "name").unwrap_or("Untitled");
+                self.load_new(crate::new_ui::document(name, kind));
                 Ok(Output::Json(
                     json!({ "revision": revision(&self.document()) }),
                 ))
@@ -1867,6 +1893,8 @@ impl App {
         };
         v["revision"] = json!(revision(&document));
         v["view"] = json!(document.view.name());
+        let views: Vec<&str> = (document.views_made().iter()).map(|v| v.name()).collect();
+        v["views"] = json!(views);
         v["file"] = json!(self.file().map(|p| p.display().to_string()));
         v["unsaved"] = json!(self.unsaved());
         v["templates"] = json!(
@@ -1935,6 +1963,7 @@ impl App {
             }
             _ => document = net,
         }
+        refuse_objects(&document)?;
         crate::templates::derive_all(&mut document);
         let moved = if scope.is_some() {
             crate::views::make_room(&mut document, &whole)
@@ -1976,6 +2005,12 @@ impl App {
         crate::templates::derive_all(&mut net);
         net.validate(&self.registry)
             .map_err(|e| format!("not a valid net: {e}"))?;
+        refuse_objects(&net)?;
+        let shown = net.view;
+        crate::views::settle_views(&mut net);
+        if net.has_view(shown) {
+            crate::views::show(&mut net, shown);
+        }
         self.replace_document(net);
         Ok(Output::Json(
             json!({ "revision": revision(&self.document()) }),
@@ -2066,6 +2101,9 @@ impl App {
         self.check_revision(args)?;
         let name = required(args, "template")?;
         let mut document = self.document();
+        if !document.has_view(petri_core::View::Objects) {
+            return Err(PLAIN_NET.to_owned());
+        }
         if document.template(name).is_none() {
             let stored = self
                 .library
@@ -2325,8 +2363,13 @@ impl App {
     }
 
     fn tool_render(&mut self, ctx: &egui::Context, args: &Value) -> Result<Output, String> {
-        let view = text(args, "view").unwrap_or("model");
         let document = self.document();
+        let view = text(args, "view").unwrap_or(if document.objects.is_empty() {
+            "net"
+        } else {
+            "model"
+        });
+        let has = |view| document.has_view(view);
         let (item, only) = match view {
             "template" => {
                 let name = required(args, "template")?;
@@ -2335,13 +2378,15 @@ impl App {
                     .ok_or_else(|| format!("the net has no template `{name}`"))?;
                 ("templates", Some(name.to_owned()))
             }
+            "net" if !has(petri_core::View::Net) => return Err(missing_view("net")),
             "net" => ("net", None),
+            "folded" if !has(petri_core::View::Folded) => return Err(missing_view("folded")),
             "folded" if !document.objects.is_empty() => ("folded", None),
             "links" if document.objects.is_empty() => {
                 return Err("the net has no Petri objects: no links to draw".to_owned());
             }
             "links" => ("links", None),
-            _ if document.objects.is_empty() => ("net", None),
+            _ if !has(petri_core::View::Objects) => return Err(missing_view("objects")),
             _ => ("model", None),
         };
         let mut settings = picture_settings(args, &[item]);
@@ -2374,13 +2419,25 @@ impl App {
         if !folder.is_absolute() {
             return Err("`folder` must be an absolute path".to_owned());
         }
+        let document = self.document();
+        let made = |item: &str| match item {
+            "net" => document.has_view(petri_core::View::Net),
+            "model" => document.has_view(petri_core::View::Objects),
+            "folded" => document.has_view(petri_core::View::Folded),
+            _ => true,
+        };
         let items: Vec<String> = match args.get("items") {
             Some(_) => names(args, "items")?,
-            None => vec!["net".into(), "model".into(), "templates".into()],
+            None => (["net", "model", "templates"].into_iter())
+                .filter(|item| made(item))
+                .map(str::to_owned)
+                .collect(),
         };
+        if let Some(item) = items.iter().find(|item| !made(item)) {
+            return Err(missing_view(if item == "model" { "objects" } else { item }));
+        }
         let items: Vec<&str> = items.iter().map(String::as_str).collect();
         let settings = picture_settings(args, &items);
-        let document = self.document();
         let pictures = self.draw_pictures(ctx, &document, &settings, None);
         if pictures.is_empty() {
             return Err("nothing to export: the net is empty or has no such items".to_owned());
@@ -2407,9 +2464,16 @@ pub(crate) fn export_files(model: &str, folder: &str) -> Result<Vec<String>, Str
     }
     let ctx = egui::Context::default();
     let mut result = None;
+    // The views the document has.
+    let items: Vec<&str> = (app.document().views_made().into_iter())
+        .map(|v| match v {
+            petri_core::View::Net => "net",
+            petri_core::View::Objects => "model",
+            petri_core::View::Folded => "folded",
+        })
+        .collect();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        let args =
-            json!({ "folder": folder, "format": "svg", "items": ["net", "model", "folded"] });
+        let args = json!({ "folder": folder, "format": "svg", "items": items });
         result = Some(app.run_tool(ui.ctx(), "export_pictures", &args));
     });
     output.textures_delta.clear();
@@ -2423,6 +2487,25 @@ pub(crate) fn export_files(model: &str, folder: &str) -> Result<Vec<String>, Str
             .collect()),
         Output::Image { .. } => Err("unexpected picture".to_owned()),
     }
+}
+
+/// Why objects and templates are refused in a document that is only a Petri net.
+const PLAIN_NET: &str = "this document is a plain Petri net: it can have no Petri objects, \
+    references or templates until the objects view is added (edit_model add_view objects; ask the \
+    user first)";
+
+fn refuse_objects(document: &Net) -> Result<(), String> {
+    if crate::views::objects_unasked(document) {
+        return Err(format!("{PLAIN_NET}. Nothing was changed."));
+    }
+    Ok(())
+}
+
+fn missing_view(name: &str) -> String {
+    format!(
+        "the document has no {name} view: the user chooses its views; edit_model add_view {name} \
+         adds it (ask the user first)"
+    )
 }
 
 /// Text to copy, with a button that copies it.
@@ -3387,7 +3470,16 @@ mod tests {
         };
         assert!(png.starts_with(b"\x89PNG"));
         assert!(note.starts_with("model of Shop"));
+        // The document has only the view of the objects: the others are not drawn until added.
+        for view in ["net", "folded"] {
+            let refused = call(&mut app, "render_model", json!({ "view": view })).unwrap_err();
+            assert!(refused.contains("add_view"), "{refused}");
+        }
         let folder = std::env::temp_dir().join(format!("petri-mcp-{}", std::process::id()));
+        let all = json!({ "folder": folder.display().to_string(), "items": ["net", "model"] });
+        assert!(call(&mut app, "export_pictures", all).is_err());
+        let add = json!({ "operations": [{ "op": "add_view", "view": "net" }] });
+        call(&mut app, "edit_model", add).unwrap();
         let written = call(
             &mut app,
             "export_pictures",
@@ -3517,11 +3609,49 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_net_has_no_objects_until_their_view_is_added() {
+        let mut app = App::default();
+        call(&mut app, "new_model", json!({ "name": "Plain" })).unwrap();
+        let object = json!([
+            { "op": "add_object", "key": "$o", "name": "O" },
+            { "op": "add_place", "key": "$p", "name": "P", "x": 0, "y": 0, "object": "$o" },
+            { "op": "add_transition", "key": "$t", "name": "T", "x": 100, "y": 0, "object": "$o" },
+            { "op": "add_arc", "from": "$p", "to": "$t" },
+            { "op": "add_arc", "from": "$t", "to": "$p" },
+        ]);
+        let refused = call(&mut app, "edit_model", json!({ "operations": object })).unwrap_err();
+        assert!(refused.contains("plain Petri net"), "{refused}");
+        assert!(app.document().places.is_empty());
+
+        let view = |op: &str, view: &str| json!({ "operations": [{ "op": op, "view": view }] });
+        // The boxes are of objects: their view first.
+        assert!(call(&mut app, "edit_model", view("add_view", "folded")).is_err());
+        assert!(call(&mut app, "edit_model", view("show_view", "objects")).is_err());
+        call(&mut app, "edit_model", view("add_view", "objects")).unwrap();
+        call(&mut app, "edit_model", json!({ "operations": object })).unwrap();
+        let read = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(read["views"], json!(["net", "objects"]));
+        assert_eq!(read["view"], json!("objects"));
+        assert!(call(&mut app, "edit_model", view("remove_view", "objects")).is_err());
+        call(&mut app, "edit_model", view("remove_view", "net")).unwrap();
+
+        call(
+            &mut app,
+            "new_model",
+            json!({ "kind": "objects", "discard_unsaved": true }),
+        )
+        .unwrap();
+        let read = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(read["views"], json!(["objects"]));
+    }
+
+    #[test]
     fn export_files_draws_a_saved_net_without_a_window() {
         let folder = std::env::temp_dir().join(format!("petri-export-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let model = folder.join("model.pnml");
         let mut app = App::default();
+        call(&mut app, "new_model", json!({})).unwrap();
         call(
             &mut app,
             "edit_model",

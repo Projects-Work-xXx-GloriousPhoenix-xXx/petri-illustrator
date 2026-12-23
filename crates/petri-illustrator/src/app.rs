@@ -93,11 +93,17 @@ pub(crate) enum Mode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
-    New,
+    /// Start this document.
+    New(crate::new_ui::NewDocument),
     Open,
     /// Open this file (from the recent list).
     OpenPath(PathBuf),
     Quit,
+}
+
+/// Said where Petri objects are asked for in a document that is only a Petri net.
+pub(crate) fn no_objects() -> &'static str {
+    tr("This is a Petri net: add the Objects view (＋ at the top) to make Petri objects")
 }
 
 /// Files in File → Open Recent.
@@ -186,6 +192,8 @@ pub(crate) struct App {
     pub(crate) status: Option<Status>,
     theme: egui::ThemePreference,
     pending: Option<Pending>,
+    /// The window asking what new document to start.
+    pub(crate) new_document: Option<crate::new_ui::NewDocument>,
     /// Files opened or saved lately, newest first.
     recent: Vec<PathBuf>,
     allow_close: bool,
@@ -194,7 +202,9 @@ pub(crate) struct App {
 
 impl Default for App {
     fn default() -> Self {
-        let net = Net::new("Untitled");
+        // Both a net and objects can be drawn in it; the window starts with a document of its own.
+        let mut net = Net::new("Untitled");
+        net.views = vec![petri_core::View::Objects];
         Self {
             registry: ArcKindRegistry::with_builtins(),
             path: None,
@@ -237,6 +247,7 @@ impl Default for App {
             status: None,
             theme: egui::ThemePreference::Light,
             pending: None,
+            new_document: None,
             recent: Vec::new(),
             allow_close: false,
             title: String::new(),
@@ -396,12 +407,12 @@ impl App {
     fn load(&mut self, mut net: Net, path: Option<PathBuf>) {
         crate::templates::adopt_linked_copies(&mut net);
         crate::templates::derive_all(&mut net);
-        // A model opens folded: its objects first.
         if !net.objects.is_empty() {
             crate::views::mend_folded(&mut net);
-            crate::views::show(&mut net, petri_core::View::Folded);
-            crate::templates::derive_all(&mut net);
         }
+        crate::views::settle_views(&mut net);
+        crate::templates::derive_all(&mut net);
+        self.new_document = None;
         self.history = History::new(&net);
         self.synced = net.clone();
         self.tab = None;
@@ -420,8 +431,37 @@ impl App {
         self.fit_requested = true;
     }
 
-    fn new_net(&mut self) {
-        self.load(Net::new("Untitled"), None);
+    /// The document the program starts with: an empty net, with the question what to start over
+    /// it if `ask`.
+    pub(crate) fn start(&mut self, ask: bool) {
+        let empty = crate::new_ui::document(tr("Untitled"), crate::new_ui::Kind::Net);
+        self.load(empty, None);
+        self.fit_requested = false;
+        if ask {
+            self.ask_new();
+        }
+    }
+
+    pub(crate) fn recent(&self) -> &[PathBuf] {
+        &self.recent
+    }
+
+    /// Whether the question about unsaved changes is shown.
+    pub(crate) fn asks_to_save(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(crate) fn request_new(&mut self, ctx: &egui::Context, new: crate::new_ui::NewDocument) {
+        self.request(ctx, Pending::New(new));
+    }
+
+    /// Opens `path`, or a file the user picks, after asking about unsaved changes.
+    pub(crate) fn request_open(&mut self, ctx: &egui::Context, path: Option<PathBuf>) {
+        self.request(ctx, path.map_or(Pending::Open, Pending::OpenPath));
+    }
+
+    fn new_net(&mut self, new: &crate::new_ui::NewDocument) {
+        self.load(crate::new_ui::document(&new.name, new.kind), None);
         self.view = View::default();
         self.fit_requested = false;
         self.info(tr("New net."));
@@ -594,7 +634,7 @@ impl App {
 
     fn perform(&mut self, ctx: &egui::Context, action: Pending) {
         match action {
-            Pending::New => self.new_net(),
+            Pending::New(new) => self.new_net(&new),
             Pending::Open => self.open(),
             Pending::OpenPath(path) => self.open_path(path),
             Pending::Quit => {
@@ -768,6 +808,10 @@ impl App {
         if self.mode != Mode::Edit {
             return;
         }
+        if !self.allows_objects() {
+            self.info(no_objects());
+            return;
+        }
         // Selected objects go inside the new one whole (not those inside another selected one);
         // selected nodes outside them become its own.
         let net = &self.net;
@@ -826,6 +870,17 @@ impl App {
             path,
             parts
         ));
+    }
+
+    /// Whether Petri objects can be made here: a document that is only a Petri net has none until
+    /// the view of the objects is added.
+    pub(crate) fn allows_objects(&self) -> bool {
+        self.tab.is_some() || self.net.has_view(petri_core::View::Objects)
+    }
+
+    /// Whether what is shown has Petri objects: the view of the net is one of nodes and arcs only.
+    pub(crate) fn shows_objects(&self) -> bool {
+        self.tab.is_some() || self.net.view != petri_core::View::Net
     }
 
     /// What keeps `nodes` from being a finished Petri object, as one sentence, or `None`.
@@ -934,7 +989,7 @@ impl App {
     // ---- frame -----------------------------------------------------------------------------
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() {
+        if ctx.egui_wants_keyboard_input() || self.new_document.is_some() {
             return;
         }
         let consume = |s: &KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(s));
@@ -950,7 +1005,7 @@ impl App {
             self.undo();
         }
         if consume(&SHORTCUT_NEW) {
-            self.request(ctx, Pending::New);
+            self.ask_new();
         }
         if consume(&SHORTCUT_OPEN) {
             self.request(ctx, Pending::Open);
@@ -969,8 +1024,8 @@ impl App {
             // Room around File, Edit and View, so that their highlight does not hug the word.
             ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
             ui.menu_button(tr("File"), |ui| {
-                if shortcut_button(ui, tr("New"), &SHORTCUT_NEW).clicked() {
-                    self.request(&ctx, Pending::New);
+                if shortcut_button(ui, tr("New…"), &SHORTCUT_NEW).clicked() {
+                    self.ask_new();
                 }
                 if shortcut_button(ui, tr("Open…"), &SHORTCUT_OPEN).clicked() {
                     self.request(&ctx, Pending::Open);
@@ -1048,12 +1103,16 @@ impl App {
                 if delete.clicked() {
                     self.delete_selection();
                 }
-                let group = ui
+                let allowed = self.allows_objects();
+                let mut group = ui
                     .add_enabled(
-                        editing && !self.selection.is_empty(),
+                        editing && allowed && !self.selection.is_empty(),
                         egui::Button::new(tr("Make Petri object")).shortcut_text("Ctrl+G"),
                     )
                     .on_hover_text(tr("Put the selected nodes into a new Petri object"));
+                if !allowed {
+                    group = group.on_disabled_hover_text(no_objects());
+                }
                 if group.clicked() {
                     self.make_object();
                     ui.close();
@@ -1103,11 +1162,13 @@ impl App {
                 .on_hover_text(tr(
                     "Under each transition, also d = 0 and p = 0 (hidden by default)",
                 ));
-                ui.checkbox(&mut self.show_links, tr("Show links between Petri objects"))
-                    .on_hover_text(tr(
-                        "A dashed line from every reference place to the place it stands for; \
-                         otherwise only for the selected or hovered one",
-                    ));
+                if self.allows_objects() {
+                    ui.checkbox(&mut self.show_links, tr("Show links between Petri objects"))
+                        .on_hover_text(tr(
+                            "A dashed line from every reference place to the place it stands for; \
+                             otherwise only for the selected or hovered one",
+                        ));
+                }
                 ui.checkbox(
                     &mut self.sim.exact_moves,
                     tr("Show every token move in a run"),
@@ -1148,12 +1209,17 @@ impl App {
         });
     }
 
-    /// The three drawings of a net with objects, each with its own layout.
+    /// The drawings of the net that the user has made, each with its own layout, and a ＋ for
+    /// each that can be added.
     fn view_switch(&mut self, ui: &mut egui::Ui) {
         use petri_core::View as Drawing;
-        if self.tab.is_some() || self.net.objects.is_empty() {
+        if self.tab.is_some() {
             return;
         }
+        let made = self.net.views_made();
+        let editing = self.mode == Mode::Edit;
+        let mut add = None;
+        let mut remove = None;
         ui.separator();
         for (view, name, hint) in [
             (
@@ -1172,14 +1238,53 @@ impl App {
                 tr("The Petri objects folded into boxes"),
             ),
         ] {
-            if ui
-                .selectable_label(self.net.view == view, name)
-                .on_hover_text(trf!("{hint}. Each view keeps its own layout.", hint))
-                .clicked()
-            {
-                self.show_view(view);
+            if made.contains(&view) {
+                let label = ui
+                    .selectable_label(self.net.view == view, name)
+                    .on_hover_text(trf!("{hint}. Each view keeps its own layout.", hint));
+                if label.clicked() {
+                    self.show_view(view);
+                }
+                let removable = editing && crate::views::removable(&self.net, view);
+                label.context_menu(|ui| {
+                    if ui
+                        .add_enabled(removable, egui::Button::new(tr("Remove this view")))
+                        .on_hover_text(tr(
+                            "Its layout goes; the net stays as it is. Undo brings it back.",
+                        ))
+                        .on_disabled_hover_text(tr(
+                            "A net has at least one view, and one with Petri objects or their \
+                             folded view has the view of the objects",
+                        ))
+                        .clicked()
+                    {
+                        remove = Some(view);
+                        ui.close();
+                    }
+                });
+            } else if view != Drawing::Folded || made.contains(&Drawing::Objects) {
+                // The boxes are those of objects: that view comes first.
+                if crate::tools_ui::quiet_button(ui, editing, &format!("＋ {name}"))
+                    .on_hover_text(trf!("Add this view. {hint}.", hint))
+                    .clicked()
+                {
+                    add = Some(view);
+                }
             }
         }
+        if let Some(view) = add {
+            self.add_view(view);
+        }
+        if let Some(view) = remove {
+            crate::views::remove(&mut self.net, view);
+            self.view_changed();
+        }
+    }
+
+    /// Adds `view` to those the net has, and shows it.
+    pub(crate) fn add_view(&mut self, view: petri_core::View) {
+        crate::views::add(&mut self.net, view);
+        self.view_changed();
     }
 
     /// Shows one of the three drawings of the net (see [`crate::views`]).
@@ -1188,6 +1293,11 @@ impl App {
             return;
         }
         crate::views::show(&mut self.net, view);
+        self.view_changed();
+    }
+
+    fn view_changed(&mut self) {
+        self.status = None;
         self.link_drag.clear();
         crate::templates::derive_all(&mut self.net);
         crate::views::follow_references(&mut self.net);
@@ -1313,6 +1423,7 @@ impl App {
             return;
         }
         let mut reverse = false;
+        let in_objects = self.shows_objects();
         let delete = match selection {
             Selection::Node(Node::Place(id))
                 if self.net.places[id.0 as usize].reference.is_some() =>
@@ -1329,9 +1440,11 @@ impl App {
                     ui.label(tr("Name"));
                     crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut place.name));
                     ui.end_row();
-                    ui.label(tr("Object"));
-                    object_picker(ui, "place-object", &objects, &mut place.object);
-                    ui.end_row();
+                    if in_objects {
+                        ui.label(tr("Object"));
+                        object_picker(ui, "place-object", &objects, &mut place.object);
+                        ui.end_row();
+                    }
                 });
                 properties_ui::group(ui, "place", tr("Tokens"), |ui| {
                     ui.label(tr("Initial tokens"));
@@ -1366,7 +1479,9 @@ impl App {
                     ui.end_row();
                 });
                 ui.add_space(6.0);
-                self.reference_maker(ui, id);
+                if in_objects {
+                    self.reference_maker(ui, id);
+                }
                 ui.button(tr("Delete place"))
                     .on_hover_text(tr("Its reference places go with it"))
                     .clicked()
@@ -1387,9 +1502,11 @@ impl App {
                     ui.label(tr("Name"));
                     crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut transition.name));
                     ui.end_row();
-                    ui.label(tr("Object"));
-                    object_picker(ui, "transition-object", &objects, &mut transition.object);
-                    ui.end_row();
+                    if in_objects {
+                        ui.label(tr("Object"));
+                        object_picker(ui, "transition-object", &objects, &mut transition.object);
+                        ui.end_row();
+                    }
                 });
                 properties_ui::group(ui, "transition", tr("Timing"), |ui| {
                     ui.label(tr("Delay"))
@@ -1655,6 +1772,7 @@ impl App {
             }
         });
         if places + transitions > 0
+            && self.allows_objects()
             && ui
                 .button(tr("Make Petri object"))
                 .on_hover_text(tr("Put the selected nodes into a new object (Ctrl+G)"))
@@ -2155,7 +2273,15 @@ impl App {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let file = self.path.as_ref().and_then(|p| p.file_name()).map_or_else(
-            || tr("Untitled").to_owned(),
+            || {
+                let name = self.stash.as_ref().unwrap_or(&self.net).name.trim();
+                let name = if name.is_empty() {
+                    tr("Untitled")
+                } else {
+                    name
+                };
+                name.to_owned()
+            },
             |n| n.to_string_lossy().into_owned(),
         );
         let mark = if self.dirty() { "• " } else { "" };
@@ -2433,11 +2559,13 @@ impl eframe::App for App {
         }
         // The side panels keep the same margin at the top as at the sides.
         let side = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(8));
-        egui::Panel::left("templates")
-            .resizable(true)
-            .frame(side)
-            .default_size(180.0)
-            .show(ui, |ui| self.templates_panel(ui));
+        if self.allows_objects() {
+            egui::Panel::left("templates")
+                .resizable(true)
+                .frame(side)
+                .default_size(180.0)
+                .show(ui, |ui| self.templates_panel(ui));
+        }
         if self.tab.is_some() || !self.net.templates.is_empty() {
             egui::Panel::top("tabs").show(ui, |ui| self.tabs(ui));
         }
@@ -2450,6 +2578,7 @@ impl eframe::App for App {
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.canvas(ui));
 
+        self.new_window(&ctx);
         self.unsaved_dialog(&ctx);
         self.export_window(&ctx);
         self.mcp_window(&ctx);

@@ -381,7 +381,7 @@ impl App {
     }
 
     fn keyboard(&mut self, ui: &egui::Ui, rect: Rect, pointer: Option<Pos2>) {
-        if ui.ctx().egui_wants_keyboard_input() {
+        if ui.ctx().egui_wants_keyboard_input() || self.new_document.is_some() {
             return;
         }
         let pressed = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
@@ -457,11 +457,13 @@ impl App {
             let item = |ui: &mut egui::Ui, enabled: bool, text: &str, keys: &str| {
                 ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(keys))
             };
-            if item(ui, any, tr("Make Petri object"), "Ctrl+G")
-                .on_hover_text(tr(
-                    "Put the selected nodes and objects into a new Petri object",
-                ))
-                .clicked()
+            // Not where there are no objects: only a Petri net.
+            if self.allows_objects()
+                && item(ui, any, tr("Make Petri object"), "Ctrl+G")
+                    .on_hover_text(tr(
+                        "Put the selected nodes and objects into a new Petri object",
+                    ))
+                    .clicked()
             {
                 self.make_object();
                 ui.close();
@@ -533,6 +535,17 @@ impl App {
             self.error(trf!("Cannot paste: {e}", e = crate::i18n::problem(&e)));
             return;
         }
+        // Into a document that is only a Petri net, the net the fragment stands for.
+        let nodes = fragment.places.len();
+        let whole = |p: &petri_core::Place| p.reference.is_none_or(|r| (r.0 as usize) < nodes);
+        let fragment = if self.allows_objects() {
+            fragment
+        } else if fragment.places.iter().all(whole) {
+            crate::export::fused(&fragment)
+        } else {
+            self.error(crate::app::no_objects());
+            return;
+        };
         let offset = match (pointer, diagram::center(&fragment)) {
             (Some(pointer), Some(center)) => {
                 geometry::snap(pointer, SNAP) - geometry::snap(center, SNAP)

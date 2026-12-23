@@ -106,6 +106,13 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
          the net in time and gathers statistics.",
     ),
     (
+        "Documents and views",
+        "A new document is a Petri net or a Petri-object model and starts with that one view. ＋ \
+         beside the views at the top adds another: Petri net, Objects or, for objects, Folded. \
+         It starts from what is shown and then keeps its own layout. A right click on a view \
+         removes it. Pictures are exported only of the views a document has.",
+    ),
+    (
         "Places, transitions, arcs",
         "Pick a tool on the rail left of the canvas (or press its key) and click on empty space. \
          An arc goes from a place to a transition or back. The selected item's properties are \

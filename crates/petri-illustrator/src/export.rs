@@ -1170,6 +1170,17 @@ fn mini_net(
     }
 }
 
+/// The choice of one view of the net to export; not to be ticked while the net has no such view.
+fn view_choice(ui: &mut egui::Ui, made: bool, chosen: &mut bool, text: &str) -> egui::Response {
+    if made {
+        return ui.checkbox(chosen, text);
+    }
+    ui.add_enabled(false, egui::Checkbox::new(&mut false, text))
+        .on_disabled_hover_text(tr(
+            "The document has no such view: add it with ＋ at the top of the window",
+        ))
+}
+
 impl crate::app::App {
     /// The export window: what to export, in what format.
     pub(crate) fn export_window(&mut self, ctx: &egui::Context) {
@@ -1183,6 +1194,11 @@ impl crate::app::App {
         let document = self.document();
         let objects = document.objects.len();
         let templates = document.templates.len();
+        // Only the views the user has made have a drawing to export.
+        let has = |view| document.has_view(view);
+        let net = has(petri_core::View::Net);
+        let model = has(petri_core::View::Objects);
+        let folded = objects > 0 && has(petri_core::View::Folded);
         let mut open = true;
         let mut go = false;
         let settings = &mut self.export;
@@ -1203,22 +1219,20 @@ impl crate::app::App {
                 });
                 ui.separator();
                 ui.label(egui::RichText::new(tr("What")).strong());
-                ui.checkbox(&mut settings.net, tr("The Petri net"))
-                    .on_hover_text(tr(
-                        "The one net the model stands for: every reference place fused into its \
+                view_choice(ui, net, &mut settings.net, tr("The Petri net")).on_hover_text(tr(
+                    "The one net the model stands for: every reference place fused into its \
                      place, without objects",
-                    ));
-                ui.add_enabled(
-                    objects > 0,
-                    egui::Checkbox::new(&mut settings.model, tr("The Petri-object model")),
-                )
-                .on_hover_text(tr(
-                    "The objects in their frames, with dashed lines from each reference place \
-                     to its place",
                 ));
-                ui.add_enabled(
-                    objects > 0,
-                    egui::Checkbox::new(&mut settings.folded, tr("The Petri-object model, folded")),
+                view_choice(ui, model, &mut settings.model, tr("The Petri-object model"))
+                    .on_hover_text(tr(
+                        "The objects in their frames, with dashed lines from each reference place \
+                     to its place",
+                    ));
+                view_choice(
+                    ui,
+                    folded,
+                    &mut settings.folded,
+                    tr("The Petri-object model, folded"),
                 )
                 .on_hover_text(tr("The objects as boxes, laid out as in the Folded view"));
                 ui.add_enabled(
@@ -1281,9 +1295,9 @@ impl crate::app::App {
                     }
                 });
                 ui.separator();
-                let count = usize::from(settings.net)
-                    + usize::from(settings.model && objects > 0)
-                    + usize::from(settings.folded && objects > 0)
+                let count = usize::from(settings.net && net)
+                    + usize::from(settings.model && model)
+                    + usize::from(settings.folded && folded)
                     + if settings.objects && objects > 0 {
                         objects
                     } else {
@@ -1391,19 +1405,19 @@ impl crate::app::App {
         // Each picture of the model is drawn in its own view, with its own layout.
         let unfolded = crate::views::in_view(document, petri_core::View::Objects);
         let mut pictures = Vec::new();
-        if settings.net {
+        if settings.net && document.has_view(petri_core::View::Net) {
             self.net = fused(&crate::views::in_view(document, petri_core::View::Net));
             // Fused, the net has no references to hide: draw it as a plain net.
             self.net.view = petri_core::View::Objects;
             let picture = self.picture(ctx, "", None, settings.textbook, false);
             pictures.extend(picture.map(|p| p.in_group(Group::Net)));
         }
-        if settings.model && has_objects {
+        if settings.model && document.has_view(petri_core::View::Objects) {
             self.net = unfolded.clone();
             let picture = self.picture(ctx, "model", None, settings.textbook, true);
             pictures.extend(picture.map(|p| p.in_group(Group::Model)));
         }
-        if settings.folded && has_objects {
+        if settings.folded && has_objects && document.has_view(petri_core::View::Folded) {
             self.net = crate::views::in_view(document, petri_core::View::Folded);
             let picture = self.picture(ctx, "folded", None, settings.textbook, true);
             pictures.extend(picture.map(|p| p.in_group(Group::Folded)));

@@ -19,6 +19,7 @@ mod links;
 mod mcp;
 mod mcp_script;
 mod mcp_tools;
+mod new_ui;
 mod numbers;
 mod properties_ui;
 mod simulate;
@@ -123,6 +124,7 @@ fn main() -> eframe::Result {
             }
             app.mcp = Some(server);
             app.start_minimized = background;
+            app.start(!background);
             Ok(Box::new(app))
         }),
     )

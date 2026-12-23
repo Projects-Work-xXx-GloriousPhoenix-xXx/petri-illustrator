@@ -138,6 +138,11 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
     if let Some(view) = tool_value(net_node, OURS, "view") {
         net.view = petri_core::View::named(view.trim()).unwrap_or_default();
     }
+    if let Some(views) = tool_value(net_node, OURS, "views") {
+        net.views = (views.split_whitespace())
+            .filter_map(petri_core::View::named)
+            .collect();
+    }
     if let Some(templates) = tool_value(net_node, OURS, "templates") {
         match serde_json::from_str(&templates) {
             Ok(templates) => net.templates = templates,
@@ -576,6 +581,12 @@ pub fn to_pnml(net: &Net) -> String {
     if net.view != petri_core::View::Objects {
         line(2, &ours);
         line(3, &format!("<view>{}</view>", net.view.name()));
+        line(2, "</toolspecific>");
+    }
+    if !net.views.is_empty() {
+        let views: Vec<&str> = net.views.iter().map(|v| v.name()).collect();
+        line(2, &ours);
+        line(3, &format!("<views>{}</views>", views.join(" ")));
         line(2, "</toolspecific>");
     }
     // PetriObjModelPaint names parameters at their fields but keeps no values.
@@ -1476,6 +1487,7 @@ mod tests {
         net.places[0].layouts.net_label = Some(LabelPosition::SouthWest);
         net.transitions[1].layouts.objects = Some([-20.0, 0.0]);
         net.view = petri_core::View::Folded;
+        net.views = vec![petri_core::View::Objects, petri_core::View::Folded];
         let back = from_pnml(&to_pnml(&net)).unwrap();
         assert_eq!(back.net, net);
 

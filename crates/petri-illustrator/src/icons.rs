@@ -77,6 +77,12 @@ pub(crate) const ZOOM: Icon = Icon {
     svg: include_str!("../assets/icons/zoom.svg"),
 };
 
+/// A folder: open a file.
+pub(crate) const FOLDER: Icon = Icon {
+    name: "folder",
+    svg: include_str!("../assets/icons/folder.svg"),
+};
+
 /// A plus: place an instance.
 pub(crate) const PLUS: Icon = Icon {
     name: "plus",
@@ -228,6 +234,7 @@ mod tests {
             GRID,
             HOME,
             ZOOM,
+            FOLDER,
             PLUS,
             CROSS,
             BOOKMARK,

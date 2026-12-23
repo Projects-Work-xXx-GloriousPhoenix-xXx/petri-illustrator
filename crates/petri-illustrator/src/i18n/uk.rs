@@ -133,7 +133,6 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     // Menus.
     ("File", "Файл"),
-    ("New", "Нова"),
     ("Open…", "Відкрити…"),
     ("Open Recent", "Нещодавні"),
     ("Clear the list", "Очистити список"),
@@ -197,6 +196,55 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     // Language.
     ("Help", "Довідка"),
     // Views.
+    ("Add this view. {hint}.", "Додати цей вигляд. {hint}."),
+    ("Remove this view", "Прибрати цей вигляд"),
+    (
+        "Its layout goes; the net stays as it is. Undo brings it back.",
+        "Зникне його розкладка, сама мережа не зміниться. Скасування поверне його.",
+    ),
+    (
+        "A net has at least one view, and one with Petri objects or their folded view has the view of the objects",
+        "У мережі є щонайменше один вигляд, а якщо в ній є Петрі-об’єкти чи їхній згорнутий вигляд, то й вигляд об’єктів",
+    ),
+    (
+        "This is a Petri net: add the Objects view (＋ at the top) to make Petri objects",
+        "Це мережа Петрі: щоб створювати Петрі-об’єкти, додайте вигляд «Об’єкти» (＋ угорі)",
+    ),
+    (
+        "The document has no such view: add it with ＋ at the top of the window",
+        "У документі немає такого вигляду: додайте його кнопкою ＋ угорі вікна",
+    ),
+    ("Documents and views", "Документи й вигляди"),
+    (
+        "A new document is a Petri net or a Petri-object model and starts with that one view. ＋ \
+         beside the views at the top adds another: Petri net, Objects or, for objects, Folded. \
+         It starts from what is shown and then keeps its own layout. A right click on a view \
+         removes it. Pictures are exported only of the views a document has.",
+        "Новий документ — це мережа Петрі або Петрі-об’єктна модель, і спершу в ньому один такий \
+         вигляд. ＋ поруч із виглядами вгорі додає інший: «Мережа Петрі», «Об’єкти» або, для \
+         об’єктів, «Згорнуто». Він починається з того, що показано, а далі має власну розкладку. \
+         Клацання правою кнопкою на вигляді дає змогу його прибрати. Експортувати можна лише ті \
+         вигляди, які є в документі.",
+    ),
+    // The window of a new document.
+    ("New document", "Новий документ"),
+    ("New…", "Створити…"),
+    ("Petri-object model", "Петрі-об’єктна модель"),
+    (
+        "Places, transitions and arcs in one drawing.",
+        "Позиції, переходи й дуги на одному рисунку.",
+    ),
+    (
+        "Petri objects joined by shared places, with templates.",
+        "Петрі-об’єкти зі спільними позиціями та шаблони.",
+    ),
+    ("Recent", "Нещодавні"),
+    ("Open file", "Відкрити файл"),
+    (
+        "Files you open will be here.",
+        "Тут будуть файли, які ви відкривали.",
+    ),
+    ("Create", "Створити"),
     (
         "The net the model stands for: no objects, references drawn as their places",
         "Мережа, яку задає модель: без об’єктів, посилання намальовані як їхні позиції",

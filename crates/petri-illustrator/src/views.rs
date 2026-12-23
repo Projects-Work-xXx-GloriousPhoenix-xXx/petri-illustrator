@@ -77,6 +77,117 @@ pub(crate) fn show(net: &mut Net, view: View) {
     }
 }
 
+/// Makes `view` one of the views `net` has and shows it. It starts from what is shown now; after
+/// that each keeps its own layout.
+pub(crate) fn add(net: &mut Net, view: View) {
+    let mut views = net.views_made();
+    if !views.contains(&view) {
+        if view == View::Objects {
+            // A net only so far: its bends and the places of its names go along.
+            for arc in &mut net.arcs {
+                if arc.bends.objects.is_empty()
+                    && let Some(bends) = &arc.bends.net
+                {
+                    arc.bends.objects.clone_from(bends);
+                }
+            }
+            for p in &mut net.places {
+                p.label = p.layouts.net_label.take().unwrap_or(p.label);
+            }
+            for t in &mut net.transitions {
+                t.label = t.layouts.net_label.take().unwrap_or(t.label);
+            }
+        }
+        views.push(view);
+    }
+    net.views = in_order(&views);
+    show(net, view);
+}
+
+/// Takes `view` out of the views `net` has, with its layout. Whether it could: a net has at least
+/// one view, and one with objects has theirs.
+pub(crate) fn remove(net: &mut Net, view: View) -> bool {
+    if !removable(net, view) {
+        return false;
+    }
+    let mut views = net.views_made();
+    views.retain(|&v| v != view);
+    if net.view == view {
+        let next = if views.contains(&View::Objects) {
+            View::Objects
+        } else {
+            views[0]
+        };
+        show(net, next);
+    }
+    net.views = views;
+    let all: Vec<Node> = diagram::nodes(net).collect();
+    for n in all {
+        let layouts = layouts_mut(net, n);
+        layouts.set(view, None);
+        if view == View::Net {
+            layouts.net_label = None;
+        }
+    }
+    match view {
+        View::Net => net.arcs.iter_mut().for_each(|a| a.bends.net = None),
+        View::Folded => {
+            for o in &mut net.objects {
+                o.folded_offset = None;
+                o.folded_size = None;
+            }
+            for p in &mut net.places {
+                p.line.folded = petri_core::Route::default();
+            }
+        }
+        View::Objects => {}
+    }
+    true
+}
+
+/// Whether [`remove`] can take `view` out.
+pub(crate) fn removable(net: &Net, view: View) -> bool {
+    let views = net.views_made();
+    views.contains(&view)
+        && views.len() > 1
+        // The boxes are those of objects: they go first.
+        && (view != View::Objects || !(net.is_object_model() || views.contains(&View::Folded)))
+}
+
+/// Whether `net` says it is only a Petri net and yet has objects, templates or references.
+pub(crate) fn objects_unasked(net: &Net) -> bool {
+    !net.views.is_empty() && !net.views.contains(&View::Objects) && net.is_object_model()
+}
+
+fn in_order(views: &[View]) -> Vec<View> {
+    (View::ALL.into_iter())
+        .filter(|v| views.contains(v))
+        .collect()
+}
+
+/// Makes `net`, just read or made, say which views it has, and show one of them: the folded one
+/// first, as a model opens with its objects.
+pub(crate) fn settle_views(net: &mut Net) {
+    let views = net.views_made();
+    let wanted = if views.contains(&View::Folded) {
+        View::Folded
+    } else if views.contains(&net.view) {
+        net.view
+    } else {
+        views[0]
+    };
+    let plain = views == [View::Net]
+        && diagram::nodes(net).all(|n| layouts(net, n).net.is_none())
+        && net.arcs.iter().all(|a| a.bends.net.is_none());
+    if plain {
+        // Its one layout is that of the net, whatever view an older version showed it in.
+        net.view = View::Net;
+    } else {
+        show(net, wanted);
+    }
+    net.views = views;
+}
+
 /// The nodes in the top-level object `o`.
 fn inside(net: &Net, o: ObjectId) -> Vec<Node> {
     diagram::nodes_within(net, o)
@@ -659,5 +770,53 @@ mod tests {
         show(&mut net, View::Folded);
         assert_eq!(b.position(&net), Pos2::new(600.0, 0.0));
         assert_eq!(late.position(&net), Pos2::new(0.0, 300.0));
+    }
+
+    #[test]
+    fn views_are_only_those_added_and_each_keeps_its_layout() {
+        let mut net = Net::new("views");
+        let p = add_place(&mut net, Pos2::new(0.0, 0.0));
+        let t = add_transition(&mut net, Pos2::new(100.0, 0.0));
+        connect(&mut net, p, t, "standard");
+        connect(&mut net, t, p, "standard");
+        net.places[0].label = petri_core::LabelPosition::East;
+        // A plain net of an older version, shown as objects: its only view is that of the net.
+        settle_views(&mut net);
+        assert_eq!(
+            (net.view, net.views.as_slice()),
+            (View::Net, &[View::Net][..])
+        );
+        assert!(!remove(&mut net, View::Net), "the last one stays");
+        net.places[0].layouts.net_label = Some(petri_core::LabelPosition::West);
+        net.arcs[0].bends.net = Some(vec![[-50.0, 40.0]]);
+
+        // The view of the objects starts as the net was, names and bends too.
+        add(&mut net, View::Objects);
+        assert_eq!(net.views, [View::Net, View::Objects]);
+        assert_eq!(p.position(&net), Pos2::new(0.0, 0.0));
+        assert_eq!(net.places[0].label, petri_core::LabelPosition::West);
+        assert_eq!(net.arcs[0].bends.objects, [[-50.0, 40.0]]);
+        p.set_position(&mut net, Pos2::new(0.0, 60.0));
+        make_object(&mut net, &[p, t]);
+        assert!(!net.has_view(View::Folded), "not made by itself");
+        show(&mut net, View::Net);
+        assert_eq!(p.position(&net), Pos2::new(0.0, 0.0));
+
+        add(&mut net, View::Folded);
+        assert_eq!(net.views, View::ALL);
+        assert!(
+            !remove(&mut net, View::Objects),
+            "objects are never without theirs"
+        );
+        assert!(remove(&mut net, View::Folded));
+        assert_eq!(net.view, View::Objects);
+        assert!(net.objects[0].folded_offset.is_none());
+        assert!(remove(&mut net, View::Net));
+        assert_eq!(net.views, [View::Objects]);
+        assert!(net.places[0].layouts.net.is_none());
+        // Read again, a file says the same.
+        let again = net.clone();
+        settle_views(&mut net);
+        assert_eq!(net, again);
     }
 }
