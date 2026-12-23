@@ -336,6 +336,7 @@ impl App {
             self.fit_to(rect);
             changed = true;
         }
+        changed |= self.loose_sign(ui, rect);
         if changed {
             // The canvas was drawn before the click: draw it again with the new view.
             ui.ctx().request_repaint();
@@ -381,7 +382,7 @@ impl App {
     }
 
     fn keyboard(&mut self, ui: &egui::Ui, rect: Rect, pointer: Option<Pos2>) {
-        if ui.ctx().egui_wants_keyboard_input() || self.new_document.is_some() {
+        if ui.ctx().egui_wants_keyboard_input() || self.asks() {
             return;
         }
         let pressed = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));

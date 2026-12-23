@@ -226,6 +226,34 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
          Клацання правою кнопкою на вигляді дає змогу його прибрати. Експортувати можна лише ті \
          вигляди, які є в документі.",
     ),
+    // Saving a model with nodes in no object.
+    (
+        "Not everything is in Petri objects",
+        "Не все належить Петрі-об’єктам",
+    ),
+    (
+        "In a Petri-object model every place and transition belongs to an object. In none are:",
+        "У Петрі-об’єктній моделі кожна позиція й кожен перехід належать об’єкту. Поза об’єктами:",
+    ),
+    ("and {n} more", "і ще {n}"),
+    (
+        "In no Petri object: {names}. Click to select them",
+        "Поза Петрі-об’єктами: {names}. Клацніть, щоб виділити їх",
+    ),
+    ("Show them", "Показати їх"),
+    (
+        "Select them, to put them into objects (Ctrl+G)",
+        "Виділити їх, щоб помістити в об’єкти (Ctrl+G)",
+    ),
+    ("Save as a draft", "Зберегти чернетку"),
+    (
+        "Save it as it is, to finish it later",
+        "Зберегти як є, щоб закінчити пізніше",
+    ),
+    (
+        "Selected: what is in no Petri object. Ctrl+G puts it into a new one.",
+        "Виділено те, що не належить жодному Петрі-об’єкту. Ctrl+G помістить це в новий.",
+    ),
     // The window of a new document.
     ("New document", "Новий документ"),
     ("New…", "Створити…"),

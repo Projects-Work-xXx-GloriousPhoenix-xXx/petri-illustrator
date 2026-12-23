@@ -691,6 +691,16 @@ pub(crate) fn paint_plus(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::PLUS, rect, ink);
 }
 
+/// A warning, in amber: a pale one where the ink is light, on the dark theme.
+pub(crate) fn paint_warning(painter: &Painter, rect: Rect, ink: Color32) {
+    let amber = if ink.r() > 128 {
+        Color32::from_rgb(255, 190, 60)
+    } else {
+        Color32::from_rgb(180, 95, 0)
+    };
+    crate::icons::paint(painter, crate::icons::WARNING, rect, amber);
+}
+
 /// A cross: remove.
 pub(crate) fn paint_cross(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::CROSS, rect, ink);

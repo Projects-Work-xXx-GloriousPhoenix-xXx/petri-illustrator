@@ -92,7 +92,7 @@ pub(crate) enum Mode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Pending {
+pub(crate) enum Pending {
     /// Start this document.
     New(crate::new_ui::NewDocument),
     Open,
@@ -194,6 +194,8 @@ pub(crate) struct App {
     pending: Option<Pending>,
     /// The window asking what new document to start.
     pub(crate) new_document: Option<crate::new_ui::NewDocument>,
+    /// The question about saving a model with nodes in no Petri object.
+    pub(crate) draft: Option<crate::save_ui::Draft>,
     /// Files opened or saved lately, newest first.
     recent: Vec<PathBuf>,
     allow_close: bool,
@@ -248,6 +250,7 @@ impl Default for App {
             theme: egui::ThemePreference::Light,
             pending: None,
             new_document: None,
+            draft: None,
             recent: Vec::new(),
             allow_close: false,
             title: String::new(),
@@ -446,9 +449,14 @@ impl App {
         &self.recent
     }
 
-    /// Whether the question about unsaved changes is shown.
+    /// Whether a question about saving is shown.
     pub(crate) fn asks_to_save(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.draft.is_some()
+    }
+
+    /// Whether a window waits for an answer: the keys are for it, not for the net.
+    pub(crate) fn asks(&self) -> bool {
+        self.asks_to_save() || self.new_document.is_some()
     }
 
     pub(crate) fn request_new(&mut self, ctx: &egui::Context, new: crate::new_ui::NewDocument) {
@@ -556,14 +564,14 @@ impl App {
     }
 
     /// Saves to the current file, asking for one if there is none. Returns whether it saved.
-    fn save(&mut self) -> bool {
+    pub(crate) fn save(&mut self) -> bool {
         match self.path.clone() {
             Some(path) => self.write(path),
             None => self.save_as(),
         }
     }
 
-    fn save_as(&mut self) -> bool {
+    pub(crate) fn save_as(&mut self) -> bool {
         let document = self.document();
         let name = if document.name.trim().is_empty() {
             "net".to_owned()
@@ -632,7 +640,7 @@ impl App {
         }
     }
 
-    fn perform(&mut self, ctx: &egui::Context, action: Pending) {
+    pub(crate) fn perform(&mut self, ctx: &egui::Context, action: Pending) {
         match action {
             Pending::New(new) => self.new_net(&new),
             Pending::Open => self.open(),
@@ -1081,15 +1089,15 @@ impl App {
     // ---- frame -----------------------------------------------------------------------------
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() || self.new_document.is_some() {
+        if ctx.egui_wants_keyboard_input() || self.asks() {
             return;
         }
         let consume = |s: &KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(s));
         // Shift variants first: a shortcut without Shift also matches with Shift held.
         if consume(&SHORTCUT_SAVE_AS) {
-            self.save_as();
+            self.request_save(ctx, true, None);
         } else if consume(&SHORTCUT_SAVE) {
-            self.save();
+            self.request_save(ctx, false, None);
         }
         if consume(&SHORTCUT_REDO_ALT) || consume(&SHORTCUT_REDO) {
             self.redo();
@@ -1149,10 +1157,10 @@ impl App {
                 });
                 ui.separator();
                 if shortcut_button(ui, tr("Save"), &SHORTCUT_SAVE).clicked() {
-                    self.save();
+                    self.request_save(&ctx, false, None);
                 }
                 if shortcut_button(ui, tr("Save as…"), &SHORTCUT_SAVE_AS).clicked() {
-                    self.save_as();
+                    self.request_save(&ctx, true, None);
                 }
                 ui.separator();
                 if ui
@@ -2357,7 +2365,9 @@ impl App {
         });
         if let Some(save) = choice {
             self.pending = None;
-            if !save || self.save() {
+            if save {
+                self.request_save(ctx, false, Some(action));
+            } else {
                 self.perform(ctx, action);
             }
         }
@@ -2682,6 +2692,7 @@ impl eframe::App for App {
 
         self.new_window(&ctx);
         self.unsaved_dialog(&ctx);
+        self.draft_window(&ctx);
         self.export_window(&ctx);
         self.mcp_window(&ctx);
         self.help_window(&ctx);
