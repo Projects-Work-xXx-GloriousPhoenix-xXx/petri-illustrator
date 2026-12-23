@@ -11,19 +11,23 @@
 begin;
 
 create table if not exists public.library_tasks (
-  id text primary key check (id ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and id not in ('labs', 'coursework', 'new', 'edit', 'login')),
-  section text not null check (section in ('labs', 'coursework')),
+  id text primary key check (
+    id ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and id not in ('labs', 'coursework', 'exam', 'new', 'edit', 'login')),
+  section text not null check (section in ('labs', 'coursework', 'exam')),
   title text not null check (title <> ''),
+  -- "B11" is shown from the level and the number; label is a mark of another form.
+  level text not null default '' check (level ~ '^[A-Z]?$'),
+  number integer check (number > 0),
   label text not null default '',
   tags text[] not null default '{}',
+  -- Where an exam task is met: "40.2" is task 2 of ticket 40.
+  tickets text[] not null default '{}'
+    check (array_to_string(tickets, ',') ~ '^([1-9][0-9]*\.[1-9](,[1-9][0-9]*\.[1-9])*)?$'),
   condition text not null,
-  solution text not null default '',
-  simulation text not null default '',
-  answers jsonb not null default '[]' check (jsonb_typeof(answers) = 'array'),
-  -- The files lie in the bucket under folder/; every new set of files gets a new folder.
-  folder text not null check (folder ~ '^[a-z0-9-]+/[0-9]+$'),
-  model text not null,
-  pictures jsonb not null default '[]' check (jsonb_typeof(pictures) = 'array'),
+  -- [{ name, folder, model, pictures: [{ file, caption }], text, simulation,
+  --    answers: [{ question, answer, check }] }]; the files lie in the bucket under folder/, and
+  -- every new set of files gets a new folder.
+  solutions jsonb not null default '[]' check (jsonb_typeof(solutions) = 'array'),
   created_at timestamptz not null default now()
 );
 

@@ -45,74 +45,58 @@ function showLogin() {
 // File names go into addresses: only latin letters, digits, "-", "_" and ".".
 const safeName = (name) => name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
 
-async function showEditor(id) {
-  if (!session.get()) return showLogin();
-  const old = id ? (await loadTasks()).find((t) => t.id === id) : null;
-  if (id && !old) throw new Error(`немає задачі «${id}»`);
-  document.title = `${old ? "Змінити задачу" : "Нова задача"} — Бібліотека розв'язків`;
-  view.innerHTML = `
-    <form class="form" id="form"><h1>${old ? "Змінити задачу" : "Нова задача"}</h1>
-      <label>Файли${old ? " (нові замінять усі теперішні)" : ""}
-        <input name="files" type="file" multiple accept=".pnml,.svg,.png,.json">
-        <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, поля заповняться з нього.</small></label>
-      <div id="pictures"></div>
-      <div class="row">
-        <label>Адреса<input name="id" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="coursework-b12"${old ? " readonly" : ""}>
-          <small>Малі латинські літери, цифри та «-»</small></label>
-        <label>Розділ<select name="section">${SECTIONS.map((s) => `<option value="${s.id}">${escapeHtml(s.title)}</option>`).join("")}</select></label>
-        <label>Позначка<input name="label" placeholder="B12"></label>
-      </div>
-      <label>Назва<input name="title" required></label>
-      <label>Теги, через кому<input name="tags"></label>
-      <label>Умова<textarea name="condition" rows="8" required></textarea>
-        <small>Markdown: **жирний**, списки з «-», таблиці з «|». Абзаци розділяє порожній рядок.</small></label>
-      <label>Як побудована модель<textarea name="solution" rows="8"></textarea></label>
-      <fieldset><legend>Відповіді</legend><div id="answers"></div>
-        <button type="button" class="theme" id="add-answer">＋ Рядок</button></fieldset>
-      <label>Як отримано відповіді<textarea name="simulation" rows="2"></textarea></label>
-      <p class="error" role="alert"></p>
-      <p class="actions"><button class="button" type="submit">Зберегти</button>
-        ${old ? `<button type="button" class="theme danger" id="delete">Видалити</button>` : ""}</p>
-    </form>`;
-  const form = document.getElementById("form");
-  const field = form.elements;
-  const answers = document.getElementById("answers");
-  const pictures = document.getElementById("pictures");
-  let files = null; // the new files, or null to keep the old ones
+const input = (key, title, value) =>
+  `<input data-key="${key}" aria-label="${title}" placeholder="${title}" value="${escapeHtml(value || "")}">`;
+
+// The part of the form for one solution. `old` is the saved one; `onAbout` gets a chosen task.json.
+function solutionForm(old, onAbout) {
+  const root = document.createElement("div");
+  root.className = "solution";
+  root.innerHTML = `
+    <div class="solution-head"><h2></h2><button type="button" class="theme danger" data-do="remove">Прибрати</button></div>
+    <label>Назва розв'язку<input data-field="name" placeholder="Чиста мережа Петрі"></label>
+    <label>Файли${old ? " (нові замінять усі теперішні)" : ""}
+      <input data-field="files" type="file" multiple accept=".pnml,.svg,.png,.json">
+      <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, порожні поля заповняться з нього.</small></label>
+    <div class="pictures-form"></div>
+    <label>Як побудована модель<textarea data-field="text" rows="8"></textarea></label>
+    <fieldset><legend>Відповіді</legend><div class="answers-form"></div>
+      <button type="button" class="theme" data-do="answer">＋ Рядок</button></fieldset>
+    <label>Як отримано відповіді<textarea data-field="simulation" rows="2"></textarea></label>`;
+  const field = Object.fromEntries([...root.querySelectorAll("[data-field]")].map((e) => [e.dataset.field, e]));
+  const answers = root.querySelector(".answers-form");
+  const pictures = root.querySelector(".pictures-form");
+  let files = null; // the new files, or null to keep the saved ones
 
   const addAnswer = (a = {}) => {
     const row = document.createElement("div");
     row.className = "answer";
-    row.innerHTML = ["question|Що визначити", "answer|Результат", "check|Перевірка"].map((f) => {
-      const [name, title] = f.split("|");
-      return `<input data-key="${name}" aria-label="${title}" placeholder="${title}" value="${escapeHtml(a[name] || "")}">`;
-    }).join("") + `<button type="button" class="theme" aria-label="Прибрати рядок">×</button>`;
+    row.innerHTML = input("question", "Що визначити", a.question) + input("answer", "Результат", a.answer) +
+      input("check", "Перевірка", a.check) + `<button type="button" class="theme" aria-label="Прибрати рядок">×</button>`;
     row.querySelector("button").addEventListener("click", () => row.remove());
     answers.append(row);
   };
+  const readAnswers = () => [...answers.children]
+    .map((row) => Object.fromEntries([...row.querySelectorAll("input")].map((i) => [i.dataset.key, i.value.trim()])))
+    .filter((a) => a.question || a.answer);
   const showPictures = (list) => {
     pictures.innerHTML = list.map((p) =>
       `<label>${escapeHtml(p.file)}<input data-file="${escapeHtml(p.file)}" placeholder="Підпис" value="${escapeHtml(p.caption || "")}"></label>`).join("");
   };
-  const fill = (t) => {
-    for (const name of ["title", "label", "condition", "solution", "simulation"]) field[name].value = t[name] || "";
-    field.section.value = sectionOf(t).id;
-    field.tags.value = (t.tags || []).join(", ");
-    answers.replaceChildren();
-    (t.answers || []).forEach(addAnswer);
+  const fill = (s) => {
+    for (const key of ["name", "text", "simulation"]) field[key].value ||= s[key] || "";
+    if (!readAnswers().length) {
+      answers.replaceChildren();
+      (s.answers || []).forEach(addAnswer);
+    }
+    if (!answers.children.length) addAnswer();
   };
 
-  if (old) {
-    field.id.value = old.id;
-    fill(old);
-    showPictures(old.pictures);
-  }
-  if (!answers.children.length) addAnswer();
-  document.getElementById("add-answer").addEventListener("click", () => addAnswer());
+  fill(old || {});
+  if (old) showPictures(old.pictures);
+  root.querySelector("[data-do=answer]").addEventListener("click", () => addAnswer());
 
   field.files.addEventListener("change", async () => {
-    const error = form.querySelector(".error");
-    error.textContent = "";
     const chosen = [...field.files.files];
     let captions = {};
     let order = Object.keys(CAPTIONS);
@@ -120,11 +104,12 @@ async function showEditor(id) {
     if (about) {
       try {
         const t = JSON.parse(await about.text());
-        fill(t);
+        fill({ name: t.name, text: t.solution, simulation: t.simulation, answers: t.answers });
         order = (t.pictures || []).map((p) => safeName(p.file));
         captions = Object.fromEntries((t.pictures || []).map((p) => [safeName(p.file), p.caption]));
+        onAbout(t);
       } catch (e) {
-        error.textContent = `${about.name}: ${e.message}`;
+        alert(`${about.name}: ${e.message}`);
       }
     }
     const rest = chosen.filter((f) => f !== about);
@@ -139,33 +124,134 @@ async function showEditor(id) {
       : old ? old.pictures : []);
   });
 
+  // The solution as saved, with `files` when they are new; `title` names it in the errors.
+  const read = (title) => {
+    const wrong = (text) => new Error(`${title}: ${text}`);
+    if (!old && !files) throw wrong("додайте файл моделі .pnml і картинки");
+    if (files) {
+      const names = files.map((f) => f.name);
+      if (files.some((f) => !f.type)) throw wrong("підходять лише файли .pnml, .svg, .png і task.json");
+      if (new Set(names).size !== names.length) throw wrong("потрібна одна модель .pnml і картинки з різними назвами");
+      if (!names.includes("model.pnml") || names.length < 2) throw wrong("потрібні модель .pnml і хоча б одна картинка");
+    }
+    return {
+      name: field.name.value.trim(),
+      model: files ? "model.pnml" : old.model,
+      pictures: [...pictures.querySelectorAll("input")].map((i) => ({ file: i.dataset.file, caption: i.value.trim() })),
+      text: field.text.value.trim(),
+      simulation: field.simulation.value.trim(),
+      answers: readAnswers(),
+      ...(files ? { files } : { folder: old.folder }),
+    };
+  };
+  return { root, read };
+}
+
+// "3.1, 40.2" as places in tickets, each free of other tasks.
+function readTickets(text, id, tasks) {
+  const places = text.split(/[\s,;]+/).filter(Boolean);
+  for (const place of places) {
+    if (!/^[1-9]\d*\.[1-9]$/.test(place)) throw new Error(`Білети: «${place}» треба записати як номер білета, крапка, номер завдання: 40.2`);
+    const other = tasks.find((t) => t.id !== id && t.tickets.includes(place));
+    if (other) throw new Error(`Білети: на місці ${place} вже є «${other.title}»`);
+  }
+  return [...new Set(places)].sort(byTicket);
+}
+
+async function showEditor(id) {
+  if (!session.get()) return showLogin();
+  const tasks = await loadTasks();
+  const old = id ? tasks.find((t) => t.id === id) : null;
+  if (id && !old) throw new Error(`немає задачі «${id}»`);
+  document.title = `${old ? "Змінити задачу" : "Нова задача"} — Бібліотека розв'язків`;
+  view.innerHTML = `
+    <form class="form" id="form"><h1>${old ? "Змінити задачу" : "Нова задача"}</h1>
+      <div class="row">
+        <label>Адреса<input name="id" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="coursework-b12"${old ? " readonly" : ""}>
+          <small>Малі латинські літери, цифри та «-»</small></label>
+        <label>Розділ<select name="section">${SECTIONS.map((s) => `<option value="${s.id}">${escapeHtml(s.title)}</option>`).join("")}</select></label>
+      </div>
+      <label>Назва<input name="title" required></label>
+      <div class="row">
+        <label>Рівень<input name="level" pattern="[A-Z]" maxlength="1" placeholder="B"><small>Одна велика латинська літера</small></label>
+        <label>Номер<input name="number" type="number" min="1" step="1" placeholder="12"></label>
+        <label>Інша позначка<input name="label" placeholder="Лаб. 5, завд. 1"><small>Замість рівня з номером</small></label>
+      </div>
+      <label id="tickets">Білети<input name="tickets" placeholder="3.1, 40.2">
+        <small>Де трапляється задача: номер білета, крапка, номер завдання в ньому</small></label>
+      <label>Теги, через кому<input name="tags"></label>
+      <label>Умова<textarea name="condition" rows="8" required></textarea>
+        <small>Markdown: **жирний**, списки з «-», таблиці з «|». Абзаци розділяє порожній рядок.</small></label>
+      <div id="solutions-form"></div>
+      <p><button type="button" class="theme" id="add-solution">＋ Ще один розв'язок</button></p>
+      <p class="error" role="alert"></p>
+      <p class="actions"><button class="button" type="submit">Зберегти</button>
+        ${old ? `<button type="button" class="theme danger" id="delete">Видалити</button>` : ""}</p>
+    </form>`;
+  const form = document.getElementById("form");
+  const field = form.elements;
+  const holder = document.getElementById("solutions-form");
+  let solutions = [];
+
+  // Tickets are of the exam only.
+  const showSection = () => { document.getElementById("tickets").hidden = field.section.value !== "exam"; };
+  const fill = (t) => {
+    for (const name of ["title", "label", "level", "number", "condition"]) field[name].value ||= t[name] ?? "";
+    field.tags.value ||= (t.tags || []).join(", ");
+  };
+  const titleOf = (i) => (solutions.length > 1 ? `Розв'язок ${i + 1}` : "Розв'язок");
+  const refresh = () => solutions.forEach((s, i) => {
+    s.root.querySelector("h2").textContent = titleOf(i);
+    s.root.querySelector("[data-do=remove]").hidden = solutions.length === 1;
+  });
+  const addSolution = (saved) => {
+    const one = solutionForm(saved, (t) => {
+      if (!old && t.section && !field.title.value) field.section.value = sectionOf(t).id;
+      fill(t);
+      showSection();
+    });
+    one.root.querySelector("[data-do=remove]").addEventListener("click", () => {
+      solutions = solutions.filter((s) => s !== one);
+      one.root.remove();
+      refresh();
+    });
+    solutions.push(one);
+    holder.append(one.root);
+    refresh();
+  };
+
+  if (old) {
+    field.id.value = old.id;
+    field.section.value = old.section;
+    field.tickets.value = old.tickets.join(", ");
+    fill(old);
+    old.solutions.forEach(addSolution);
+  }
+  if (!solutions.length) addSolution();
+  showSection();
+  field.section.addEventListener("change", showSection);
+  document.getElementById("add-solution").addEventListener("click", () => addSolution());
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     busy(form, async () => {
       if (!session.get()) throw new Error("Час входу минув. Скопіюйте незбережений текст і увійдіть знову");
-      if (!old && !files) throw new Error("Додайте файл моделі .pnml і картинки");
-      if (files) {
-        const names = files.map((f) => f.name);
-        if (files.some((f) => !f.type)) throw new Error("Підходять лише файли .pnml, .svg, .png і task.json");
-        if (new Set(names).size !== names.length) throw new Error("Потрібна одна модель .pnml і картинки з різними назвами");
-        if (!names.includes("model.pnml") || names.length < 2) throw new Error("Потрібні модель .pnml і хоча б одна картинка");
-      }
       const task = {
         id: field.id.value,
         section: field.section.value,
         title: field.title.value.trim(),
+        level: field.level.value,
+        number: field.number.value ? Number(field.number.value) : null,
         label: field.label.value.trim(),
-        tags: field.tags.value.split(",").map((t) => t.trim()).filter(Boolean),
+        tags: [...new Set(field.tags.value.split(",").map((t) => t.trim()).filter(Boolean))],
+        tickets: field.section.value === "exam" ? readTickets(field.tickets.value, field.id.value, tasks) : [],
         condition: field.condition.value.trim(),
-        solution: field.solution.value.trim(),
-        simulation: field.simulation.value.trim(),
-        answers: [...answers.children]
-          .map((row) => Object.fromEntries([...row.querySelectorAll("input")].map((i) => [i.dataset.key, i.value.trim()])))
-          .filter((a) => a.question || a.answer),
-        model: files ? "model.pnml" : old.model,
-        pictures: [...pictures.querySelectorAll("input")].map((i) => ({ file: i.dataset.file, caption: i.value.trim() })),
+        solutions: solutions.map((s, i) => s.read(titleOf(i))),
       };
-      await saveTask(task, files, old);
+      if (task.solutions.length > 1 && task.solutions.some((s) => !s.name)) {
+        throw new Error("Коли розв'язків кілька, у кожного має бути назва");
+      }
+      await saveTask(task, old);
       location.hash = `#/${task.id}`;
     });
   });
