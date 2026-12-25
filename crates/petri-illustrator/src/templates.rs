@@ -1039,7 +1039,7 @@ impl Turn {
 /// The grid that turned instances lie on.
 const GRID: f32 = 20.0;
 
-fn pattern_center(pattern: &Net) -> Pos2 {
+pub(crate) fn pattern_center(pattern: &Net) -> Pos2 {
     diagram::center(pattern).unwrap_or(Pos2::ZERO)
 }
 
@@ -1254,7 +1254,7 @@ pub(crate) fn place_instance(net: &mut Net, index: usize, at: Pos2) -> Option<Ob
 }
 
 /// A template name `base`, or `base 2`, … if taken.
-fn template_name(net: &Net, base: &str) -> String {
+pub(crate) fn template_name(net: &Net, base: &str) -> String {
     if net.template(base).is_none() {
         return base.to_owned();
     }

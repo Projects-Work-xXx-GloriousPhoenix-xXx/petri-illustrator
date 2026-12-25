@@ -203,6 +203,7 @@ impl App {
         self.context_menu(&response);
 
         // Recompute after the edits above, so the frame shows the new state.
+        self.check_repeats();
         let paths = diagram::arc_paths(&self.net);
         let hovered = pointer.and_then(|p| diagram::node_at(&self.net, p, tolerance));
 
@@ -221,7 +222,8 @@ impl App {
         self.draw_box_corners(&painter, tf, &frames, &palette);
         self.draw_arc_preview(&painter, tf, &links, pointer, &palette);
         self.draw_nodes(&painter, tf, hovered, &palette);
-        self.draw_labels(&painter, tf, &paths, &palette, None);
+        let labels = self.draw_labels(&painter, tf, &paths, &palette, None);
+        self.draw_repeats(&painter, tf, &labels, &palette);
         if let (Some(Drag::Select { origin, .. }), Some(pointer)) = (self.drag, pointer) {
             let area = Rect::from_two_pos(tf.to_screen(origin), tf.to_screen(pointer));
             painter.rect(
@@ -394,6 +396,7 @@ impl App {
             self.wheel = None;
             self.drag = None;
             self.selection.clear();
+            self.repeats = None;
         }
         if pressed(Key::F) {
             self.fit_to(rect);
@@ -477,6 +480,13 @@ impl App {
                     .clicked()
             {
                 self.make_object();
+                ui.close();
+            }
+            if item(ui, any && self.tab.is_none(), tr("Find repeats"), "")
+                .on_hover_text(crate::repeats_ui::find_hint())
+                .clicked()
+            {
+                self.find_repeats();
                 ui.close();
             }
             let arrange = if any {
@@ -1822,7 +1832,7 @@ impl App {
     }
 
     /// Draws the labels, or with `texts`, puts them there (for a picture: SVG text keeps its
-    /// alignment whatever font draws it).
+    /// alignment whatever font draws it). Returns where they are.
     fn draw_labels(
         &self,
         painter: &egui::Painter,
@@ -1830,7 +1840,7 @@ impl App {
         paths: &[ArcPath],
         palette: &Palette,
         mut texts: Option<&mut Vec<crate::export::Text>>,
-    ) {
+    ) -> Vec<labels::Label> {
         let (big, little) = if self.textbook {
             (11.5, 10.5)
         } else {
@@ -1858,7 +1868,8 @@ impl App {
             let height: f32 = lines.iter().map(|g| g.size().y).sum();
             Vec2::new(width, height) / tf.view.zoom
         };
-        for label in labels::place(&self.net, paths, size_of) {
+        let labels = labels::place(&self.net, paths, size_of);
+        for label in &labels {
             let rect =
                 Rect::from_min_max(tf.to_screen(label.rect.min), tf.to_screen(label.rect.max));
             let mut y = rect.min.y;
@@ -1908,6 +1919,7 @@ impl App {
                 y += height;
             }
         }
+        labels
     }
 }
 
