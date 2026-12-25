@@ -54,6 +54,11 @@ impl Origins {
         self.copies(i).nth(number)
     }
 
+    /// The counted objects node `i` is copied with, outermost first, and their counts.
+    pub(crate) fn around(&self, i: usize) -> &[(ObjectId, u32)] {
+        &self.around[i]
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.first.len() - 1
     }

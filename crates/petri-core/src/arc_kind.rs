@@ -27,6 +27,12 @@ pub trait ArcKind: fmt::Debug + Send + Sync {
         false
     }
 
+    /// Whether more tokens never forbid a firing that fewer allow. If all arcs of a net are so, it
+    /// can be told which of its places have no bounds.
+    fn monotone(&self) -> bool {
+        true
+    }
+
     /// Whether the weight may be negative. Then any weight but zero is allowed; otherwise the
     /// weight is at least 1.
     fn signed_weight(&self) -> bool {
@@ -69,6 +75,10 @@ impl ArcKind for Inhibitor {
 
     fn enables(&self, weight: i64, tokens: u64) -> bool {
         tokens < count(weight)
+    }
+
+    fn monotone(&self) -> bool {
+        false
     }
 }
 
