@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use petri_core::{
-    Delay, Direction, LabelPosition, Net, ObjectId, Orientation, PlaceId, Symbol, TransitionId,
-    TransitionSymbols,
+    Delay, Direction, LabelPosition, Net, ObjectId, Orientation, PlaceId, Quantity, Symbol,
+    TransitionId, TransitionSymbols,
 };
 
 const NAMESPACE: &str = "http://www.pnml.org/version-2009/grammar/pnml";
@@ -377,6 +377,22 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
     order_objects(&mut net, &order);
     give_missing_roles(&mut net);
     add_missing_symbols(&mut net, &mut warnings);
+    if let Some(condition) = tool_value(net_node, OURS, "stopWhen") {
+        match serde_json::from_str::<petri_core::Group>(&condition) {
+            Ok(mut condition) => {
+                // Written with the numbers in the ids of the file.
+                condition.change(&mut |what| match what {
+                    Quantity::Tokens(p) => (place_ids.get(format!("p{}", p.0).as_str()))
+                        .map_or(Quantity::Unset, |&p| Quantity::Tokens(p)),
+                    Quantity::Ended(t) => (transition_ids.get(format!("t{}", t.0).as_str()))
+                        .map_or(Quantity::Unset, |&t| Quantity::Ended(t)),
+                    other => other,
+                });
+                net.stop_when = condition;
+            }
+            Err(e) => warnings.push(format!("The condition to wind to is skipped: {e}")),
+        }
+    }
     Ok(Imported { net, warnings })
 }
 
@@ -601,6 +617,13 @@ pub fn to_pnml(net: &Net) -> String {
     {
         line(2, &ours);
         line(3, &format!("<symbols>{}</symbols>", escape(&json)));
+        line(2, "</toolspecific>");
+    }
+    if !net.stop_when.is_empty()
+        && let Ok(json) = serde_json::to_string(&net.stop_when)
+    {
+        line(2, &ours);
+        line(3, &format!("<stopWhen>{}</stopWhen>", escape(&json)));
         line(2, "</toolspecific>");
     }
     // A page of the nodes outside objects, then one page per object, the page of an object
@@ -1409,6 +1432,50 @@ mod tests {
         assert!((value("mean") - 3.0).abs() < 1e-12);
         assert!((value("share") - 0.3).abs() < 1e-12);
         assert_eq!(imported.warnings.len(), 3, "{:?}", imported.warnings);
+    }
+
+    /// The places of an object come after the free ones in the file: the condition follows them.
+    #[test]
+    fn round_trip_keeps_the_condition_to_wind_to() {
+        use petri_core::{Condition, Group, Quantity, Sign, Test};
+        let mut net = Net::new("n");
+        let o = net.add_object("Server", 0);
+        let done = net.add_place("done", 0);
+        net.places[done.0 as usize].object = Some(o);
+        net.add_place("free", 0);
+        let t = net.add_transition("serve", 0);
+        net.transitions[t.0 as usize].object = Some(o);
+        net.add_transition("other", 0);
+        let test = |what, sign, value| Condition::Test(Test { what, sign, value });
+        net.stop_when = Group {
+            any: false,
+            of: vec![
+                test(Quantity::Tokens(done), Sign::AtLeast, 3.0),
+                Condition::Group(Group {
+                    any: true,
+                    of: vec![
+                        test(Quantity::Time, Sign::More, 10.5),
+                        test(Quantity::Ended(t), Sign::Equal, 2.0),
+                        test(Quantity::Unset, Sign::Less, 1.0),
+                    ],
+                }),
+            ],
+        };
+        let back = from_pnml(&to_pnml(&net)).unwrap();
+        assert_eq!(back.warnings, Vec::<String>::new());
+        let mut seen = Vec::new();
+        back.net.stop_when.each(&mut |test| {
+            seen.push(match test.what {
+                Quantity::Tokens(p) => back.net.places[p.0 as usize].name.clone(),
+                Quantity::Ended(t) => back.net.transitions[t.0 as usize].name.clone(),
+                other => format!("{other:?} {} {}", test.sign.symbol(), test.value),
+            });
+        });
+        assert_eq!(seen, ["done", "Time > 10.5", "serve", "Unset < 1"]);
+        assert_ne!(
+            back.net.places[0].name, "done",
+            "the file has another order"
+        );
     }
 
     #[test]

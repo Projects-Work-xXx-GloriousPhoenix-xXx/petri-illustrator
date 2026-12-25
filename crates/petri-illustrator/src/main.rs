@@ -25,6 +25,7 @@ mod properties_ui;
 mod save_ui;
 mod simulate;
 mod speed;
+mod stop_ui;
 mod symbols_ui;
 mod templates;
 mod templates_ui;

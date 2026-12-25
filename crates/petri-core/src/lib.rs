@@ -5,6 +5,7 @@
 //! hold) use the same mechanism that new modifications of the formalism use.
 
 mod arc_kind;
+mod condition;
 mod error;
 mod net;
 mod symbols;
@@ -12,6 +13,7 @@ mod symbols;
 pub use arc_kind::{
     ArcKind, ArcKindRegistry, DynamicPriority, Hold, Information, Inhibitor, Standard,
 };
+pub use condition::{Condition, Group, Quantity, Sign, Test};
 pub use error::Error;
 pub use net::{
     Arc, ArcBends, Delay, Direction, LabelPosition, Layouts, LinkLine, Marking, Net, ObjectId,

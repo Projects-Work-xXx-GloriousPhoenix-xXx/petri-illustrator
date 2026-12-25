@@ -1530,7 +1530,13 @@ impl App {
         egui::ScrollArea::vertical().show(ui, |ui| match self.mode {
             Mode::Edit => self.edit_properties(ui),
             Mode::Play => self.play_properties(ui),
-            Mode::Simulate => self.sim.results(ui, &self.net),
+            Mode::Simulate => {
+                if self.sim.condition(ui, &mut self.net) {
+                    let result = self.sim.wind(&self.net, &self.registry);
+                    self.report(result.map(|()| true));
+                }
+                self.sim.results(ui, &self.net);
+            }
         });
     }
 
@@ -2772,7 +2778,10 @@ impl eframe::App for App {
             // Real time since the last frame; a long pause (window dragged, …) counts as 0.1 s.
             let seconds = f64::from(ctx.input(|i| i.unstable_dt).min(0.1));
             match self.sim.tick(&self.net, &self.registry, seconds) {
-                Ok(true) => self.status = None,
+                Ok(true) => match self.sim.take_outcome() {
+                    Some(outcome) => self.info(outcome),
+                    None => self.status = None,
+                },
                 Ok(false) => {}
                 Err(e) => self.error(trf!(
                     "Simulation stopped: {e}",
