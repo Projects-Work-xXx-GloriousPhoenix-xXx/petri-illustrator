@@ -99,7 +99,7 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 The open window serves the [Model Context Protocol](https://modelcontextprotocol.io), so Claude or
 another MCP client can work on the net you see: read it, edit it in batches (places,
 transitions, arcs, Petri objects, shared places, layout), make templates and place instances,
-check it, run simulations and read their statistics, look at a picture of it, open and save
+check it, run simulations (to a time or until a condition comes true) and read their statistics, build the reachability tree, make objects of the repeats in a plain net, get the Rust code of an object, look at a picture of it, open and save
 files, export pictures. Every change shows at once and is one step of *Undo*. Many calls can go as one:
 `run_script` runs a short [Rhai](https://rhai.rs) script that calls the tools, returns only
 what it picks, and is one step of *Undo*, all or nothing. The same rules hold as in the window: arcs only within an object, and a Petri object made only of a finished net.

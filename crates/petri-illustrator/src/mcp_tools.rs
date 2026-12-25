@@ -112,7 +112,13 @@ Check your work with validate_model, simulate_model (statistics of a timed run) 
 render_model (a picture you can look at).\n\n\
 For many steps at once (a loop of edits, an edit then a simulation, reading only a few \
 numbers back), use run_script: one Rhai script that calls the tools, one call and one undo \
-step, all or nothing.";
+step, all or nothing.
+
+For \"how long until\" questions simulate_model takes `until`, a condition to stop at (with \
+runs, the mean time to it). For what can happen at all, whatever the times (a deadlock, an \
+unbounded place, a reachable marking), use reachability_tree. A plain net drawn whole becomes \
+a Petri-object model by its repeats: find_repeats, then make_repeats; do it when the user asks \
+for objects, not unasked. object_code gives the Rust code of an object.";
 
 struct Tool {
     name: &'static str,
@@ -160,6 +166,7 @@ fn tools() -> Vec<Tool> {
 - unlink {reference}: takes a link apart: the reference place becomes a place of its own, without tokens (an input of an instance: not connected).\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
 - rename_model {name}\n\
+- set_stop_condition {condition (as until of simulate_model; null: none)}: the condition kept with the net, to which the user can wind a run.\n\
 - arrange {items?}: lays out the nodes (all of the net without items; objects count with all their members) left to right along the flow, on the grid; Petri objects as whole blocks, instances keeping their template's shape. Moves nothing else.\n\
 - with `template`, also: set_input {place, input}, set_parameter {item, field (delay, priority, channels, tokens, weight), on, name?} (an item in an object of the template: the value reaches every instance of that object's template there).",
             schema: || {
@@ -257,7 +264,7 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "simulate_model",
             title: "Simulate",
-            description: "Runs the timed simulation from the initial marking up to `time` (statistics measured after `warmup`) and returns, per place, the mean and largest number of tokens and the marking at the end; per transition, how busy it was (mean firings in progress) and how many firings ended. Of an object with a count these are of all its copies together; `one_copy` gives the mean, least and most over the copies (of the last run). With runs > 1, the means and standard deviations over runs with seeds seed, seed+1, …",
+            description: "Runs the timed simulation from the initial marking up to `time` (statistics measured after `warmup`) and returns, per place, the mean and largest number of tokens and the marking at the end; per transition, how busy it was (mean firings in progress) and how many firings ended. Of an object with a count these are of all its copies together; `one_copy` gives the mean, least and most over the copies (of the last run). With `until`, a run stops when that condition comes true (`time` is then the latest end); `until` of the answer says in how many runs it did, and when, and the statistics are up to that moment. With runs > 1, the means and standard deviations over runs with seeds seed, seed+1, …",
             schema: || {
                 json!({
                     "type": "object",
@@ -266,8 +273,64 @@ fn tools() -> Vec<Tool> {
                         "warmup": { "type": "number", "minimum": 0, "default": 0 },
                         "seed": { "type": "integer", "minimum": 0, "default": 1 },
                         "runs": { "type": "integer", "minimum": 1, "maximum": 100, "default": 1 },
+                        "until": { "description": format!("Where to stop. {} Or \"saved\": the condition kept with the net (get_model stop_when).", crate::mcp_analysis::CONDITION) },
                     },
                     "required": ["time"],
+                })
+            },
+        },
+        Tool {
+            name: "reachability_tree",
+            title: "Reachability tree",
+            description: "Which markings the net can come to, and by which transitions, level by level from the initial one: for questions a run cannot answer (is there a deadlock, is a place bounded, can a transition ever fire, is a marking reachable). Time, channels and probabilities do not count. Returns whether the tree is `whole` within `most` nodes, the `dead` nodes (nothing can fire), per place its `most_tokens` (ω: any number), per transition whether it `fires`, and the nodes: marking (places with tokens only), the parent and the transition that led there, `same_as` an earlier node (not followed again), `dead`, or `more` (goes on, not shown).",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "most": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 100, "description": "Whole levels are opened up to about this many nodes." },
+                        "priorities": { "type": "boolean", "default": false, "description": "Let priorities decide what fires, as in a run. Unbounded places (ω) are then not found: the tree may have no end." },
+                        "summary": { "type": "boolean", "default": false, "description": "Leave out the nodes." },
+                    },
+                })
+            },
+        },
+        Tool {
+            name: "find_repeats",
+            title: "Find repeats",
+            description: "Finds the parts of a plain net built the same as `items` (one part: its transitions and its places): the same nodes, arcs, arc kinds, probabilities and bindings, whatever the delays, priorities, channels, tokens and weights. Changes nothing. Returns the numbered parts and what would become parameters. Then make_repeats makes Petri objects of them.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": { "items": { "type": "array", "items": element() } },
+                    "required": ["items"],
+                })
+            },
+        },
+        Tool {
+            name: "make_repeats",
+            title: "Make objects of repeats",
+            description: "Makes Petri objects of `items` and of the parts of the net built the same (see find_repeats): instances of one new template, the numbers that differ its parameters. The net works as before. All of `items` goes into the object: a place in several parts lies in one object and the others get reference places for it, as does what uses it outside; places the transitions use that are not in `items` stay outside, with reference places in the objects. Nodes get the names of the template (`renamed` in the answer). The document gets the objects view if it has none, and shows it; the drawing of the net stays in the net view.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "items": { "type": "array", "items": element() },
+                        "name": { "type": "string", "default": "Object", "description": "Of the template; its objects are called `name 1`, `name 2`, …" },
+                        "leave": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Numbers of the parts (find_repeats) to leave as they are." },
+                        "expected_revision": { "type": "string" },
+                    },
+                    "required": ["items"],
+                })
+            },
+        },
+        Tool {
+            name: "object_code",
+            title: "Code of an object",
+            description: "Rust code for the petri-core library that builds a Petri object (a function taking the net, the places it shares and its parameters), or the whole net without `object`.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": { "object": element() },
                 })
             },
         },
@@ -388,11 +451,11 @@ pub(crate) fn revision(net: &Net) -> String {
 
 // ---- reading ------------------------------------------------------------------------------
 
-fn place_name(net: &Net, i: usize) -> String {
+pub(crate) fn place_name(net: &Net, i: usize) -> String {
     net.qualified_place_name(diagram::place_id(i))
 }
 
-fn transition_name(net: &Net, i: usize) -> String {
+pub(crate) fn transition_name(net: &Net, i: usize) -> String {
     net.qualified_transition_name(diagram::transition_id(i))
 }
 
@@ -497,6 +560,7 @@ fn describe(net: &Net) -> Value {
         .collect();
     json!({
         "name": net.name,
+        "stop_when": crate::mcp_analysis::describe_condition(&net.stop_when),
         "parameters": net.symbols,
         "places": places,
         "transitions": transitions,
@@ -565,7 +629,7 @@ fn index(i: usize) -> u32 {
 // ---- edits --------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Item {
+pub(crate) enum Item {
     Place(usize),
     Transition(usize),
     Arc(usize),
@@ -582,7 +646,7 @@ impl Item {
         }
     }
 
-    fn node(self) -> Option<Node> {
+    pub(crate) fn node(self) -> Option<Node> {
         match self {
             Self::Place(i) => Some(Node::Place(diagram::place_id(i))),
             Self::Transition(i) => Some(Node::Transition(diagram::transition_id(i))),
@@ -596,7 +660,7 @@ impl Item {
 /// Makes an element of one kind from its index.
 type MakeItem = fn(usize) -> Item;
 
-struct Batch {
+pub(crate) struct Batch {
     /// Where each element of the revision read is now, `None` once removed.
     places: Vec<Option<usize>>,
     transitions: Vec<Option<usize>>,
@@ -612,7 +676,7 @@ struct Batch {
 }
 
 impl Batch {
-    fn new(net: &Net, template: bool) -> Self {
+    pub(crate) fn new(net: &Net, template: bool) -> Self {
         let all = |n: usize| (0..n).map(Some).collect();
         Self {
             places: all(net.places.len()),
@@ -626,7 +690,7 @@ impl Batch {
     }
 
     /// The element `name` stands for.
-    fn item(&self, net: &Net, name: &str) -> Result<Item, String> {
+    pub(crate) fn item(&self, net: &Net, name: &str) -> Result<Item, String> {
         if let Some((_, item)) = self.keys.iter().find(|(k, _)| k == name) {
             return Ok(*item);
         }
@@ -678,14 +742,14 @@ impl Batch {
         }
     }
 
-    fn place(&self, net: &Net, name: &str) -> Result<usize, String> {
+    pub(crate) fn place(&self, net: &Net, name: &str) -> Result<usize, String> {
         match self.item(net, name)? {
             Item::Place(i) => Ok(i),
             other => Err(format!("`{name}` is {}, not a place", other.id())),
         }
     }
 
-    fn object(&self, net: &Net, name: &str) -> Result<usize, String> {
+    pub(crate) fn object(&self, net: &Net, name: &str) -> Result<usize, String> {
         match self.item(net, name)? {
             Item::Object(i) => Ok(i),
             other => Err(format!("`{name}` is {}, not a Petri object", other.id())),
@@ -843,15 +907,15 @@ fn count(op: &Value) -> Result<Option<u32>, String> {
         .ok_or_else(|| "`count` is a whole number from 1".to_owned())
 }
 
-fn text<'a>(op: &'a Value, field: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(op: &'a Value, field: &str) -> Option<&'a str> {
     op.get(field).and_then(Value::as_str)
 }
 
-fn required<'a>(op: &'a Value, field: &str) -> Result<&'a str, String> {
+pub(crate) fn required<'a>(op: &'a Value, field: &str) -> Result<&'a str, String> {
     text(op, field).ok_or_else(|| format!("`{field}` is required"))
 }
 
-fn names(op: &Value, field: &str) -> Result<Vec<String>, String> {
+pub(crate) fn names(op: &Value, field: &str) -> Result<Vec<String>, String> {
     match op.get(field) {
         Some(Value::Array(items)) => items
             .iter()
@@ -1496,6 +1560,15 @@ fn apply(
                 .ok_or_else(|| format!("o{o} could not be copied"))?;
             batch.remember(op, Item::Object(copy.0 as usize))?;
         }
+        "set_stop_condition" if batch.template => {
+            return Err("a stop condition is of the net, not of a template".to_owned());
+        }
+        "set_stop_condition" => {
+            let v = op
+                .get("condition")
+                .ok_or("`condition` is required (null: none)")?;
+            net.stop_when = crate::mcp_analysis::stop_condition(v, net, batch)?;
+        }
         "rename_model" => {
             required(op, "name")?.clone_into(&mut net.name);
         }
@@ -1708,6 +1781,9 @@ impl App {
                 | "validate_model"
                 | "list_templates"
                 | "simulate_model"
+                | "reachability_tree"
+                | "find_repeats"
+                | "object_code"
                 | "render_model"
                 | "export_pictures"
         );
@@ -1737,6 +1813,10 @@ impl App {
             "insert_template" => self.tool_insert(args),
             "make_template" => self.tool_make_template(args),
             "simulate_model" => self.tool_simulate(args),
+            "reachability_tree" => self.tool_tree(args),
+            "find_repeats" => self.tool_find_repeats(args),
+            "make_repeats" => self.tool_make_repeats(args),
+            "object_code" => self.tool_code(args),
             "run_script" => self.tool_script(ctx, args),
             "render_model" => self.tool_render(ctx, args),
             "export_pictures" => self.tool_export(ctx, args),
@@ -1892,7 +1972,7 @@ impl App {
         Ok(())
     }
 
-    fn check_revision(&self, args: &Value) -> Result<(), String> {
+    pub(crate) fn check_revision(&self, args: &Value) -> Result<(), String> {
         if let Some(expected) = text(args, "expected_revision") {
             let now = revision(&self.document());
             if expected != now {
@@ -1906,7 +1986,7 @@ impl App {
     }
 
     /// Puts `document` in place as one undo step.
-    fn replace_document(&mut self, document: Net) {
+    pub(crate) fn replace_document(&mut self, document: Net) {
         self.commit_history();
         self.selection.clear();
         self.set_document(document);
@@ -2317,6 +2397,7 @@ impl App {
     }
 
     fn tool_simulate(&mut self, args: &Value) -> Result<Output, String> {
+        const STEPS: u64 = 50_000_000;
         let time = number(args, "time")?.ok_or("`time` is required")?;
         if time <= 0.0 || !time.is_finite() {
             return Err("`time` must be above 0".to_owned());
@@ -2331,6 +2412,8 @@ impl App {
         let net = self.document();
         net.validate(&self.registry)
             .map_err(|e| format!("the net cannot run: {e}"))?;
+        let until = crate::mcp_analysis::until(args, &net)?;
+        let mut came_true = Vec::new();
         let mut place_means: Vec<Vec<f64>> = vec![Vec::new(); net.places.len()];
         let mut place_max = vec![0_u64; net.places.len()];
         let mut busy: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
@@ -2341,9 +2424,21 @@ impl App {
             let mut sim = petri_sim::Simulation::new(&net, &self.registry, seed + run)
                 .map_err(|e| e.to_string())?;
             sim.set_warmup(warmup);
-            let reached = sim
-                .run_until_bounded(time, &self.registry, 50_000_000)
-                .map_err(|e| e.to_string())?;
+            let reached = match &until {
+                None => sim.run_until_bounded(time, &self.registry, STEPS),
+                Some(condition) => {
+                    // One true from the start counts at once.
+                    let mut was_false = true;
+                    sim.run_until_true(condition, &mut was_false, time, &self.registry, STEPS)
+                        .map(|sought| {
+                            if sought == petri_sim::Sought::Found {
+                                came_true.push(sim.time());
+                            }
+                            sought != petri_sim::Sought::More
+                        })
+                }
+            }
+            .map_err(|e| e.to_string())?;
             if !reached {
                 return Err(format!(
                     "stopped at time {:.3} after 50 million steps: the net may fire endlessly \
@@ -2429,7 +2524,7 @@ impl App {
                 row
             })
             .collect();
-        Ok(Output::Json(json!({
+        let mut result = json!({
             "time": time,
             "measured_from": warmup,
             "runs": runs,
@@ -2437,7 +2532,14 @@ impl App {
             "places": places,
             "transitions": transitions,
             "notes": "mean_tokens is time-weighted; busy is the mean number of firings in progress (for one channel, the share of time firing); firings counts firings that ended in the measured time",
-        })))
+        });
+        if until.is_some() {
+            result["until"] = json!({ "came_true_in_runs": came_true.len() });
+            if !came_true.is_empty() {
+                result["until"]["at"] = summary(&came_true);
+            }
+        }
+        Ok(Output::Json(result))
     }
 
     fn tool_render(&mut self, ctx: &egui::Context, args: &Value) -> Result<Output, String> {
@@ -2663,10 +2765,10 @@ fn round(v: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn in_frame<R>(f: impl FnOnce(&egui::Context) -> R) -> R {
+    pub(crate) fn in_frame<R>(f: impl FnOnce(&egui::Context) -> R) -> R {
         let ctx = egui::Context::default();
         let mut f = Some(f);
         let mut out = None;
@@ -2679,7 +2781,7 @@ mod tests {
         out.unwrap()
     }
 
-    fn call(app: &mut App, tool: &str, args: Value) -> Result<Value, String> {
+    pub(crate) fn call(app: &mut App, tool: &str, args: Value) -> Result<Value, String> {
         in_frame(|ctx| app.run_tool(ctx, tool, &args)).map(|o| match o {
             Output::Json(v) => v,
             Output::Image { note, .. } => json!({ "image": note }),
