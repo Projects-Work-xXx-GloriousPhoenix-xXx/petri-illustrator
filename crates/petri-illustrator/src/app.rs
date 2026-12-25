@@ -1341,6 +1341,11 @@ impl App {
                     "Under each transition, also d = 0 and p = 0 (hidden by default)",
                 ));
                 if self.allows_objects() {
+                    let view = self.net.view;
+                    if self.take_layout_button(ui, view) {
+                        self.take_layout(view);
+                        ui.close();
+                    }
                     ui.checkbox(&mut self.show_links, tr("Show links between Petri objects"))
                         .on_hover_text(tr(
                             "A dashed line from every reference place to the place it stands for; \
@@ -1398,6 +1403,7 @@ impl App {
         let editing = self.mode == Mode::Edit;
         let mut add = None;
         let mut remove = None;
+        let mut take = None;
         ui.separator();
         for (view, name, hint) in [
             (
@@ -1425,6 +1431,10 @@ impl App {
                 }
                 let removable = editing && crate::views::removable(&self.net, view);
                 label.context_menu(|ui| {
+                    if self.take_layout_button(ui, view) {
+                        take = Some(view);
+                        ui.close();
+                    }
                     if ui
                         .add_enabled(removable, egui::Button::new(tr("Remove this view")))
                         .on_hover_text(tr(
@@ -1453,10 +1463,51 @@ impl App {
         if let Some(view) = add {
             self.add_view(view);
         }
+        if let Some(view) = take {
+            self.take_layout(view);
+        }
         if let Some(view) = remove {
             crate::views::remove(&mut self.net, view);
             self.view_changed();
         }
+    }
+
+    /// The command that lays `view` out from another view; whether it was clicked.
+    fn take_layout_button(&self, ui: &mut egui::Ui, view: petri_core::View) -> bool {
+        use petri_core::View as Drawing;
+        let (name, hint) = match view {
+            Drawing::Folded => (
+                tr("Take layout from Objects"),
+                tr("The boxes lie as the objects do, in line and closer together."),
+            ),
+            Drawing::Objects => (
+                tr("Take layout from Folded"),
+                tr("Each object opens where its box is; all spread so that frames stay apart."),
+            ),
+            Drawing::Net => (
+                tr("Take layout from Objects"),
+                tr("Each object keeps its shape; the room between them goes."),
+            ),
+        };
+        let can = self.mode == Mode::Edit && crate::view_layouts::can_take(&self.net, view);
+        ui.add_enabled(can, egui::Button::new(name))
+            .on_hover_text(trf!(
+                "{hint} Lines bent by hand in this view are straightened. Undo puts it back.",
+                hint
+            ))
+            .on_disabled_hover_text(tr(
+                "In Edit, for a net with Petri objects that has both views",
+            ))
+            .clicked()
+    }
+
+    /// Lays `view` out from another view (see [`crate::view_layouts`]) and shows it.
+    pub(crate) fn take_layout(&mut self, view: petri_core::View) {
+        if self.mode != Mode::Edit || !crate::view_layouts::take(&mut self.net, view) {
+            return;
+        }
+        self.view_changed();
+        self.info(tr("Layout taken (Ctrl+Z puts it back)."));
     }
 
     /// Adds `view` to those the net has, and shows it.

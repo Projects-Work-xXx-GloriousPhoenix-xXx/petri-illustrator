@@ -117,8 +117,10 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
         "Documents and views",
         "A new document is a Petri net or a Petri-object model and starts with that one view. ＋ \
          beside the views at the top adds another: Petri net, Objects or, for objects, Folded. \
-         It starts from what is shown and then keeps its own layout. A right click on a view \
-         removes it. Pictures are exported only of the views a document has.",
+         It starts from what is shown and then keeps its own layout. \
+         Right click on a view → Take layout from… lays it out from another one: the folded boxes \
+         as the objects lie, the objects as their boxes lie, the net as the objects lie. \
+         The same menu removes it. Pictures are exported only of the views a document has.",
     ),
     (
         "Places, transitions, arcs",

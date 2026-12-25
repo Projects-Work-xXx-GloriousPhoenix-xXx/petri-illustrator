@@ -350,9 +350,9 @@ pub(crate) fn settle(net: &mut Net, fresh: &[ObjectId]) {
     }
 }
 
-/// The frames, titles and all, of the objects at the top level, and the nodes in no object, in the
-/// view of the objects, which `net` shows.
-fn frames_and_nodes(net: &Net) -> Vec<(Option<ObjectId>, Vec<Node>, Rect)> {
+/// The frames, titles and all, or the boxes of the objects at the top level, and the nodes in no
+/// object, in the view shown (the view of the net has only nodes).
+pub(crate) fn frames_and_nodes(net: &Net) -> Vec<(Option<ObjectId>, Vec<Node>, Rect)> {
     let frames = (diagram::frames(net).into_iter())
         .filter(|f| net.objects[f.object.0 as usize].parent.is_none())
         .map(|f| {

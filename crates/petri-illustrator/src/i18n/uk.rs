@@ -252,6 +252,32 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     // Views.
     ("Add this view. {hint}.", "Додати цей вигляд. {hint}."),
     ("Remove this view", "Прибрати цей вигляд"),
+    ("Take layout from Objects", "Взяти розкладку з «Об’єктів»"),
+    ("Take layout from Folded", "Взяти розкладку зі «Згорнуто»"),
+    (
+        "The boxes lie as the objects do, in line and closer together.",
+        "Блоки стоять так само, як об’єкти, але рівно й ближче один до одного.",
+    ),
+    (
+        "Each object opens where its box is; all spread so that frames stay apart.",
+        "Кожен об’єкт розкривається на місці свого блока; усе розсувається, щоб рамки не накладалися.",
+    ),
+    (
+        "Each object keeps its shape; the room between them goes.",
+        "Кожен об’єкт зберігає форму; порожнє місце між ними зникає.",
+    ),
+    (
+        "{hint} Lines bent by hand in this view are straightened. Undo puts it back.",
+        "{hint} Лінії, зігнуті вручну в цьому вигляді, випрямляються. Скасування поверне як було.",
+    ),
+    (
+        "In Edit, for a net with Petri objects that has both views",
+        "У режимі редагування, для мережі з Петрі-об’єктами, що має обидва вигляди",
+    ),
+    (
+        "Layout taken (Ctrl+Z puts it back).",
+        "Розкладку взято (Ctrl+Z поверне як було).",
+    ),
     (
         "Its layout goes; the net stays as it is. Undo brings it back.",
         "Зникне його розкладка, сама мережа не зміниться. Скасування поверне його.",
@@ -272,12 +298,15 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     (
         "A new document is a Petri net or a Petri-object model and starts with that one view. ＋ \
          beside the views at the top adds another: Petri net, Objects or, for objects, Folded. \
-         It starts from what is shown and then keeps its own layout. A right click on a view \
-         removes it. Pictures are exported only of the views a document has.",
+         It starts from what is shown and then keeps its own layout. \
+         Right click on a view → Take layout from… lays it out from another one: the folded boxes \
+         as the objects lie, the objects as their boxes lie, the net as the objects lie. \
+         The same menu removes it. Pictures are exported only of the views a document has.",
         "Новий документ — це мережа Петрі або Петрі-об’єктна модель, і спершу в ньому один такий \
          вигляд. ＋ поруч із виглядами вгорі додає інший: «Мережа Петрі», «Об’єкти» або, для \
          об’єктів, «Згорнуто». Він починається з того, що показано, а далі має власну розкладку. \
-         Клацання правою кнопкою на вигляді дає змогу його прибрати. Експортувати можна лише ті \
+         Права кнопка на вигляді → «Взяти розкладку з…» розставляє його за іншим: згорнуті блоки — \
+         як об’єкти, об’єкти — як їхні блоки, мережу — як об’єкти. Там само вигляд можна прибрати. Експортувати можна лише ті \
          вигляди, які є в документі.",
     ),
     // Saving a model with nodes in no object.
