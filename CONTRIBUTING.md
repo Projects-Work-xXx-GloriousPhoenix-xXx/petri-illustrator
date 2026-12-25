@@ -50,6 +50,8 @@ cargo test --workspace
   [docs/architecture.md](docs/architecture.md).
 - Every change to firing rules or the simulation comes with tests: exact ones for deterministic
   nets, statistical ones (mean over many seeded runs, with a tolerance) for stochastic nets.
+- Raise the version (`version` in the root `Cargo.toml`, shown in *Help → About*) in every pull
+  request that changes the program: the second number for a new feature, the third for fixes only.
 - A change to the file format must still open files written by the previous version, or bump the
   format version and convert old files on load.
 - One topic per pull request; describe what changed and how you checked it.
