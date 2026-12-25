@@ -30,6 +30,8 @@ const SHORTCUT_REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND
 const SHORTCUT_REDO_ALT: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 
+const SHORTCUT_TREE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::T);
+
 /// The keys of the modes: Shift and the mode's first letter.
 pub(crate) const MODE_SHORTCUTS: [(Mode, KeyboardShortcut); 3] = [
     (Mode::Edit, KeyboardShortcut::new(Modifiers::SHIFT, Key::E)),
@@ -174,6 +176,8 @@ pub(crate) struct App {
     pub(crate) marking: Marking,
     pub(crate) fired: u64,
     pub(crate) sim: crate::simulate::SimPanel,
+    /// The reachability tree, while it takes the window.
+    pub(crate) tree: Option<crate::tree_ui::TreeScreen>,
 
     pub(crate) view: View,
     pub(crate) drag: Option<Drag>,
@@ -238,6 +242,7 @@ impl Default for App {
             mode: Mode::Edit,
             fired: 0,
             sim: crate::simulate::SimPanel::default(),
+            tree: None,
             view: View::default(),
             drag: None,
             arc_from: None,
@@ -1120,7 +1125,8 @@ impl App {
     // ---- frame -----------------------------------------------------------------------------
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() || self.asks() {
+        // Under the reachability tree the net is not seen: its keys rest.
+        if ctx.egui_wants_keyboard_input() || self.asks() || self.tree.is_some() {
             return;
         }
         let consume = |s: &KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(s));
@@ -1140,6 +1146,9 @@ impl App {
         }
         if consume(&SHORTCUT_OPEN) {
             self.request(ctx, Pending::Open);
+        }
+        if consume(&SHORTCUT_TREE) {
+            self.open_tree(false);
         }
         // Before the canvas's tool keys, which would take Shift+T for the Transition tool.
         for (mode, shortcut) in &MODE_SHORTCUTS {
@@ -1284,6 +1293,17 @@ impl App {
                 }
                 if ui.button(tr("Zoom 100%")).clicked() {
                     self.view.zoom = 1.0;
+                }
+                ui.separator();
+                if shortcut_button(ui, tr("Reachability tree"), &SHORTCUT_TREE)
+                    .on_hover_text(tr(
+                        "All markings the net can come to from the initial one, and by which \
+                         transitions",
+                    ))
+                    .clicked()
+                {
+                    self.open_tree(false);
+                    ui.close();
                 }
                 ui.separator();
                 ui.checkbox(
@@ -2645,6 +2665,50 @@ fn shortcut_button_enabled(
 }
 
 impl App {
+    /// The window with the net: menus, panels and the canvas.
+    fn net_screen(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        if self.mode == Mode::Edit {
+            // The buttons with the same gap on both sides: the panel's width is theirs, the two
+            // margins, and the separator line at its right edge.
+            let gap = crate::tools_ui::RAIL_GAP;
+            let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin {
+                left: gap,
+                right: gap,
+                top: 4,
+                bottom: 4,
+            });
+            let line = ui.visuals().widgets.noninteractive.bg_stroke.width;
+            egui::Panel::left("tools")
+                .resizable(false)
+                .frame(frame)
+                .exact_size(crate::tools_ui::BUTTON + 2.0 * f32::from(gap) + line)
+                .show(ui, |ui| self.tool_rail(ui));
+        }
+        // The side panels keep the same margin at the top as at the sides.
+        let side = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(8));
+        if self.allows_objects() {
+            egui::Panel::left("templates")
+                .resizable(true)
+                .frame(side)
+                .default_size(180.0)
+                .show(ui, |ui| self.templates_panel(ui));
+        }
+        if self.tab.is_some() || !self.net.templates.is_empty() {
+            egui::Panel::top("tabs").show(ui, |ui| self.tabs(ui));
+        }
+        egui::Panel::right("properties")
+            .resizable(true)
+            .frame(side)
+            .default_size(270.0)
+            .show(ui, |ui| self.properties(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| self.canvas(ui));
+    }
+
     /// What must happen in a minimized window too: asking about unsaved changes before it closes,
     /// and answering AI assistants.
     pub(crate) fn before_frame(&mut self, ctx: &egui::Context) {
@@ -2722,46 +2786,11 @@ impl eframe::App for App {
         let net = &self.net;
         self.selection.retain(|s| s.exists(net));
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
-        egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
-        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-        if self.mode == Mode::Edit {
-            // The buttons with the same gap on both sides: the panel's width is theirs, the two
-            // margins, and the separator line at its right edge.
-            let gap = crate::tools_ui::RAIL_GAP;
-            let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin {
-                left: gap,
-                right: gap,
-                top: 4,
-                bottom: 4,
-            });
-            let line = ui.visuals().widgets.noninteractive.bg_stroke.width;
-            egui::Panel::left("tools")
-                .resizable(false)
-                .frame(frame)
-                .exact_size(crate::tools_ui::BUTTON + 2.0 * f32::from(gap) + line)
-                .show(ui, |ui| self.tool_rail(ui));
+        if self.tree.is_some() {
+            self.tree_screen(ui);
+        } else {
+            self.net_screen(ui);
         }
-        // The side panels keep the same margin at the top as at the sides.
-        let side = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(8));
-        if self.allows_objects() {
-            egui::Panel::left("templates")
-                .resizable(true)
-                .frame(side)
-                .default_size(180.0)
-                .show(ui, |ui| self.templates_panel(ui));
-        }
-        if self.tab.is_some() || !self.net.templates.is_empty() {
-            egui::Panel::top("tabs").show(ui, |ui| self.tabs(ui));
-        }
-        egui::Panel::right("properties")
-            .resizable(true)
-            .frame(side)
-            .default_size(270.0)
-            .show(ui, |ui| self.properties(ui));
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ui, |ui| self.canvas(ui));
 
         self.new_window(&ctx);
         self.unsaved_dialog(&ctx);

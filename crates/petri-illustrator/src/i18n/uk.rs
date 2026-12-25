@@ -734,6 +734,70 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Для об’єкта ×N рядок показує всі копії разом, а рядок під ним — одну копію: середнє, а в дужках найменше й найбільше.",
     ),
     ("one copy", "одна копія"),
+    // The reachability tree.
+    ("Reachability tree", "Дерево досяжності"),
+    (
+        "All markings the net can come to from the initial one, and by which transitions",
+        "Усі маркування, до яких мережа може прийти з початкового, і якими переходами",
+    ),
+    (
+        "No reachability tree: {e}",
+        "Дерево досяжності не побудовано: {e}",
+    ),
+    ("Back to the net", "До мережі"),
+    ("With priorities", "З пріоритетами"),
+    (
+        "On: where transitions compete for tokens, only the ones with the highest priority fire. Off: every enabled one may fire. Delays, channels and probabilities do not count",
+        "Увімкнено: коли переходи змагаються за маркери, спрацьовують лише ті, що мають найвищий пріоритет. Вимкнено: може спрацювати кожен дозволений. Затримки, канали й імовірності не враховуються",
+    ),
+    (
+        "Copies of an object ×N are alike: only how many are in a state counts, not which. Their tokens are given together",
+        "Копії об’єкта ×N однакові: важливо лише, скільки їх у певному стані, а не які саме. Їхні маркери подано разом",
+    ),
+    (
+        "With inhibitor arcs or priorities a place without bounds cannot be told (ω), so the tree may have no end",
+        "З інгібіторними дугами чи пріоритетами необмежену позицію (ω) визначити не можна, тож дерево може не мати кінця",
+    ),
+    (
+        "Click a state with a plus to see the states after it, again to fold them. A dashed one was seen before: a click goes there. Red: a dead end. Ctrl+scroll zooms, F fits, Esc closes.",
+        "Клацніть стан із плюсом, щоб побачити наступні стани, ще раз — щоб згорнути. Пунктирний уже траплявся: клацання веде до нього. Червоний — глухий кут. Ctrl+коліщатко — масштаб, F — умістити, Esc — закрити.",
+    ),
+    (
+        "Fit the tree to the window (F)",
+        "Умістити дерево у вікно (F)",
+    ),
+    ("states: {states}", "станів: {states}"),
+    ("dead ends: {dead}", "глухих кутів: {dead}"),
+    ("So far: {parts}", "Поки що: {parts}"),
+    ("The whole tree: {parts}", "Усе дерево: {parts}"),
+    ("at most {most} in a place", "щонайбільше {most} у позиції"),
+    ("unbounded: {places}", "необмежені: {places}"),
+    ("never fire: {names}", "ніколи не спрацьовують: {names}"),
+    ("After {name}", "Після {name}"),
+    (
+        "After {name}, in any of {copies} copies",
+        "Після {name} у будь-якій із {copies} копій",
+    ),
+    (
+        "Click: show the states after it",
+        "Клацання: показати наступні стани",
+    ),
+    (
+        "Click: fold what is after it",
+        "Клацання: згорнути наступні",
+    ),
+    (
+        "A dead end: nothing can fire",
+        "Глухий кут: ніщо не може спрацювати",
+    ),
+    (
+        "Seen before. Click: go to where it is first",
+        "Уже траплявся. Клацання: перейти до першого",
+    ),
+    (
+        "View → Reachability tree (Ctrl+T) shows, over the whole window, the markings the net can come to and the transitions between them. A plus opens the states after one, a click on an open one folds them. A dashed state was seen before (a click goes there), a red one is a dead end, ω is any number of tokens. Time does not count; With priorities lets only the most preferred of competing transitions fire.",
+        "Вигляд → Дерево досяжності (Ctrl+T) показує на все вікно маркування, до яких може прийти мережа, і переходи між ними. Плюс відкриває наступні стани, клацання по відкритому їх згортає. Пунктирний стан уже траплявся (клацання веде до нього), червоний — глухий кут, ω — будь-яка кількість маркерів. Час не враховується; «З пріоритетами» дозволяє спрацювати лише найпріоритетнішому з переходів, що змагаються.",
+    ),
     ("copy {n}", "копія {n}"),
     ("of {count}", "з {count}"),
     ("Copy on the canvas", "Копія на схемі"),
