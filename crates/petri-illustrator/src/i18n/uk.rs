@@ -146,6 +146,60 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Undo", "Скасувати дію"),
     ("Redo", "Повторити дію"),
     ("Delete", "Видалити"),
+    ("Find repeats", "Знайти повтори"),
+    (
+        "Find the parts of the net built as the selected one, and make Petri objects of them",
+        "Знайти частини мережі, побудовані так само, як виділена, і зробити з них Петрі-об’єкти",
+    ),
+    (
+        "Open the net first: repeats are looked for there.",
+        "Спершу відкрийте мережу: повтори шукаються в ній.",
+    ),
+    (
+        "Select nodes that are in no Petri object yet.",
+        "Виділіть вершини, які ще не належать жодному Петрі-об’єкту.",
+    ),
+    (
+        "Select one part of the net first: its transitions with their places.",
+        "Спершу виділіть одну частину мережі: її переходи з їхніми позиціями.",
+    ),
+    (
+        "The selected nodes are not connected with each other.",
+        "Виділені вершини не з’єднані між собою.",
+    ),
+    ("Repeats", "Повтори"),
+    ("{count} the same", "однакових: {count}"),
+    (
+        "Nothing else in the net is built like this.",
+        "Нічого іншого, побудованого так само, в мережі немає.",
+    ),
+    (
+        "What the template is called; its objects have a number after it",
+        "Назва шаблону; у його об’єктів після неї стоїть номер",
+    ),
+    ("What you selected", "Те, що ви виділили"),
+    (
+        "Each object has its own: {list}.",
+        "У кожного об’єкта своє: {list}.",
+    ),
+    (
+        "Places you did not select (dashed) stay outside; the objects get reference places for them.",
+        "Позиції, яких ви не виділили (пунктир), залишаються зовні; об’єкти отримують на них позиції-посилання.",
+    ),
+    (
+        "A place in several parts goes into one object; the others, and the rest of the net, get reference places for it.",
+        "Позиція, спільна для кількох частин, потрапляє в один об’єкт; інші об’єкти й решта мережі отримують на неї позиції-посилання.",
+    ),
+    ("Make objects ({ticked})", "Створити об’єкти ({ticked})"),
+    (
+        "{count} objects made, instances of the template {name}. The net works as before.",
+        "Створено об’єктів: {count}, екземпляри шаблону {name}. Мережа працює як раніше.",
+    ),
+    ("{name}: delay", "{name}: затримка"),
+    ("{name}: priority", "{name}: пріоритет"),
+    ("{name}: channels", "{name}: канали"),
+    ("{name}: tokens", "{name}: маркери"),
+    ("{a} → {b}: weight", "{a} → {b}: вага"),
     ("Make Petri object", "Створити Петрі-об’єкт"),
     (
         "Put the selected nodes into a new Petri object",
@@ -1309,8 +1363,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("Petri objects", "Петрі-об’єкти"),
     (
-        "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object. Many equal objects, say 200 cameras, are one object with that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with its own tokens and delays, sharing the places outside it.",
-        "Виділіть завершену мережу (кожен перехід забирає й кладе маркери, кожна позиція має дугу) і натисніть Ctrl+G. Об’єкти мають спільні лише позиції: «Використати в» додає пунктирну позицію-посилання, яка представляє позицію іншого об’єкта; те саме робить лінія (інструмент «Дуга») від позиції одного об’єкта до позиції іншого. Дайте їй власну назву, щоб у своєму об’єкті вона називалася інакше. Багато однакових об’єктів, скажімо 200 камер, — це один об’єкт із такою «Кількістю» в панелі: на схемі він має позначку ×200, а в імітації працюють 200 його копій, кожна зі своїми маркерами й затримками, і всі вони мають спільні позиції поза об’єктом.",
+        "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object. Many equal objects, say 200 cameras, are one object with that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with its own tokens and delays, sharing the places outside it. A net drawn whole becomes objects by its repeats: select one part, Find repeats, and choose which of the same parts to make; they become instances of one template.",
+        "Виділіть завершену мережу (кожен перехід забирає й кладе маркери, кожна позиція має дугу) і натисніть Ctrl+G. Об’єкти мають спільні лише позиції: «Використати в» додає пунктирну позицію-посилання, яка представляє позицію іншого об’єкта; те саме робить лінія (інструмент «Дуга») від позиції одного об’єкта до позиції іншого. Дайте їй власну назву, щоб у своєму об’єкті вона називалася інакше. Багато однакових об’єктів, скажімо 200 камер, — це один об’єкт із такою «Кількістю» в панелі: на схемі він має позначку ×200, а в імітації працюють 200 його копій, кожна зі своїми маркерами й затримками, і всі вони мають спільні позиції поза об’єктом. Уже намальована мережа стає об’єктами за повторами: виділіть одну частину, натисніть «Знайти повтори» й виберіть, з яких однакових частин зробити об’єкти; вони стануть екземплярами одного шаблону.",
     ),
     (
         "The Templates panel makes a template of an object; its instances follow it, and parameters marked Per instance take values of each instance. The Library keeps templates for every net.",

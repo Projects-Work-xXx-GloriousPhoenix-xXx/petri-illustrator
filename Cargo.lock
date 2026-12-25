@@ -2592,7 +2592,7 @@ dependencies = [
 
 [[package]]
 name = "petri-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2600,7 +2600,7 @@ dependencies = [
 
 [[package]]
 name = "petri-illustrator"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "petri-core",
@@ -2615,7 +2615,7 @@ dependencies = [
 
 [[package]]
 name = "petri-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "petri-core",
  "roxmltree",
@@ -2625,7 +2625,7 @@ dependencies = [
 
 [[package]]
 name = "petri-sim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "petri-core",
 ]

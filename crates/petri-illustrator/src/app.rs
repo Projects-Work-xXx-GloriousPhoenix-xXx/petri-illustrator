@@ -159,6 +159,8 @@ pub(crate) struct App {
     pub(crate) export: crate::export::Settings,
     /// The window with code, when it is open.
     pub(crate) code: Option<crate::code::Shown>,
+    /// The parts of the net that repeat, while the user chooses which become objects.
+    pub(crate) repeats: Option<crate::repeats_ui::Repeats>,
     /// An export writing its files.
     pub(crate) export_job: Option<crate::export::Job>,
     /// Drawing a picture in the style of the coursework figures.
@@ -235,6 +237,7 @@ impl Default for App {
             library: Vec::new(),
             export: crate::export::Settings::default(),
             code: None,
+            repeats: None,
             export_job: None,
             textbook: false,
             calls: std::collections::VecDeque::new(),
@@ -426,6 +429,7 @@ impl App {
         crate::views::settle_views(&mut net);
         crate::templates::derive_all(&mut net);
         self.new_document = None;
+        self.repeats = None;
         self.history = History::new(&net);
         self.synced = net.clone();
         self.tab = None;
@@ -1269,6 +1273,17 @@ impl App {
                     self.make_object();
                     ui.close();
                 }
+                if ui
+                    .add_enabled(
+                        editing && self.tab.is_none() && !self.selection.is_empty(),
+                        egui::Button::new(tr("Find repeats")),
+                    )
+                    .on_hover_text(crate::repeats_ui::find_hint())
+                    .clicked()
+                {
+                    self.find_repeats();
+                    ui.close();
+                }
                 let arrange = ui
                     .add_enabled(
                         editing,
@@ -1459,7 +1474,7 @@ impl App {
         self.view_changed();
     }
 
-    fn view_changed(&mut self) {
+    pub(crate) fn view_changed(&mut self) {
         self.status = None;
         self.link_drag.clear();
         crate::templates::derive_all(&mut self.net);
@@ -1540,6 +1555,7 @@ impl App {
 
     fn properties(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| match self.mode {
+            Mode::Edit if self.repeats.is_some() => self.repeats_panel(ui),
             Mode::Edit => self.edit_properties(ui),
             Mode::Play => self.play_properties(ui),
             Mode::Simulate => {
@@ -1948,6 +1964,15 @@ impl App {
                 .clicked()
         {
             self.make_object();
+        }
+        if transitions > 0
+            && self.tab.is_none()
+            && ui
+                .button(tr("Find repeats"))
+                .on_hover_text(crate::repeats_ui::find_hint())
+                .clicked()
+        {
+            self.find_repeats();
         }
     }
 
@@ -2824,6 +2849,7 @@ impl eframe::App for App {
         if self.mode == Mode::Edit {
             self.keep_consistent();
         }
+        self.check_repeats();
 
         // One undo step per finished gesture: not while dragging or typing.
         let busy =

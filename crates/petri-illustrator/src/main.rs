@@ -23,6 +23,8 @@ mod mcp_tools;
 mod new_ui;
 mod numbers;
 mod properties_ui;
+mod repeats;
+mod repeats_ui;
 mod save_ui;
 mod simulate;
 mod speed;
