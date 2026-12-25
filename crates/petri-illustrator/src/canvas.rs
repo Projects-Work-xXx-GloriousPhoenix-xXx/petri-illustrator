@@ -1676,9 +1676,7 @@ impl App {
         } else {
             None
         };
-        // Places that reference places stand for.
-        let shared: std::collections::HashSet<petri_core::PlaceId> =
-            self.net.places.iter().filter_map(|p| p.reference).collect();
+        let shared = diagram::shared_places(&self.net);
         for node in diagram::nodes(&self.net) {
             if !node.visible(&self.net) {
                 continue;
@@ -2727,5 +2725,18 @@ mod link_tests {
         app.selection = vec![Selection::Arc(0)];
         drag(&mut app, Pos2::new(390.0, 100.0), Pos2::new(390.0, 230.0));
         assert!(bends(&app).is_empty(), "{:?}", bends(&app));
+    }
+
+    #[test]
+    fn a_shared_place_is_marked_only_where_objects_are_shown() {
+        let (mut app, ..) = app();
+        for (view, marked) in [
+            (NetView::Objects, 1),
+            (NetView::Net, 0),
+            (NetView::Folded, 1),
+        ] {
+            crate::views::show(&mut app.net, view);
+            assert_eq!(diagram::shared_places(&app.net).len(), marked, "{view:?}");
+        }
     }
 }
