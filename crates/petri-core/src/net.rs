@@ -677,6 +677,9 @@ pub struct Net {
     /// Symbolic parameters: named numbers that fields are bound to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symbols: Vec<Symbol>,
+    /// When a run that is wound on stops; empty if there is no such condition.
+    #[serde(default, skip_serializing_if = "crate::Group::is_empty")]
+    pub stop_when: crate::Group,
     /// The view the nodes' positions are of.
     #[serde(default, skip_serializing_if = "is_objects")]
     pub view: View,
@@ -832,6 +835,7 @@ impl Net {
                 _ => {}
             }
         }
+        self.stop_when.place_removed(id);
         self.places.remove(id.0 as usize)
     }
 
@@ -1074,6 +1078,7 @@ impl Net {
                 arc.transition.0 -= 1;
             }
         }
+        self.stop_when.transition_removed(id);
         Ok(self.transitions.remove(id.0 as usize))
     }
 

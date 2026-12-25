@@ -18,7 +18,8 @@
 //!   net it gave: its markings, firings and statistics are of all the copies of a node together.
 
 use petri_core::{
-    Arc, ArcKind, ArcKindRegistry, Direction, Error, Marking, Net, ObjectId, PlaceId, TransitionId,
+    Arc, ArcKind, ArcKindRegistry, Direction, Error, Group, Marking, Net, ObjectId, PlaceId,
+    Quantity, TransitionId,
 };
 
 use crate::copies::{Expanded, MOST_NODES, Origins, expand};
@@ -69,6 +70,17 @@ impl From<Error> for SimError {
     fn from(e: Error) -> Self {
         Self::Net(e)
     }
+}
+
+/// How far a search for a condition got (see [`Simulation::run_until_true`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sought {
+    /// The condition has just come true.
+    Found,
+    /// It did not until the end time.
+    End,
+    /// The steps ran out: call again.
+    More,
 }
 
 /// What happened to a transition.
@@ -425,6 +437,87 @@ impl Simulation {
             }
         }
         Ok(false)
+    }
+
+    /// What `quantity` is now; as in the statistics, firings are counted from the warm-up on.
+    #[must_use]
+    pub fn quantity(&self, quantity: Quantity) -> f64 {
+        #[allow(clippy::cast_precision_loss)]
+        match quantity {
+            Quantity::Unset => 0.0,
+            Quantity::Time => self.time,
+            Quantity::Tokens(p) => self.marking.get(p).unwrap_or(0) as f64,
+            Quantity::Ended(t) => {
+                let copies = self.transitions.copies(t.0 as usize);
+                self.ends[copies].iter().sum::<u64>() as f64
+            }
+        }
+    }
+
+    /// Whether `condition` is true now.
+    #[must_use]
+    pub fn meets(&self, condition: &Group) -> bool {
+        condition.holds(&|quantity| self.quantity(quantity))
+    }
+
+    /// Runs until `condition` comes true, step by step (see [`Simulation::step`]), so that a
+    /// state that lasts no time is seen too, but not past time `end`. A comparison with the time
+    /// is met at that very moment, not at the next event.
+    ///
+    /// The condition comes true when it was false before: `was_false` keeps that between calls.
+    /// Give false at first to go to the next time it comes true, true to stop at once if it is.
+    ///
+    /// # Errors
+    /// See [`SimError`].
+    pub fn run_until_true(
+        &mut self,
+        condition: &Group,
+        was_false: &mut bool,
+        end: f64,
+        registry: &ArcKindRegistry,
+        max_steps: u64,
+    ) -> Result<Sought, SimError> {
+        // The moments at which a comparison with the time may change, and just after them.
+        let mut moments = Vec::new();
+        condition.each(&mut |test| {
+            if test.what == Quantity::Time {
+                moments.extend([test.value, test.value.next_up()]);
+            }
+        });
+        moments.retain(|&m| m <= end);
+        moments.sort_by(f64::total_cmp);
+        let mut came_true = |run: &Self| {
+            let now = run.meets(condition);
+            let came = now && *was_false;
+            *was_false |= !now;
+            came
+        };
+        if came_true(self) {
+            return Ok(Sought::Found);
+        }
+        for _ in 0..max_steps {
+            if self.phase == Phase::Starting && self.candidates(registry)?.is_empty() {
+                // Nothing more happens before `next`.
+                let next = self.next_time().unwrap_or(f64::INFINITY);
+                for &moment in &moments {
+                    if moment > self.time && moment < next {
+                        self.advance_to(moment);
+                        if came_true(self) {
+                            return Ok(Sought::Found);
+                        }
+                    }
+                }
+                if next > end {
+                    self.advance_to(end);
+                    return Ok(Sought::End);
+                }
+            }
+            self.step(registry)?;
+            if came_true(self) {
+                return Ok(Sought::Found);
+            }
+        }
+        Ok(Sought::More)
     }
 
     /// Does the next single thing: starts one firing, or ends one, moving the clock on when
@@ -797,9 +890,83 @@ impl Simulation {
 
 #[cfg(test)]
 mod tests {
-    use petri_core::Delay;
+    use petri_core::{Condition, Delay, Sign, Test};
 
     use super::*;
+
+    fn all(tests: &[(Quantity, Sign, f64)]) -> Group {
+        let test = |&(what, sign, value)| Condition::Test(Test { what, sign, value });
+        Group {
+            any: false,
+            of: tests.iter().map(test).collect(),
+        }
+    }
+
+    /// The token is in P0 for no time, at 0, 5, 10…, and in P1 for none, at 2, 7, 12….
+    #[test]
+    fn a_run_stops_where_a_condition_comes_true() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (net, t0, t1) = cycle();
+        let mut run = Simulation::new(&net, &registry, 1).unwrap();
+        let mut seek = |condition: &Group, end: f64, at_once: bool| {
+            let mut was_false = at_once;
+            loop {
+                match run.run_until_true(condition, &mut was_false, end, &registry, 1) {
+                    Ok(Sought::More) => {}
+                    other => return (other.unwrap(), run.time()),
+                }
+            }
+        };
+        let in_p1 = all(&[(Quantity::Tokens(PlaceId(1)), Sign::Equal, 1.0)]);
+        let start = all(&[(Quantity::Tokens(PlaceId(0)), Sign::Equal, 1.0)]);
+        assert_eq!(seek(&start, 100.0, true), (Sought::Found, 0.0));
+        assert_eq!(seek(&in_p1, 100.0, false), (Sought::Found, 2.0));
+        assert_eq!(seek(&in_p1, 100.0, false), (Sought::Found, 7.0), "the next");
+        let ended = all(&[
+            (Quantity::Ended(t0), Sign::AtLeast, 3.0),
+            (Quantity::Ended(t1), Sign::AtLeast, 3.0),
+        ]);
+        assert_eq!(seek(&ended, 100.0, false), (Sought::Found, 15.0));
+        // Between events (17 and 20), at the moment itself.
+        let time = all(&[
+            (Quantity::Time, Sign::AtLeast, 18.5),
+            (Quantity::Ended(t0), Sign::Equal, 4.0),
+        ]);
+        assert_eq!(seek(&time, 100.0, false), (Sought::Found, 18.5));
+        let after = all(&[(Quantity::Time, Sign::More, 19.0)]);
+        assert_eq!(
+            seek(&after, 100.0, false),
+            (Sought::Found, 19.0_f64.next_up())
+        );
+        let never = all(&[(Quantity::Tokens(PlaceId(1)), Sign::AtLeast, 2.0)]);
+        assert_eq!(seek(&never, 30.0, false), (Sought::End, 30.0));
+        assert_eq!(run.quantity(Quantity::Ended(t1)), 6.0);
+    }
+
+    /// Looking for a condition changes nothing in what happens.
+    #[test]
+    fn a_run_wound_on_is_the_same_run() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (mut net, t0, t1) = cycle();
+        for t in [t0, t1] {
+            net.transitions[t.0 as usize].delay = Delay::Exponential { mean: 1.0 };
+        }
+        let mut plain = Simulation::new(&net, &registry, 7).unwrap();
+        plain.run_until(200.0, &registry).unwrap();
+        let mut wound = Simulation::new(&net, &registry, 7).unwrap();
+        let time = all(&[(Quantity::Time, Sign::Equal, 50.0)]);
+        for _ in 0..2 {
+            let mut was_false = false;
+            wound
+                .run_until_true(&time, &mut was_false, 200.0, &registry, u64::MAX)
+                .unwrap();
+        }
+        let (a, b) = (plain.statistics(), wound.statistics());
+        for (a, b) in a.transitions.iter().zip(&b.transitions) {
+            assert_eq!(a.ends, b.ends);
+            assert!(close(a.busy, b.busy));
+        }
+    }
 
     fn constant(net: &mut Net, t: TransitionId, value: f64) {
         net.transitions[t.0 as usize].delay = Delay::Constant { value };

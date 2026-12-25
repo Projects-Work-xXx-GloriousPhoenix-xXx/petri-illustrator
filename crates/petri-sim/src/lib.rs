@@ -8,7 +8,7 @@ mod rng;
 mod tree;
 
 pub use engine::{
-    Event, EventKind, PlaceCopies, PlaceStats, Range, SimError, Simulation, Statistics,
+    Event, EventKind, PlaceCopies, PlaceStats, Range, SimError, Simulation, Sought, Statistics,
     TransitionCopies, TransitionStats,
 };
 pub use tree::{After, OMEGA, ReachabilityTree, TreeNode};
