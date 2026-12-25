@@ -720,7 +720,36 @@ impl App {
             return;
         }
         let items = std::mem::take(&mut self.selection);
+        let links: Vec<PlaceId> = (items.iter())
+            .filter_map(|s| match *s {
+                Selection::Link(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        if let Some(&p) = links.iter().find(|&&p| !self.may_unlink(p)) {
+            let name = self.net.qualified_place_name(p);
+            self.selection = items;
+            self.error(trf!(
+                "The link to {name} is made in the template: delete it there.",
+                name
+            ));
+            return;
+        }
+        if let [p] = links[..] {
+            self.info(trf!(
+                "Link deleted: {name} is a place of its own now.",
+                name = self.net.place_name(p).to_owned()
+            ));
+        }
+        // Where an input is connected is the instance's own.
+        self.expected |= !links.is_empty();
         diagram::delete_all(&mut self.net, &items);
+    }
+
+    /// Whether the link of reference place `p` can be taken apart here: not one inside an
+    /// instance, which its template makes, but where an input of an instance is connected.
+    fn may_unlink(&self, p: PlaceId) -> bool {
+        crate::templates::may_unlink(&self.net, p)
     }
 
     /// Keeps instances what their templates say: after an edit of a template, its instances
@@ -1972,6 +2001,8 @@ impl App {
             self.select(Some(Selection::Link(changed)));
             return;
         }
+        let may_unlink = self.may_unlink(reference);
+        let mut delete = false;
         let view = self.net.view;
         let route = self.net.places[reference.0 as usize].line.route_mut(view);
         ui.horizontal(|ui| {
@@ -1988,7 +2019,18 @@ impl App {
             {
                 (route.from, route.to) = (None, None);
             }
+            delete = (ui.add_enabled(may_unlink, egui::Button::new(tr("Delete link"))))
+                .on_hover_text(tr(
+                    "The two places are no longer one: the reference place becomes a place of its \
+                     own, without tokens",
+                ))
+                .on_disabled_hover_text(tr("This link is made in the template: delete it there"))
+                .clicked();
         });
+        if delete {
+            self.delete_selection();
+            return;
+        }
         ui.label(
             RichText::new(tr(
                 "Drag the line to bend it; drag a bend to move it, double-click it to take it \

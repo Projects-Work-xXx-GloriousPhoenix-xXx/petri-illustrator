@@ -495,6 +495,23 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("another object…", "інший об’єкт…"),
     ("Petri object", "Петрі-об’єкт"),
+    ("Delete link", "Видалити зв’язок"),
+    (
+        "The two places are no longer one: the reference place becomes a place of its own, without tokens",
+        "Дві позиції більше не є однією: позиція-посилання стає окремою позицією без маркерів",
+    ),
+    (
+        "This link is made in the template: delete it there",
+        "Цей зв’язок створено в шаблоні: видаліть його там",
+    ),
+    (
+        "The link to {name} is made in the template: delete it there.",
+        "Зв’язок із {name} створено в шаблоні: видаліть його там.",
+    ),
+    (
+        "Link deleted: {name} is a place of its own now.",
+        "Зв’язок видалено: {name} тепер окрема позиція.",
+    ),
     ("Inside", "Усередині"),
     ("Count", "Кількість"),
     (

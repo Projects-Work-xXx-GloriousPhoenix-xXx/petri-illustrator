@@ -464,6 +464,48 @@ fn join(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
     }
 }
 
+/// Takes the link of reference place `p` apart: it becomes a place of its own, without tokens,
+/// called as it was. The reference places whose lines go to it stand for it from now on, so what
+/// was drawn joined with it stays so. The reverse of linking two places.
+pub(crate) fn unlink(net: &mut Net, p: PlaceId) {
+    let target = net.resolve(p);
+    if target == p {
+        return;
+    }
+    let through = |net: &Net, mut at: PlaceId| {
+        for _ in 0..net.places.len() {
+            match net.link_end(at) {
+                Some(next) if next == p => return true,
+                Some(next) => at = next,
+                None => break,
+            }
+        }
+        false
+    };
+    let followers: Vec<usize> = (0..net.places.len())
+        .filter(|&i| place_id(i) != p && net.resolve(place_id(i)) == target)
+        .filter(|&i| through(net, place_id(i)))
+        .collect();
+    let name = net.place_name(p).to_owned();
+    let original = net.places[target.0 as usize].name.clone();
+    for i in followers {
+        let place = &mut net.places[i];
+        // One called as the place it stood for keeps that name.
+        if place.name.trim().is_empty() && original != name {
+            place.name.clone_from(&original);
+        }
+        place.reference = Some(p);
+        place.line.to = place.line.to.filter(|&to| to != p);
+    }
+    let place = &mut net.places[p.0 as usize];
+    place.reference = None;
+    place.line = petri_core::LinkLine::default();
+    place.name = name;
+    place.initial_tokens = 0;
+    place.tokens_symbol = None;
+    crate::views::part(net, p);
+}
+
 /// Pairs of a transition `mine` holds and another one that takes tokens from the same place (the
 /// same through reference places too): they may compete.
 fn rivals(net: &Net, mine: impl Fn(TransitionId) -> bool) -> Vec<(TransitionId, TransitionId)> {
@@ -955,7 +997,13 @@ pub(crate) fn delete_all(net: &mut Net, items: &[Selection]) {
                     .map(|i| ObjectId(u32::try_from(i).unwrap_or(u32::MAX)))
                     .filter(|&x| net.within(x, o)),
             ),
-            Selection::Node(_) | Selection::Link(_) => {}
+            // The nodes stay; no id shifts.
+            Selection::Link(p) => {
+                if (p.0 as usize) < net.places.len() {
+                    unlink(net, p);
+                }
+            }
+            Selection::Node(_) => {}
         }
     }
     // Highest index first, so that removing one does not shift the ones still to remove.

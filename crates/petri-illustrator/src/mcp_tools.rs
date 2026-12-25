@@ -157,6 +157,7 @@ fn tools() -> Vec<Tool> {
 - add_object {key?, name?, members?, priority?, parent?, count?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
 - link {reference, place}: makes a reference place stand for another place. Between two places that are one place already, draws the line of the link from one to the other (get_model: line_to).\n\
+- unlink {reference}: takes a link apart: the reference place becomes a place of its own, without tokens (an input of an instance: not connected).\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
 - rename_model {name}\n\
 - arrange {items?}: lays out the nodes (all of the net without items; objects count with all their members) left to right along the flow, on the grid; Petri objects as whole blocks, instances keeping their template's shape. Moves nothing else.\n\
@@ -1471,6 +1472,19 @@ fn apply(
                 | diagram::Link::Already => {}
             }
         }
+        "unlink" => {
+            let p = diagram::place_id(batch.place(net, required(op, "reference")?)?);
+            if net.resolve(p) == p {
+                return Err(format!("p{} is not a reference place", p.0));
+            }
+            if !crate::templates::may_unlink(net, p) {
+                return Err(format!(
+                    "the link of p{} is made in its template: change the template",
+                    p.0
+                ));
+            }
+            diagram::unlink(net, p);
+        }
         "duplicate_object" => {
             let o = batch.object(net, required(op, "object")?)?;
             #[allow(clippy::cast_possible_truncation)]
@@ -2701,6 +2715,60 @@ mod tests {
         }))
         .unwrap();
         app
+    }
+
+    #[test]
+    fn a_link_can_be_taken_apart() {
+        let mut app = built();
+        let model = app.document();
+        let r = (0..model.places.len())
+            .find(|&i| model.places[i].reference.is_some())
+            .unwrap();
+        let p = diagram::place_id(r);
+        let queue = model.resolve(p);
+
+        // In the window: Delete with the line selected.
+        app.net.places[r]
+            .layouts
+            .set(petri_core::View::Net, Some([0.0, 0.0]));
+        app.net.places[queue.0 as usize]
+            .layouts
+            .set(petri_core::View::Net, Some([0.0, 0.0]));
+        app.selection = vec![crate::diagram::Selection::Link(p)];
+        app.delete_selection();
+        assert_eq!(app.net.places.len(), model.places.len());
+        let place = &app.net.places[r];
+        assert_eq!((place.reference, place.name.as_str()), (None, "Queue"));
+        // It does not hide its former place in the view of the net.
+        assert_eq!(place.layouts.get(petri_core::View::Net), Some([0.0, 100.0]));
+        app.net.validate(&app.registry).unwrap();
+
+        // By an assistant, and a second one whose line goes to the first: they stay together.
+        let mut app = built();
+        let second = diagram::add_reference(&mut app.net, queue, None);
+        assert_eq!(app.net.draw_link(second, p), Some(second));
+        let args = json!({ "operations": [{ "op": "unlink", "reference": format!("p{r}") }] });
+        call(&mut app, "edit_model", args.clone()).unwrap();
+        let net = app.document();
+        assert_eq!(net.places[r].reference, None);
+        assert_eq!(net.places[second.0 as usize].reference, Some(p));
+        assert_eq!(net.link_end(second), Some(p));
+        assert!(
+            call(&mut app, "edit_model", args)
+                .unwrap_err()
+                .contains("not a reference")
+        );
+
+        // An input of an instance is left unconnected; the instance stays as its template.
+        let mut app = built();
+        call(&mut app, "make_template", json!({ "object": "o0" })).unwrap();
+        app.selection = vec![crate::diagram::Selection::Link(p)];
+        app.delete_selection();
+        let mut net = app.document();
+        assert!(unconnected_input(&net, r));
+        crate::templates::derive_all(&mut net);
+        assert!(unconnected_input(&net, r));
+        assert_eq!(net.places.len(), model.places.len());
     }
 
     /// 200 generators as one object: drawn so, kept by a copy and a file, and run all.
