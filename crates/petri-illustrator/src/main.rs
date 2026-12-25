@@ -18,6 +18,7 @@ mod labels;
 mod layout;
 mod links;
 mod mcp;
+mod mcp_analysis;
 mod mcp_script;
 mod mcp_tools;
 mod new_ui;
