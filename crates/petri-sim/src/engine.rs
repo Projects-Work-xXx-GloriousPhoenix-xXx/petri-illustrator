@@ -18,7 +18,7 @@
 //!   net it gave: its markings, firings and statistics are of all the copies of a node together.
 
 use petri_core::{
-    Arc, ArcKind, ArcKindRegistry, Direction, Error, Marking, Net, PlaceId, TransitionId,
+    Arc, ArcKind, ArcKindRegistry, Direction, Error, Marking, Net, ObjectId, PlaceId, TransitionId,
 };
 
 use crate::copies::{Expanded, MOST_NODES, Origins, expand};
@@ -318,6 +318,25 @@ impl Simulation {
     #[must_use]
     pub fn marking(&self) -> &Marking {
         &self.marking
+    }
+
+    /// The marking as one copy of each object sees it: `chosen` gives which copy of an object,
+    /// from 0. A place that is one for all the copies has all its tokens.
+    #[must_use]
+    pub fn marking_in(&self, chosen: &dyn Fn(ObjectId) -> u32) -> Marking {
+        let tokens = self.tokens.as_slice();
+        Marking::new(
+            (0..self.places.len())
+                .map(|i| self.places.within(i, chosen).map_or(0, |copy| tokens[copy]))
+                .collect(),
+        )
+    }
+
+    /// How many firings of `t` are in progress in one copy of its object (see
+    /// [`Simulation::marking_in`]).
+    #[must_use]
+    pub fn firing_count_in(&self, t: TransitionId, chosen: &dyn Fn(ObjectId) -> u32) -> usize {
+        (self.transitions.within(t.0 as usize, chosen)).map_or(0, |copy| self.firings[copy].len())
     }
 
     /// The firings in progress of all copies of `t`.
@@ -1297,6 +1316,14 @@ mod tests {
         sim.step(&registry).unwrap();
         assert_eq!(sim.marking().as_slice(), [199, 0, 0, 1]);
         assert_eq!(sim.firing_count(TransitionId(0)), 1);
+        // One camera at a time: one of them has started.
+        let started = |k: u32| {
+            let marking = sim.marking_in(&|_| k);
+            let firing = sim.firing_count_in(TransitionId(0), &|_| k);
+            assert_eq!(marking.as_slice()[0], if firing == 1 { 0 } else { 1 });
+            firing
+        };
+        assert_eq!((0..200).map(started).sum::<usize>(), 1);
         sim.run_until(100.0, &registry).unwrap();
         assert_eq!(sim.firing_count(TransitionId(0)), 200);
         assert_eq!(sim.held_tokens(TransitionId(0)), 200);

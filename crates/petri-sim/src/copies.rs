@@ -18,17 +18,19 @@ pub(crate) struct Origins {
     of: Vec<u32>,
     /// For each node, its first copy; and the number of all copies at the end.
     first: Vec<usize>,
+    /// For each node, the counted objects it is copied with, outermost first, and their counts.
+    around: Vec<Vec<(ObjectId, u32)>>,
 }
 
 impl Origins {
-    fn new(counts: &[usize]) -> Self {
+    fn new(counts: &[usize], around: Vec<Vec<(ObjectId, u32)>>) -> Self {
         let mut of = Vec::new();
         let mut first = vec![0];
         for (i, &n) in counts.iter().enumerate() {
             of.extend(std::iter::repeat_n(crate::id(i), n));
             first.push(of.len());
         }
-        Self { of, first }
+        Self { of, first, around }
     }
 
     pub(crate) fn of(&self, copy: usize) -> usize {
@@ -41,6 +43,15 @@ impl Origins {
             (Some(&a), Some(&b)) => a..b,
             _ => 0..0,
         }
+    }
+
+    /// The copy of node `i` in the copies of the objects around it that `chosen` gives, from 0
+    /// (the last one of an object that has fewer).
+    pub(crate) fn within(&self, i: usize, chosen: &dyn Fn(ObjectId) -> u32) -> Option<usize> {
+        let number = self.around.get(i)?.iter().fold(0, |k, &(o, count)| {
+            k * count as usize + chosen(o).min(count - 1) as usize
+        });
+        self.copies(i).nth(number)
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -122,8 +133,27 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
     if nodes > MOST_NODES.max(net.places.len() + net.transitions.len()) {
         return None;
     }
-    let places = Origins::new(&place_counts);
-    let transitions = Origins::new(&transition_counts);
+    let counted_in = |path: &[ObjectId]| -> Vec<(ObjectId, u32)> {
+        path.iter()
+            .map(|&o| (o, net.objects[o.0 as usize].count))
+            .filter(|&(_, count)| count > 1)
+            .collect()
+    };
+    let places = Origins::new(
+        &place_counts,
+        (net.places.iter().zip(&depth))
+            .map(|(p, &depth)| match p.reference {
+                Some(_) => Vec::new(),
+                None => counted_in(&path_of(p.object)[..depth]),
+            })
+            .collect(),
+    );
+    let transitions = Origins::new(
+        &transition_counts,
+        (net.transitions.iter())
+            .map(|t| counted_in(path_of(t.object)))
+            .collect(),
+    );
 
     let mut full = Net::new(net.name.clone());
     full.objects.clone_from(&net.objects);
@@ -207,6 +237,13 @@ mod tests {
         assert_eq!(places_of(5), [0, 2, 8, 8]);
         assert_eq!(full.transitions.number(4), Some(5));
         assert_eq!(full.places.number(0), None);
+        // The third cashier of the second bank, that bank's till, and the one queue.
+        let chosen = |o: ObjectId| if o == bank { 1 } else { 2 };
+        assert_eq!(full.transitions.within(0, &chosen), Some(5));
+        assert_eq!(full.places.within(2, &chosen), Some(8));
+        assert_eq!(full.places.within(1, &chosen), Some(2));
+        assert_eq!(full.places.within(0, &chosen), Some(0));
+        assert_eq!(full.transitions.within(0, &|_| 99), Some(5));
 
         // The same model with the shared places drawn inside the objects that use them.
         net.objects[bank.0 as usize].count = u32::MAX;

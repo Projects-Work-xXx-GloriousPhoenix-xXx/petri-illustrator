@@ -1406,6 +1406,11 @@ impl App {
                 let sep = if priority.is_empty() { "" } else { ", " };
                 priority = format!("{template}{sep}{priority}");
             }
+            if self.mode == Mode::Simulate && object.count > 1 {
+                let copy = trf!("copy {n}", n = self.sim.copy(&self.net, frame.object));
+                let sep = if priority.is_empty() { "" } else { ", " };
+                priority = format!("{priority}{sep}{copy}");
+            }
             if frame.collapsed {
                 painter.rect(
                     rect,
@@ -1648,6 +1653,11 @@ impl App {
         } else {
             Vec::new()
         };
+        let running = if self.mode == Mode::Simulate {
+            self.sim.marking()
+        } else {
+            None
+        };
         // Places that reference places stand for.
         let shared: std::collections::HashSet<petri_core::PlaceId> =
             self.net.places.iter().filter_map(|p| p.reference).collect();
@@ -1705,9 +1715,8 @@ impl App {
                         Mode::Edit if self.textbook && reference => 0,
                         Mode::Edit => self.net.places[id.0 as usize].initial_tokens,
                         Mode::Play => self.marking.get(id).unwrap_or(0),
-                        Mode::Simulate => self
-                            .sim
-                            .marking()
+                        Mode::Simulate => running
+                            .as_ref()
                             .map_or(self.net.places[id.0 as usize].initial_tokens, |m| {
                                 m.get(id).unwrap_or(0)
                             }),
@@ -1781,10 +1790,14 @@ impl App {
     /// The dynamic priority of `t` in the marking shown, while running and if an arc gives it
     /// one. It decides a conflict before the static priority.
     fn dynamic_priority(&self, t: TransitionId) -> Option<i64> {
+        let running;
         let marking = match self.mode {
             Mode::Edit => return None,
             Mode::Play => &self.marking,
-            Mode::Simulate => self.sim.marking()?,
+            Mode::Simulate => {
+                running = self.sim.marking()?;
+                &running
+            }
         };
         let weighs = self.net.arcs.iter().any(|a| {
             a.transition == t

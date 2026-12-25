@@ -734,6 +734,13 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Для об’єкта ×N рядок показує всі копії разом, а рядок під ним — одну копію: середнє, а в дужках найменше й найбільше.",
     ),
     ("one copy", "одна копія"),
+    ("copy {n}", "копія {n}"),
+    ("of {count}", "з {count}"),
+    ("Copy on the canvas", "Копія на схемі"),
+    (
+        "Of an object ×N the canvas shows one copy, as in Edit mode: its own tokens and firings. The run has them all",
+        "З об’єкта ×N на схемі показано одну копію, як і в режимі редагування: її власні маркери й спрацювання. В імітації працюють усі",
+    ),
     ("Now", "Зараз"),
     ("Mean", "Сер."),
     ("Transitions", "Переходи"),
