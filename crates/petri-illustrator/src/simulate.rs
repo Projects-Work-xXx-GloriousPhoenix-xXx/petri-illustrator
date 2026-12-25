@@ -218,8 +218,9 @@ impl SimPanel {
                 EventKind::End => tr("ends"),
                 EventKind::Interrupt => tr("is interrupted"),
             };
+            let copy = event.copy.map_or(String::new(), |n| format!(" #{n}"));
             self.trace
-                .push(format!("{:>10.3}  {name} {what}", event.time));
+                .push(format!("{:>10.3}  {name}{copy} {what}", event.time));
         }
         if self.trace.len() > TRACE_LIMIT {
             self.trace.drain(..self.trace.len() - TRACE_LIMIT);
@@ -294,6 +295,16 @@ impl SimPanel {
             ))
             .weak(),
         );
+        if net.objects.iter().any(|o| o.count > 1) {
+            ui.label(
+                RichText::new(tr(
+                    "Of an object ×N a row is for all its copies together; the one below it is \
+                     for one copy: the mean and, in brackets, the least and the most.",
+                ))
+                .weak()
+                .small(),
+            );
+        }
         ui.separator();
 
         ui.strong(tr("Places"));
@@ -311,11 +322,19 @@ impl SimPanel {
             for i in rows {
                 let now = run.marking().as_slice().get(i).copied().unwrap_or(0);
                 let s = stats.places.get(i).copied().unwrap_or_default();
-                ui.label(net.qualified_place_name(crate::diagram::place_id(i)));
+                let place = &net.places[i];
+                ui.label(counted_name(net, place.object, &place.name));
                 ui.label(now.to_string());
                 ui.label(format!("{:.4}", s.mean));
                 ui.label(s.max.to_string());
                 ui.end_row();
+                if let Some(c) = s.copies {
+                    each(ui);
+                    ui.label("");
+                    ui.weak(spread(s.mean, c.count, c.mean, 4));
+                    ui.weak(c.max.to_string());
+                    ui.end_row();
+                }
             }
         });
         ui.separator();
@@ -336,11 +355,20 @@ impl SimPanel {
                 rows.sort_by_key(|&i| net.transitions[i].object);
                 for i in rows {
                     let s = stats.transitions.get(i).copied().unwrap_or_default();
-                    ui.label(net.qualified_transition_name(crate::diagram::transition_id(i)));
+                    let transition = &net.transitions[i];
+                    ui.label(counted_name(net, transition.object, &transition.name));
                     ui.label(format!("{:.4}", s.busy));
                     ui.label(s.ends.to_string());
                     ui.label(s.interrupts.to_string());
                     ui.end_row();
+                    if let Some(c) = s.copies {
+                        each(ui);
+                        ui.weak(spread(s.busy, c.count, c.busy, 4));
+                        #[allow(clippy::cast_precision_loss)]
+                        ui.weak(spread(s.ends as f64, c.count, c.ends, 1));
+                        ui.label("");
+                        ui.end_row();
+                    }
                 }
             });
         ui.separator();
@@ -353,6 +381,27 @@ impl SimPanel {
                 }
             });
     }
+}
+
+/// The name of a node of `object` in the statistics: with how many there are of the objects
+/// around it, `Camera ×200.Ready`.
+fn counted_name(net: &Net, object: Option<petri_core::ObjectId>, name: &str) -> String {
+    match object {
+        Some(o) => format!("{}.{name}", net.object_label(o)),
+        None => name.to_owned(),
+    }
+}
+
+/// The head of the row for one copy.
+fn each(ui: &mut egui::Ui) {
+    ui.weak(format!("    {}", tr("one copy")));
+}
+
+/// The mean over `count` copies of a value that is `total` in all, and its range among them.
+fn spread(total: f64, count: u32, range: petri_sim::Range, decimals: usize) -> String {
+    let mean = total / f64::from(count.max(1));
+    let petri_sim::Range { least, most } = range;
+    format!("{mean:.decimals$} ({least:.decimals$}–{most:.decimals$})")
 }
 
 /// The delay of a transition: the law and its parameters.

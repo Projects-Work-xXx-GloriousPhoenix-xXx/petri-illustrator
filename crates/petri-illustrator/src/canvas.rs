@@ -1381,6 +1381,7 @@ impl App {
         let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
         for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
             let object = &self.net.objects[frame.object.0 as usize];
+            let name = object.label();
             let selected = self.is_selected(Selection::Object(frame.object));
             let color = if selected {
                 palette.accent
@@ -1434,7 +1435,7 @@ impl App {
                 if let Some(texts) = texts.as_deref_mut() {
                     // For a picture: SVG text, centred whatever font draws it.
                     let at = middle + Vec2::new(0.0, 4.5 - up);
-                    texts.push(Text::new(at, object.name.clone(), 13.0, Anchor::Middle));
+                    texts.push(Text::new(at, name.clone(), 13.0, Anchor::Middle));
                     if !priority.is_empty() {
                         let mut kind = Text::new(
                             middle + Vec2::new(0.0, 14.0),
@@ -1450,7 +1451,7 @@ impl App {
                 painter.text(
                     middle - Vec2::new(0.0, up),
                     Align2::CENTER_CENTER,
-                    &object.name,
+                    &name,
                     font.clone(),
                     palette.ink,
                 );
@@ -1476,22 +1477,22 @@ impl App {
                     // For a picture: the name and the template in one line of SVG text, so
                     // that a wider font does not run them together.
                     let at = Pos2::new(title.min.x + pad, title.center().y + 4.5);
-                    let mut name = Text::new(at, object.name.clone(), 13.0, Anchor::Start);
-                    name.color = if selected {
+                    let mut heading = Text::new(at, name.clone(), 13.0, Anchor::Start);
+                    heading.color = if selected {
                         palette.accent
                     } else {
                         palette.ink
                     };
                     if !priority.is_empty() {
-                        name.suffix = Some((priority, 10.5, palette.weak));
+                        heading.suffix = Some((priority, 10.5, palette.weak));
                     }
-                    texts.push(name);
+                    texts.push(heading);
                     continue;
                 }
                 let left = painter.text(
                     Pos2::new(title.min.x + pad, title.center().y),
                     Align2::LEFT_CENTER,
-                    &object.name,
+                    &name,
                     font.clone(),
                     if selected {
                         palette.accent

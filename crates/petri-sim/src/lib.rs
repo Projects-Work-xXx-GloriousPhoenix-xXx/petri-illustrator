@@ -2,12 +2,21 @@
 //! event-driven [`Simulation`] with delays, hold arcs, multi-channel transitions, Petri objects,
 //! statistics and seeded random choice.
 
+mod copies;
 mod engine;
 mod rng;
 
-pub use engine::{Event, EventKind, PlaceStats, SimError, Simulation, Statistics, TransitionStats};
+pub use engine::{
+    Event, EventKind, PlaceCopies, PlaceStats, Range, SimError, Simulation, Statistics,
+    TransitionCopies, TransitionStats,
+};
 
 use petri_core::{ArcKindRegistry, Error, Marking, Net, TransitionId};
+
+/// An index as the number of an id.
+pub(crate) fn id(i: usize) -> u32 {
+    u32::try_from(i).unwrap_or(u32::MAX)
+}
 
 /// Transitions enabled in `marking`, most preferred first: by the priority of their Petri object,
 /// then by dynamic priority, then by static priority, then by id. Ties after the priorities are to be broken at random by the engine.

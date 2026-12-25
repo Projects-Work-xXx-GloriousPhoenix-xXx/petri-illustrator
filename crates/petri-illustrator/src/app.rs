@@ -277,6 +277,8 @@ pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 pub(crate) const LIBRARY_KEY: &str = "template-library";
 /// Storage key of the language of the interface.
 pub(crate) const LANGUAGE_KEY: &str = "language";
+/// The most copies of an object the panel gives (see [`petri_core::PetriObject::count`]).
+const MOST_COPIES: u32 = 10_000;
 /// The language of the captions in exported pictures, once chosen.
 pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
 
@@ -2139,7 +2141,28 @@ impl App {
             ));
             parent_picker(ui, &choices, &mut parent);
             ui.end_row();
+            ui.label(tr("Count")).on_hover_text(tr(
+                "How many of this object there are, all alike. A run has as many copies of it, \
+                 each with its own tokens and random delays",
+            ));
+            crate::tools_ui::number(
+                ui,
+                egui::DragValue::new(&mut object.count)
+                    .speed(0.1)
+                    .range(1..=MOST_COPIES),
+            );
+            ui.end_row();
         });
+        if object.count > 1 {
+            ui.label(
+                RichText::new(tr(
+                    "A place shared with other objects is one for all the copies; the tokens and \
+                     parameters shown are of one copy.",
+                ))
+                .weak()
+                .small(),
+            );
+        }
         properties_ui::group(ui, "petri-object", tr("Choice"), |ui| {
             ui.label(tr("Priority")).on_hover_text(tr(
                 "When transitions of different objects compete for a token, the object with the \
@@ -2261,6 +2284,14 @@ impl App {
     }
 
     fn play_properties(&mut self, ui: &mut egui::Ui) {
+        if self.net.objects.iter().any(|o| o.count > 1) {
+            ui.label(
+                RichText::new(tr(
+                    "The token game plays one copy of each object; the simulation runs them all.",
+                ))
+                .weak(),
+            );
+        }
         ui.heading(tr("Marking"));
         egui::Grid::new("marking").striped(true).show(ui, |ui| {
             for (i, (place, tokens)) in self

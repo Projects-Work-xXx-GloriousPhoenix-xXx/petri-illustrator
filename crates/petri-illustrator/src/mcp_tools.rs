@@ -55,6 +55,12 @@ called as its place). Arcs \
 connect a place and a transition of the same object; to use another object's place, add a \
 reference place to the object (add_reference) and draw the arc from it.
 
+Many equal objects (200 cameras, 50 users) are ONE object with a count, never copies drawn one \
+by one: update {item: o1, count: 200}. A run then has 200 copies of it, each with its own \
+tokens and its own random delays; a place it shares with something outside it is one for all \
+the copies, whichever side holds the reference. The copies are always alike; objects that \
+differ (in a parameter or in what they are linked to) are objects of their own.
+
 Templates are patterns of objects. An instance (object with a template) is kept equal to its \
 template: change the template (edit_model with template: <name>), not the instance's nodes. \
 Template parameters (delay, priority, channels, tokens, arc weight) take values per instance \
@@ -142,13 +148,13 @@ fn tools() -> Vec<Tool> {
 - add_place {key?, name?, tokens?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, values?, rotation?, bind?}: parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
+- update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, rotation?, bind?}: count: how many of an object there are, all alike (see the instructions). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
 - add_view {view}: adds a view the document does not have, starting from the layout shown, and shows it. The user chooses the views of a document: add one only when they asked for it. A document with only the net view is a plain Petri net: it can have no objects, references or templates until the objects view is added. remove_view {view}: takes a view out with its layout.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
-- add_object {key?, name?, members?, priority?, parent?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
+- add_object {key?, name?, members?, priority?, parent?, count?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
 - link {reference, place}: makes a reference place stand for another place. Between two places that are one place already, draws the line of the link from one to the other (get_model: line_to).\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
@@ -220,6 +226,7 @@ fn tools() -> Vec<Tool> {
                         "x": { "type": "number" },
                         "y": { "type": "number" },
                         "name": { "type": "string" },
+                        "count": { "type": "integer", "minimum": 1, "description": "How many of it there are, all alike (as edit_model update count)." },
                         "values": { "type": "object", "description": "Parameter values by parameter name." },
                         "rotation": { "type": "number", "description": "Degrees clockwise to turn the template's layout (as edit_model update rotation)." },
                         "into": { "type": "string", "description": "A template of the net to place the instance in, making it a composite template; without it, the net." },
@@ -249,7 +256,7 @@ fn tools() -> Vec<Tool> {
         Tool {
             name: "simulate_model",
             title: "Simulate",
-            description: "Runs the timed simulation from the initial marking up to `time` (statistics measured after `warmup`) and returns, per place, the mean and largest number of tokens and the marking at the end; per transition, how busy it was (mean firings in progress) and how many firings ended. With runs > 1, the means and standard deviations over runs with seeds seed, seed+1, …",
+            description: "Runs the timed simulation from the initial marking up to `time` (statistics measured after `warmup`) and returns, per place, the mean and largest number of tokens and the marking at the end; per transition, how busy it was (mean firings in progress) and how many firings ended. Of an object with a count these are of all its copies together; `one_copy` gives the mean, least and most over the copies (of the last run). With runs > 1, the means and standard deviations over runs with seeds seed, seed+1, …",
             schema: || {
                 json!({
                     "type": "object",
@@ -477,6 +484,7 @@ fn describe(net: &Net) -> Value {
                 "id": format!("o{i}"),
                 "name": o.name,
                 "priority": o.priority,
+                "count": o.count,
                 "template": o.template,
                 "values": o.values,
                 "folded": o.collapsed,
@@ -824,6 +832,16 @@ fn integer(op: &Value, field: &str) -> Result<Option<i64>, String> {
     }
 }
 
+/// The `count` of an object.
+fn count(op: &Value) -> Result<Option<u32>, String> {
+    let Some(n) = integer(op, "count")? else {
+        return Ok(None);
+    };
+    (u32::try_from(n).ok().filter(|&n| n > 0))
+        .map(Some)
+        .ok_or_else(|| "`count` is a whole number from 1".to_owned())
+}
+
 fn text<'a>(op: &'a Value, field: &str) -> Option<&'a str> {
     op.get(field).and_then(Value::as_str)
 }
@@ -1125,7 +1143,7 @@ fn apply(
             let only_object_fields = op.as_object().is_some_and(|m| {
                 m.keys().all(|k| {
                     [
-                        "op", "item", "name", "priority", "folded", "values", "rotation",
+                        "op", "item", "name", "priority", "count", "folded", "values", "rotation",
                     ]
                     .contains(&k.as_str())
                 })
@@ -1221,6 +1239,9 @@ fn apply(
                     }
                     if let Some(p) = integer(op, "priority")? {
                         net.objects[i].priority = p;
+                    }
+                    if let Some(n) = count(op)? {
+                        net.objects[i].count = n;
                     }
                     if let Some(folded) = op.get("folded").and_then(Value::as_bool) {
                         net.objects[i].collapsed = folded;
@@ -1358,6 +1379,9 @@ fn apply(
             }
             if let Some(p) = integer(op, "priority")? {
                 net.objects[o.0 as usize].priority = p;
+            }
+            if let Some(n) = count(op)? {
+                net.objects[o.0 as usize].count = n;
             }
             if let Some(name) = text(op, "parent") {
                 net.objects[o.0 as usize].parent = Some(ObjectId(index(batch.object(net, name)?)));
@@ -2140,6 +2164,9 @@ impl App {
         if let Some(new_name) = text(args, "name") {
             new_name.clone_into(&mut document.objects[o].name);
         }
+        if let Some(n) = count(args)? {
+            document.objects[o].count = n;
+        }
         if let Some(degrees) = args.get("rotation").and_then(Value::as_f64) {
             #[allow(clippy::cast_possible_truncation)]
             crate::templates::rotate(&mut document, object, degrees as f32);
@@ -2204,6 +2231,9 @@ impl App {
         let object = placed.ok_or("the instance could not be placed")?;
         if let Some(new_name) = text(args, "name") {
             new_name.clone_into(&mut net.objects[object.0 as usize].name);
+        }
+        if let Some(n) = count(args)? {
+            net.objects[object.0 as usize].count = n;
         }
         let object_name = net.objects[object.0 as usize].name.clone();
         let template = &mut document.templates[outer];
@@ -2292,6 +2322,7 @@ impl App {
         let mut busy: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
         let mut ends: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
         let mut last = None;
+        let mut stats_last = petri_sim::Statistics::default();
         for run in 0..runs {
             let mut sim = petri_sim::Simulation::new(&net, &self.registry, seed + run)
                 .map_err(|e| e.to_string())?;
@@ -2317,6 +2348,7 @@ impl App {
                 ends[i].push(s.ends as f64);
             }
             last = Some(sim.marking().as_slice().to_vec());
+            stats_last = stats;
         }
         let last = last.unwrap_or_default();
         let summary = |values: &[f64]| -> Value {
@@ -2331,29 +2363,56 @@ impl App {
                 json!(round(mean))
             }
         };
+        let one_copy = |total: f64, count: u32, range: petri_sim::Range| {
+            json!({
+                "mean": round(total / f64::from(count)),
+                "least": round(range.least),
+                "most": round(range.most),
+            })
+        };
         let places: Vec<Value> = net
             .places
             .iter()
             .enumerate()
             .filter(|(_, p)| p.reference.is_none())
             .map(|(i, _)| {
-                json!({
+                let mut row = json!({
                     "id": format!("p{i}"),
                     "name": place_name(&net, i),
                     "mean_tokens": summary(&place_means[i]),
                     "max_tokens": place_max[i],
                     "tokens_at_end": last.get(i),
-                })
+                });
+                let s = stats_last.places[i];
+                if let Some(c) = s.copies {
+                    row["copies"] = json!(c.count);
+                    row["one_copy"] = json!({
+                        "mean_tokens": one_copy(s.mean, c.count, c.mean),
+                        "max_tokens": c.max,
+                    });
+                }
+                row
             })
             .collect();
         let transitions: Vec<Value> = (0..net.transitions.len())
             .map(|i| {
-                json!({
+                let mut row = json!({
                     "id": format!("t{i}"),
                     "name": transition_name(&net, i),
                     "busy": summary(&busy[i]),
                     "firings": summary(&ends[i]),
-                })
+                });
+                let s = stats_last.transitions[i];
+                if let Some(c) = s.copies {
+                    row["copies"] = json!(c.count);
+                    #[allow(clippy::cast_precision_loss)]
+                    let ends = s.ends as f64;
+                    row["one_copy"] = json!({
+                        "busy": one_copy(s.busy, c.count, c.busy),
+                        "firings": one_copy(ends, c.count, c.ends),
+                    });
+                }
+                row
             })
             .collect();
         Ok(Output::Json(json!({
@@ -2642,6 +2701,54 @@ mod tests {
         }))
         .unwrap();
         app
+    }
+
+    /// 200 generators as one object: drawn so, kept by a copy and a file, and run all.
+    #[test]
+    fn an_object_may_stand_for_many_equal_ones() {
+        let mut app = built();
+        let update = |app: &mut App, count: Value| {
+            let args = json!({ "operations": [{ "op": "update", "item": "o0", "count": count }] });
+            call(app, "edit_model", args)
+        };
+        assert!(update(&mut app, json!(0)).unwrap_err().contains("from 1"));
+        update(&mut app, json!(200)).unwrap();
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(model["objects"][0]["count"], 200);
+        assert_eq!(model["objects"][1]["count"], 1);
+
+        let run = call(&mut app, "simulate_model", json!({ "time": 100 })).unwrap();
+        let emit = &run["transitions"][0];
+        assert_eq!(
+            (&emit["copies"], &emit["busy"]),
+            (&json!(200), &json!(200.0))
+        );
+        // Each emits every 2 on average: 50 times in 100, 10 000 in all.
+        let all = emit["firings"].as_f64().unwrap();
+        assert!((all / 10_000.0 - 1.0).abs() < 0.05, "{all}");
+        let one = &emit["one_copy"]["firings"];
+        assert!(one["least"].as_f64() < one["mean"].as_f64());
+        let queue = (run["places"].as_array().unwrap().iter())
+            .find(|p| p["name"] == "Server.Queue")
+            .unwrap();
+        assert!(queue["copies"].is_null(), "one queue for all: {queue}");
+
+        let mut net = app.document();
+        let copy = diagram::duplicate_object(&mut net, ObjectId(0), Vec2::ZERO).unwrap();
+        assert_eq!(net.objects[copy.0 as usize].count, 200);
+        assert_eq!(net.objects[0].label(), "Generator ×200");
+
+        // As an object inside a template's: its instances have as many.
+        let hall = diagram::group(&mut net, &[ObjectId(0)], &[]);
+        let (_, carried) = crate::templates::from_object(&mut net, hall).unwrap();
+        assert_eq!(carried.dropped_arcs, 0);
+        crate::templates::place_instance(&mut net, 0, egui::Pos2::new(0.0, 900.0)).unwrap();
+        crate::templates::derive_all(&mut net);
+        let many = net.objects.iter().filter(|o| o.count == 200).count();
+        assert_eq!(
+            many, 3,
+            "the one, its duplicate and the one in the new instance"
+        );
     }
 
     #[test]

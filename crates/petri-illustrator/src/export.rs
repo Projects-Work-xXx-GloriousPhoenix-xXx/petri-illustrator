@@ -810,7 +810,7 @@ pub(crate) fn draw_cards(painter: &egui::Painter, net: &petri_core::Net) -> Vec<
     }
     let width_of = |o: u32| {
         let object = &net.objects[o as usize];
-        let mut w = Text::new(Pos2::ZERO, &object.name, 11.0, Anchor::Middle).width() + 40.0;
+        let mut w = Text::new(Pos2::ZERO, object.label(), 11.0, Anchor::Middle).width() + 40.0;
         for p in ports.get(&o).into_iter().flatten() {
             w = w.max(Text::new(Pos2::ZERO, p, 10.0, Anchor::Start).width() + 30.0);
         }
@@ -911,7 +911,7 @@ pub(crate) fn draw_cards(painter: &egui::Painter, net: &petri_core::Net) -> Vec<
         );
         let mut title = Text::new(
             Pos2::new(rect.center().x, rect.min.y + 41.0),
-            &object.name,
+            object.label(),
             11.0,
             Anchor::Middle,
         );
@@ -1434,8 +1434,8 @@ impl crate::app::App {
                 let name = object.name.clone();
                 // A figure has a title instead of the frame.
                 let header = match &object.template {
-                    Some(t) => vec![name.clone(), trf!("an instance of {t}", t)],
-                    None => vec![name.clone()],
+                    Some(t) => vec![object.label(), trf!("an instance of {t}", t)],
+                    None => vec![object.label()],
                 };
                 let picture =
                     self.picture(ctx, name, Some(crop), settings.textbook, !settings.textbook);

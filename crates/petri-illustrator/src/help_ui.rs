@@ -138,7 +138,9 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
          and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn \
          dashed, that stands for a place of another object, and so does a line (Arc tool) drawn \
          from a place of one object to a place of another; give it a Name of its own to call \
-         it otherwise in its object.",
+         it otherwise in its object. Many equal objects, say 200 cameras, are one object with \
+         that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with \
+         its own tokens and delays, sharing the places outside it.",
     ),
     (
         "Templates",
