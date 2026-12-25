@@ -152,7 +152,9 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
     (
         "Simulation",
         "Set the end time, warm-up and seed, then Run. Statistics show per place and \
-         transition; the Speed slider shows the run in model time, or Max for at once.",
+         transition; the Speed slider shows the run in model time, or Max for at once. Wind goes \
+         at full speed until a condition comes true, say Done ≥ 3; conditions are joined by all \
+         or any, in groups if need be, and are saved with the net.",
     ),
     (
         "Reachability tree",

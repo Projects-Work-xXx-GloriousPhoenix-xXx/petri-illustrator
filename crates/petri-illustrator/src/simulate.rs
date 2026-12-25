@@ -2,8 +2,8 @@
 
 use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
-use petri_core::{ArcKindRegistry, Delay, Marking, Net, ObjectId, TransitionId};
-use petri_sim::{EventKind, SimError, Simulation};
+use petri_core::{ArcKindRegistry, Delay, Marking, Net, ObjectId, Quantity, TransitionId};
+use petri_sim::{EventKind, SimError, Simulation, Sought};
 
 /// Events kept for the trace in the panel.
 const TRACE_LIMIT: usize = 500;
@@ -29,6 +29,11 @@ pub(crate) struct SimPanel {
     stopped: Option<String>,
     /// Whether Run is going on (a piece every frame).
     running: bool,
+    /// Whether the run goes to the net's condition, not to the end time; and whether that was
+    /// false since (see [`Simulation::run_until_true`]).
+    winding: Option<bool>,
+    /// How the last winding ended, to be told once.
+    outcome: Option<String>,
     /// How fast Run goes.
     speed: crate::speed::Speed,
     /// Whether a run at a set speed stops where firings end (View → Show every token move).
@@ -53,6 +58,8 @@ impl Default for SimPanel {
             trace: Vec::new(),
             stopped: None,
             running: false,
+            winding: None,
+            outcome: None,
             speed: crate::speed::Speed::default(),
             exact_moves: true,
             showing: 0.0,
@@ -151,7 +158,69 @@ impl SimPanel {
         self.start(net, registry)?;
         self.stopped = None;
         self.running = true;
+        self.winding = None;
         Ok(())
+    }
+
+    /// Starts running, at full speed, until the net's condition comes true (see
+    /// [`Net::stop_when`]) or to the end time. A new run stops at once if it is true at the
+    /// start; one going on, at the next time it comes true.
+    pub(crate) fn wind(&mut self, net: &Net, registry: &ArcKindRegistry) -> Result<(), SimError> {
+        let fresh = self.run.is_none();
+        self.run(net, registry)?;
+        self.showing = 0.0;
+        self.owed = 0.0;
+        self.winding = Some(fresh);
+        Ok(())
+    }
+
+    /// How the last winding ended, once.
+    pub(crate) fn take_outcome(&mut self) -> Option<String> {
+        self.outcome.take()
+    }
+
+    /// The editor of the net's condition; returns whether to wind the run on to it.
+    pub(crate) fn condition(&self, ui: &mut egui::Ui, net: &mut Net) -> bool {
+        let value = (self.run.as_ref()).map(|run| {
+            let real: Vec<_> = (0..net.places.len())
+                .map(|i| net.resolve(petri_core::PlaceId(u32::try_from(i).unwrap_or(u32::MAX))))
+                .collect();
+            move |what| {
+                run.quantity(match what {
+                    Quantity::Tokens(p) => Quantity::Tokens(real[p.0 as usize]),
+                    other => other,
+                })
+            }
+        });
+        let value = value.as_ref().map(|f| f as &dyn Fn(Quantity) -> f64);
+        crate::stop_ui::editor(ui, net, value, self.running)
+    }
+
+    /// A piece of winding, as much as fits in [`FRAME_BUDGET`].
+    fn wind_on(&mut self, net: &Net, registry: &ArcKindRegistry) -> Result<bool, SimError> {
+        let (Some(run), Some(was_false)) = (&mut self.run, &mut self.winding) else {
+            return Ok(true);
+        };
+        let condition = crate::stop_ui::resolved(net);
+        let deadline = std::time::Instant::now() + FRAME_BUDGET;
+        loop {
+            match run.run_until_true(&condition, was_false, self.end, registry, CHUNK)? {
+                Sought::More if std::time::Instant::now() < deadline => {}
+                Sought::More => return Ok(false),
+                Sought::Found => {
+                    let time = format!("{:.3}", run.time());
+                    self.outcome = Some(trf!("The condition came true at time {time}", time));
+                    return Ok(true);
+                }
+                Sought::End => {
+                    self.outcome = Some(trf!(
+                        "The condition did not come true until time {end}",
+                        end = self.end
+                    ));
+                    return Ok(true);
+                }
+            }
+        }
     }
 
     /// Does a piece of a run: `seconds` of real time at the chosen speed (at Max, as much as fits
@@ -162,6 +231,10 @@ impl SimPanel {
         registry: &ArcKindRegistry,
         seconds: f64,
     ) -> Result<bool, SimError> {
+        if self.winding.is_some() {
+            let result = self.wind_on(net, registry);
+            return self.after_piece(net, result);
+        }
         let end = self.end;
         let Some(run) = &mut self.run else {
             self.running = false;
@@ -210,6 +283,11 @@ impl SimPanel {
             }
         };
         let result = result.map(|_| run.time() >= end);
+        self.after_piece(net, result)
+    }
+
+    /// Gathers what a piece of the run did; `result` says whether it was the last one.
+    fn after_piece(&mut self, net: &Net, result: Result<bool, SimError>) -> Result<bool, SimError> {
         self.collect(net);
         match result {
             Ok(done) => {

@@ -60,7 +60,7 @@ pub(crate) struct TreeScreen {
 }
 
 /// The short names if they differ, otherwise the ones with the objects around.
-fn names(short: Vec<String>, full: Vec<String>) -> Vec<String> {
+pub(crate) fn names(short: Vec<String>, full: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::new();
     let differ = short.iter().all(|n| !n.is_empty() && seen.insert(n));
     if differ { short } else { full }

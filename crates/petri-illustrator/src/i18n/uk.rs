@@ -734,6 +734,48 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Для об’єкта ×N рядок показує всі копії разом, а рядок під ним — одну копію: середнє, а в дужках найменше й найбільше.",
     ),
     ("one copy", "одна копія"),
+    // Winding to a condition.
+    ("Wind to a condition", "Промотати до умови"),
+    (
+        "Runs at full speed and stops as soon as the condition comes true: tokens in places, ended firings of transitions, the time. States that last no time count too. Wind again to go to the next time it comes true",
+        "Іде на повній швидкості й зупиняється, щойно умова справдиться: маркери в позиціях, завершені спрацювання переходів, час. Стани, що не тривають у часі, теж ураховуються. Промотайте ще раз, щоб перейти до наступного разу, коли вона справдиться",
+    ),
+    ("Time", "Час"),
+    ("Stop when", "Зупинити, коли"),
+    ("all are true", "справджуються всі"),
+    ("any is true", "справджується будь-яка"),
+    ("Choose…", "Виберіть…"),
+    ("Tokens in a place", "Маркери в позиції"),
+    (
+        "Ended firings of a transition",
+        "Завершені спрацювання переходу",
+    ),
+    ("{name}: ended", "{name}: завершено"),
+    ("True now", "Зараз справджується"),
+    ("Not true now", "Зараз не справджується"),
+    ("+ Condition", "+ Умова"),
+    ("+ Group", "+ Група"),
+    (
+        "Conditions in brackets, joined in the other way: A and (B or C)",
+        "Умови в дужках, поєднані інакше: А і (Б або В)",
+    ),
+    ("Wind", "Промотати"),
+    (
+        "On from here until the condition comes true",
+        "Далі звідси, доки умова не справдиться",
+    ),
+    (
+        "Choose what to compare in every row first",
+        "Спершу виберіть, що порівнювати, у кожному рядку",
+    ),
+    (
+        "The condition came true at time {time}",
+        "Умова справдилася в момент {time}",
+    ),
+    (
+        "The condition did not come true until time {end}",
+        "Умова не справдилася до моменту {end}",
+    ),
     // The reachability tree.
     ("Reachability tree", "Дерево досяжності"),
     (
@@ -1259,8 +1301,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Панель «Шаблони» створює шаблон з об’єкта; екземпляри повторюють його, а параметри з позначкою «Для кожного екземпляра» мають у кожного свої значення. «Бібліотека» зберігає шаблони для всіх мереж.",
     ),
     (
-        "Set the end time, warm-up and seed, then Run. Statistics show per place and transition; the Speed slider shows the run in model time, or Max for at once.",
-        "Задайте кінцевий час, розгін і зерно, потім натисніть «Запуск». Статистику видно для кожної позиції та переходу; повзунок «Швидкість» показує запуск у модельному часі, а «Макс.» виконує його одразу.",
+        "Set the end time, warm-up and seed, then Run. Statistics show per place and transition; the Speed slider shows the run in model time, or Max for at once. Wind goes at full speed until a condition comes true, say Done ≥ 3; conditions are joined by all or any, in groups if need be, and are saved with the net.",
+        "Задайте кінцевий час, розгін і зерно, потім натисніть «Запуск». Статистику видно для кожної позиції та переходу; повзунок «Швидкість» показує запуск у модельному часі, а «Макс.» виконує його одразу. «Промотати» йде на повній швидкості, доки не справдиться умова, скажімо, Готово ≥ 3; умови поєднуються як «усі» чи «будь-яка», за потреби групами, і зберігаються разом із мережею.",
     ),
     ("AI assistants", "ШІ-асистенти"),
     (
