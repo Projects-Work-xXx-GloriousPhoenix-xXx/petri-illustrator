@@ -5,11 +5,13 @@
 mod copies;
 mod engine;
 mod rng;
+mod tree;
 
 pub use engine::{
     Event, EventKind, PlaceCopies, PlaceStats, Range, SimError, Simulation, Statistics,
     TransitionCopies, TransitionStats,
 };
+pub use tree::{After, OMEGA, ReachabilityTree, TreeNode};
 
 use petri_core::{ArcKindRegistry, Error, Marking, Net, TransitionId};
 

@@ -91,6 +91,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("Right or middle drag", "Pan"),
             ("F", "Fit the net to the window"),
             ("H", "The origin of the grid to the middle"),
+            ("Ctrl+T", "Reachability tree"),
         ],
     ),
     (
@@ -152,6 +153,14 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
         "Simulation",
         "Set the end time, warm-up and seed, then Run. Statistics show per place and \
          transition; the Speed slider shows the run in model time, or Max for at once.",
+    ),
+    (
+        "Reachability tree",
+        "View → Reachability tree (Ctrl+T) shows, over the whole window, the markings the net can \
+         come to and the transitions between them. A plus opens the states after one, a click on \
+         an open one folds them. A dashed state was seen before (a click goes there), a red one \
+         is a dead end, ω is any number of tokens. Time does not count; With priorities lets \
+         only the most preferred of competing transitions fire.",
     ),
     (
         "AI assistants",

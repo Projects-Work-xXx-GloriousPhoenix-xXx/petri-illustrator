@@ -30,6 +30,7 @@ mod templates;
 mod templates_ui;
 mod theme;
 mod tools_ui;
+mod tree_ui;
 mod views;
 
 use crate::i18n::trf;

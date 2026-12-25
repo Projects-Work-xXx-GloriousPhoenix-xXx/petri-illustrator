@@ -16,7 +16,7 @@ use crate::links::{Drawing, Handle, Hopped, Line, Port};
 /// Grid line spacing and snapping step, in diagram units.
 const GRID: f32 = 20.0;
 const SNAP: f32 = 10.0;
-const MIN_ZOOM: f32 = 0.2;
+pub(crate) const MIN_ZOOM: f32 = 0.2;
 const MAX_ZOOM: f32 = 5.0;
 /// How close the pointer must be to pick a node or an arc, in screen pixels.
 const PICK_DISTANCE: f32 = 6.0;
@@ -33,6 +33,25 @@ impl Default for View {
         Self {
             pan: Vec2::new(300.0, 250.0),
             zoom: 1.0,
+        }
+    }
+}
+
+impl View {
+    /// Zooms (Ctrl+scroll) about the pointer and scrolls, with the pointer over `response`.
+    pub(crate) fn zoom_and_scroll(&mut self, ui: &egui::Ui, response: &egui::Response) {
+        let Some(hover) = response.hover_pos() else {
+            return;
+        };
+        let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
+        if zoom != 1.0 {
+            // Keep the point under the pointer in place.
+            let origin = response.rect.min;
+            let anchor = (hover - origin - self.pan) / self.zoom;
+            self.zoom = (self.zoom * zoom).clamp(MIN_ZOOM, MAX_ZOOM);
+            self.pan = hover - origin - anchor * self.zoom;
+        } else {
+            self.pan += scroll;
         }
     }
 }
@@ -71,39 +90,39 @@ pub(crate) enum Drag {
 
 /// Converts between diagram and screen coordinates for one frame.
 #[derive(Debug, Clone, Copy)]
-struct Transform {
-    origin: Pos2,
-    view: View,
+pub(crate) struct Transform {
+    pub(crate) origin: Pos2,
+    pub(crate) view: View,
 }
 
 impl Transform {
-    fn to_screen(self, p: Pos2) -> Pos2 {
+    pub(crate) fn to_screen(self, p: Pos2) -> Pos2 {
         self.origin + self.view.pan + p.to_vec2() * self.view.zoom
     }
 
-    fn to_diagram(self, p: Pos2) -> Pos2 {
+    pub(crate) fn to_diagram(self, p: Pos2) -> Pos2 {
         ((p - self.origin - self.view.pan) / self.view.zoom).to_pos2()
     }
 
-    fn scale(self, length: f32) -> f32 {
+    pub(crate) fn scale(self, length: f32) -> f32 {
         length * self.view.zoom
     }
 }
 
 /// Colours of the canvas, taken from the current egui theme.
-struct Palette {
-    background: Color32,
-    grid: Color32,
-    ink: Color32,
+pub(crate) struct Palette {
+    pub(crate) background: Color32,
+    pub(crate) grid: Color32,
+    pub(crate) ink: Color32,
     /// Fill of a transition bar that is not highlighted.
-    bar: Color32,
+    pub(crate) bar: Color32,
     /// Whether a bar that is not highlighted gets an outline in `ink`.
-    bar_outlined: bool,
-    node_fill: Color32,
-    accent: Color32,
-    enabled: Color32,
-    preferred: Color32,
-    weak: Color32,
+    pub(crate) bar_outlined: bool,
+    pub(crate) node_fill: Color32,
+    pub(crate) accent: Color32,
+    pub(crate) enabled: Color32,
+    pub(crate) preferred: Color32,
+    pub(crate) weak: Color32,
 }
 
 impl Palette {
@@ -123,7 +142,7 @@ impl Palette {
         }
     }
 
-    fn new(visuals: &egui::Visuals) -> Self {
+    pub(crate) fn new(visuals: &egui::Visuals) -> Self {
         let dark = visuals.dark_mode;
         Self {
             background: visuals.extreme_bg_color,
@@ -164,7 +183,7 @@ impl App {
             self.view.pan = rect.size() / 2.0;
             self.home_requested = false;
         }
-        self.zoom_and_scroll(ui, &response);
+        self.view.zoom_and_scroll(ui, &response);
         let tf = Transform {
             origin: rect.min,
             view: self.view,
@@ -340,22 +359,6 @@ impl App {
         if changed {
             // The canvas was drawn before the click: draw it again with the new view.
             ui.ctx().request_repaint();
-        }
-    }
-
-    fn zoom_and_scroll(&mut self, ui: &egui::Ui, response: &egui::Response) {
-        let Some(hover) = response.hover_pos() else {
-            return;
-        };
-        let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
-        if zoom != 1.0 {
-            // Keep the point under the pointer in place.
-            let origin = response.rect.min;
-            let anchor = (hover - origin - self.view.pan) / self.view.zoom;
-            self.view.zoom = (self.view.zoom * zoom).clamp(MIN_ZOOM, MAX_ZOOM);
-            self.view.pan = hover - origin - anchor * self.view.zoom;
-        } else {
-            self.view.pan += scroll;
         }
     }
 
