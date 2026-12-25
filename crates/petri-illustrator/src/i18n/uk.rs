@@ -734,6 +734,22 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Для об’єкта ×N рядок показує всі копії разом, а рядок під ним — одну копію: середнє, а в дужках найменше й найбільше.",
     ),
     ("one copy", "одна копія"),
+    // The code of an object.
+    (
+        "File → Code (also in the menu of the canvas) shows the function in Rust that builds the selected Petri object with petri-core, the library of this program: its places, transitions, input and output arcs. Places it shares with other objects and the parameters are its arguments. With nothing selected it is the function of the whole net.",
+        "Файл → Код (також у меню полотна) показує функцію мовою Rust, що будує виділений петрі-об’єкт за допомогою petri-core, бібліотеки цієї програми: його позиції, переходи, вхідні та вихідні дуги. Позиції, спільні з іншими об’єктами, і параметри є її аргументами. Якщо нічого не виділено, це функція всієї мережі.",
+    ),
+    ("Code", "Код"),
+    (
+        "The function in Rust that builds the selected object, or the whole net",
+        "Функція мовою Rust, що будує виділений об’єкт або всю мережу",
+    ),
+    ("The whole net", "Уся мережа"),
+    (
+        "Rust, for {library}, the library of this program.",
+        "Rust, для {library}, бібліотеки цієї програми.",
+    ),
+    ("The code is copied.", "Код скопійовано."),
     // Winding to a condition.
     ("Wind to a condition", "Промотати до умови"),
     (

@@ -157,6 +157,8 @@ pub(crate) struct App {
     pub(crate) library: Vec<petri_core::Template>,
     /// The export window.
     pub(crate) export: crate::export::Settings,
+    /// The window with code, when it is open.
+    pub(crate) code: Option<crate::code::Shown>,
     /// An export writing its files.
     pub(crate) export_job: Option<crate::export::Job>,
     /// Drawing a picture in the style of the coursework figures.
@@ -232,6 +234,7 @@ impl Default for App {
             canvas_center: None,
             library: Vec::new(),
             export: crate::export::Settings::default(),
+            code: None,
             export_job: None,
             textbook: false,
             calls: std::collections::VecDeque::new(),
@@ -1209,6 +1212,15 @@ impl App {
                     .clicked()
                 {
                     self.export.open = true;
+                }
+                if ui
+                    .button(tr("Code"))
+                    .on_hover_text(tr(
+                        "The function in Rust that builds the selected object, or the whole net",
+                    ))
+                    .clicked()
+                {
+                    self.open_code();
                 }
                 ui.separator();
                 if ui.button(tr("Quit")).clicked() {
@@ -2805,6 +2817,7 @@ impl eframe::App for App {
         self.unsaved_dialog(&ctx);
         self.draft_window(&ctx);
         self.export_window(&ctx);
+        self.code_window(&ctx);
         self.mcp_window(&ctx);
         self.help_window(&ctx);
 

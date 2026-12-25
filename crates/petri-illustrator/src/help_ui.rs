@@ -165,6 +165,10 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
          only the most preferred of competing transitions fire.",
     ),
     (
+        "Code",
+        "File → Code (also in the menu of the canvas) shows the function in Rust that builds the selected Petri object with petri-core, the library of this program: its places, transitions, input and output arcs. Places it shares with other objects and the parameters are its arguments. With nothing selected it is the function of the whole net.",
+    ),
+    (
         "AI assistants",
         "The MCP menu shows whether the window serves MCP and how to connect Claude or another \
          client, which can then read, edit and simulate the net you see.",
