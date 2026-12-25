@@ -694,6 +694,30 @@ fn is_objects(v: &View) -> bool {
     *v == View::Objects
 }
 
+/// `net[id]` for a place, a transition or an object. As any index, it panics if there is none;
+/// see [`Net::transition`] for a check.
+macro_rules! index {
+    ($id:ty, $field:ident, $item:ty) => {
+        impl std::ops::Index<$id> for Net {
+            type Output = $item;
+
+            fn index(&self, id: $id) -> &$item {
+                &self.$field[id.0 as usize]
+            }
+        }
+
+        impl std::ops::IndexMut<$id> for Net {
+            fn index_mut(&mut self, id: $id) -> &mut $item {
+                &mut self.$field[id.0 as usize]
+            }
+        }
+    };
+}
+
+index!(PlaceId, places, Place);
+index!(TransitionId, transitions, Transition);
+index!(ObjectId, objects, PetriObject);
+
 impl Net {
     /// Whether it has something only a Petri-object model has: objects, templates or references.
     #[must_use]

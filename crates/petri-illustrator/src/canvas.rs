@@ -502,6 +502,11 @@ impl App {
                 ui.close();
             }
             ui.separator();
+            if item(ui, true, tr("Code"), "").clicked() {
+                self.open_code();
+                ui.close();
+            }
+            ui.separator();
             if item(ui, any, tr("Delete"), "Del").clicked() {
                 self.delete_selection();
                 ui.close();
