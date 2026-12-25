@@ -30,6 +30,11 @@ pub struct PetriObject {
     /// counts, not the objects around it.
     #[serde(default)]
     pub priority: i64,
+    /// How many of this object there are, all alike: a run has as many copies of it, each with
+    /// its own tokens and its own random delays. What it shares with places outside it is one
+    /// for all the copies. Inside another counted object, as many in each copy of that.
+    #[serde(default = "one_object", skip_serializing_if = "is_one_object")]
+    pub count: u32,
     /// The object this one lies inside; `None` at the top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ObjectId>,
@@ -65,6 +70,27 @@ pub struct PetriObject {
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
 fn is_zero(x: &f32) -> bool {
     *x == 0.0
+}
+
+const fn one_object() -> u32 {
+    1
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_one_object(x: &u32) -> bool {
+    *x == 1
+}
+
+impl PetriObject {
+    /// The name as drawn: with `×200` after it if there are that many of the object.
+    #[must_use]
+    pub fn label(&self) -> String {
+        if self.count == 1 {
+            self.name.clone()
+        } else {
+            format!("{} ×{}", self.name, self.count)
+        }
+    }
 }
 
 /// A pattern for Petri objects: a small net of its own, and the parameters each instance may set
@@ -590,6 +616,12 @@ pub struct Arc {
 pub struct Marking(Vec<u64>);
 
 impl Marking {
+    /// A marking of these tokens, in id order of the places.
+    #[must_use]
+    pub fn new(tokens: Vec<u64>) -> Self {
+        Self(tokens)
+    }
+
     /// Tokens in `place`, or `None` if the place does not exist.
     #[must_use]
     pub fn get(&self, place: PlaceId) -> Option<u64> {
@@ -609,6 +641,16 @@ impl Marking {
     pub fn give(&mut self, place: PlaceId, tokens: u64) -> Result<(), Error> {
         let slot = self.slot(place)?;
         *slot = slot.saturating_add(tokens);
+        Ok(())
+    }
+
+    /// Takes `tokens` out of `place`, or as many as there are.
+    ///
+    /// # Errors
+    /// [`Error::UnknownPlace`] if there is none.
+    pub fn take(&mut self, place: PlaceId, tokens: u64) -> Result<(), Error> {
+        let slot = self.slot(place)?;
+        *slot = slot.saturating_sub(tokens);
         Ok(())
     }
 
@@ -798,6 +840,7 @@ impl Net {
         self.objects.push(PetriObject {
             name: name.into(),
             priority,
+            count: 1,
             parent: None,
             role: None,
             collapsed: false,
@@ -872,14 +915,23 @@ impl Net {
     /// dots: `Bank.Cashier 3`.
     #[must_use]
     pub fn object_path(&self, object: ObjectId) -> String {
-        let mut names: Vec<&str> = self
-            .ancestors(object)
-            .iter()
-            .rev()
-            .map(|o| self.objects[o.0 as usize].name.as_str())
+        self.path_of(object, |o| o.name.clone())
+    }
+
+    /// Like [`Net::object_path`], with the counts of the objects: `Bank ×2.Cashier ×3`.
+    #[must_use]
+    pub fn object_label(&self, object: ObjectId) -> String {
+        self.path_of(object, PetriObject::label)
+    }
+
+    fn path_of(&self, object: ObjectId, name: impl Fn(&PetriObject) -> String) -> String {
+        let mut names: Vec<String> = (self.ancestors(object).iter().rev())
+            .chain(std::iter::once(&object))
+            .filter_map(|o| self.objects.get(o.0 as usize))
+            .map(name)
             .collect();
-        if let Some(o) = self.objects.get(object.0 as usize) {
-            names.push(&o.name);
+        if names.len() == 1 {
+            return names.remove(0);
         }
         names.join(".")
     }
@@ -1087,6 +1139,9 @@ impl Net {
         }
         self.validate_symbols()?;
         for (i, object) in self.objects.iter().enumerate() {
+            if object.count == 0 {
+                return Err(Error::NoObjects(ObjectId(index(i))));
+            }
             let Some(parent) = object.parent else {
                 continue;
             };
@@ -1183,7 +1238,21 @@ impl Net {
         registry: &ArcKindRegistry,
     ) -> Result<bool, Error> {
         self.transition(t)?;
-        for arc in self.inputs(t) {
+        self.allow(self.inputs(t), marking, registry)
+    }
+
+    /// Whether all these input arcs of a transition allow it to fire in `marking`. For a caller
+    /// that keeps the arcs of each transition: finding them goes through all arcs of the net.
+    ///
+    /// # Errors
+    /// An unknown place or arc kind.
+    pub fn allow<'a>(
+        &self,
+        inputs: impl Iterator<Item = &'a Arc>,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<bool, Error> {
+        for arc in inputs {
             let kind = kind_of(registry, arc)?;
             let place = self.resolve(arc.place);
             let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
@@ -1205,8 +1274,21 @@ impl Net {
         marking: &Marking,
         registry: &ArcKindRegistry,
     ) -> Result<i64, Error> {
+        self.bonus(self.inputs(t), marking, registry)
+    }
+
+    /// Like [`Net::dynamic_priority`], of a transition with these input arcs.
+    ///
+    /// # Errors
+    /// An unknown place or arc kind.
+    pub fn bonus<'a>(
+        &self,
+        inputs: impl Iterator<Item = &'a Arc>,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<i64, Error> {
         let mut bonus: i64 = 0;
-        for arc in self.inputs(t) {
+        for arc in inputs {
             let kind = kind_of(registry, arc)?;
             let place = self.resolve(arc.place);
             let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
@@ -1225,26 +1307,27 @@ impl Net {
         marking: &mut Marking,
         registry: &ArcKindRegistry,
     ) -> Result<(), Error> {
-        self.start_firing(t, marking, registry)?;
-        self.finish_firing(t, marking)
-    }
-
-    /// The first half of a timed firing: takes the tokens of the input arcs. Returns what was
-    /// taken from which place, to give it back if the firing is interrupted.
-    ///
-    /// # Errors
-    /// [`Error::NotEnabled`] if `t` may not fire, or an unknown transition, place or arc kind.
-    pub fn start_firing(
-        &self,
-        t: TransitionId,
-        marking: &mut Marking,
-        registry: &ArcKindRegistry,
-    ) -> Result<Vec<(PlaceId, u64)>, Error> {
         if !self.is_enabled(t, marking, registry)? {
             return Err(Error::NotEnabled(t));
         }
+        self.take(self.inputs(t), marking, registry)?;
+        self.put(self.outputs(t), marking)
+    }
+
+    /// The first half of a timed firing: takes the tokens of the input arcs of a transition that
+    /// they allow to fire. Returns what was taken from which place, to give it back if the firing
+    /// is interrupted.
+    ///
+    /// # Errors
+    /// An unknown place or arc kind.
+    pub fn take<'a>(
+        &self,
+        inputs: impl Iterator<Item = &'a Arc>,
+        marking: &mut Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<Vec<(PlaceId, u64)>, Error> {
         let mut taken = Vec::new();
-        for arc in self.inputs(t) {
+        for arc in inputs {
             let kind = kind_of(registry, arc)?;
             let place = self.resolve(arc.place);
             let slot = marking.slot(place)?;
@@ -1260,10 +1343,13 @@ impl Net {
     /// The second half of a timed firing: puts the tokens of the output arcs.
     ///
     /// # Errors
-    /// An unknown transition or place.
-    pub fn finish_firing(&self, t: TransitionId, marking: &mut Marking) -> Result<(), Error> {
-        self.transition(t)?;
-        for arc in self.outputs(t) {
+    /// An unknown place.
+    pub fn put<'a>(
+        &self,
+        outputs: impl Iterator<Item = &'a Arc>,
+        marking: &mut Marking,
+    ) -> Result<(), Error> {
+        for arc in outputs {
             marking.give(
                 self.resolve(arc.place),
                 u64::try_from(arc.weight).unwrap_or(0),
@@ -1272,19 +1358,18 @@ impl Net {
         Ok(())
     }
 
-    /// Whether a firing of `t` in progress has to stop: one of its arcs whose condition must hold
-    /// during the whole firing (a hold arc) no longer allows it in `marking`.
+    /// Whether a firing in progress of a transition with these input arcs has to stop: one whose
+    /// condition must hold during the whole firing (a hold arc) no longer allows it in `marking`.
     ///
     /// # Errors
-    /// An unknown transition, place or arc kind.
-    pub fn is_interrupted(
+    /// An unknown place or arc kind.
+    pub fn interrupt<'a>(
         &self,
-        t: TransitionId,
+        inputs: impl Iterator<Item = &'a Arc>,
         marking: &Marking,
         registry: &ArcKindRegistry,
     ) -> Result<bool, Error> {
-        self.transition(t)?;
-        for arc in self.inputs(t) {
+        for arc in inputs {
             let kind = kind_of(registry, arc)?;
             if !kind.holds() {
                 continue;

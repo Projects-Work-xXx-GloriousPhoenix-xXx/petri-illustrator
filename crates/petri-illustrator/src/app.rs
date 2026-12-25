@@ -277,6 +277,8 @@ pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 pub(crate) const LIBRARY_KEY: &str = "template-library";
 /// Storage key of the language of the interface.
 pub(crate) const LANGUAGE_KEY: &str = "language";
+/// The most copies of an object the panel gives (see [`petri_core::PetriObject::count`]).
+const MOST_COPIES: u32 = 10_000;
 /// The language of the captions in exported pictures, once chosen.
 pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
 
@@ -718,7 +720,36 @@ impl App {
             return;
         }
         let items = std::mem::take(&mut self.selection);
+        let links: Vec<PlaceId> = (items.iter())
+            .filter_map(|s| match *s {
+                Selection::Link(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        if let Some(&p) = links.iter().find(|&&p| !self.may_unlink(p)) {
+            let name = self.net.qualified_place_name(p);
+            self.selection = items;
+            self.error(trf!(
+                "The link to {name} is made in the template: delete it there.",
+                name
+            ));
+            return;
+        }
+        if let [p] = links[..] {
+            self.info(trf!(
+                "Link deleted: {name} is a place of its own now.",
+                name = self.net.place_name(p).to_owned()
+            ));
+        }
+        // Where an input is connected is the instance's own.
+        self.expected |= !links.is_empty();
         diagram::delete_all(&mut self.net, &items);
+    }
+
+    /// Whether the link of reference place `p` can be taken apart here: not one inside an
+    /// instance, which its template makes, but where an input of an instance is connected.
+    fn may_unlink(&self, p: PlaceId) -> bool {
+        crate::templates::may_unlink(&self.net, p)
     }
 
     /// Keeps instances what their templates say: after an edit of a template, its instances
@@ -1970,6 +2001,8 @@ impl App {
             self.select(Some(Selection::Link(changed)));
             return;
         }
+        let may_unlink = self.may_unlink(reference);
+        let mut delete = false;
         let view = self.net.view;
         let route = self.net.places[reference.0 as usize].line.route_mut(view);
         ui.horizontal(|ui| {
@@ -1986,7 +2019,18 @@ impl App {
             {
                 (route.from, route.to) = (None, None);
             }
+            delete = (ui.add_enabled(may_unlink, egui::Button::new(tr("Delete link"))))
+                .on_hover_text(tr(
+                    "The two places are no longer one: the reference place becomes a place of its \
+                     own, without tokens",
+                ))
+                .on_disabled_hover_text(tr("This link is made in the template: delete it there"))
+                .clicked();
         });
+        if delete {
+            self.delete_selection();
+            return;
+        }
         ui.label(
             RichText::new(tr(
                 "Drag the line to bend it; drag a bend to move it, double-click it to take it \
@@ -2139,7 +2183,28 @@ impl App {
             ));
             parent_picker(ui, &choices, &mut parent);
             ui.end_row();
+            ui.label(tr("Count")).on_hover_text(tr(
+                "How many of this object there are, all alike. A run has as many copies of it, \
+                 each with its own tokens and random delays",
+            ));
+            crate::tools_ui::number(
+                ui,
+                egui::DragValue::new(&mut object.count)
+                    .speed(0.1)
+                    .range(1..=MOST_COPIES),
+            );
+            ui.end_row();
         });
+        if object.count > 1 {
+            ui.label(
+                RichText::new(tr(
+                    "A place shared with other objects is one for all the copies; the tokens and \
+                     parameters shown are of one copy.",
+                ))
+                .weak()
+                .small(),
+            );
+        }
         properties_ui::group(ui, "petri-object", tr("Choice"), |ui| {
             ui.label(tr("Priority")).on_hover_text(tr(
                 "When transitions of different objects compete for a token, the object with the \
@@ -2261,6 +2326,14 @@ impl App {
     }
 
     fn play_properties(&mut self, ui: &mut egui::Ui) {
+        if self.net.objects.iter().any(|o| o.count > 1) {
+            ui.label(
+                RichText::new(tr(
+                    "The token game plays one copy of each object; the simulation runs them all.",
+                ))
+                .weak(),
+            );
+        }
         ui.heading(tr("Marking"));
         egui::Grid::new("marking").striped(true).show(ui, |ui| {
             for (i, (place, tokens)) in self

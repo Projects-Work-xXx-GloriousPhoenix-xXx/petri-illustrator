@@ -197,6 +197,12 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         o.rotation = tool_value(*page, OURS, "rotation")
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(0.0);
+        if let Some(count) = tool_value(*page, OURS, "count") {
+            match count.trim().parse() {
+                Ok(count) if count > 0 => o.count = count,
+                _ => warnings.push(format!("The count of a page is skipped: {count}")),
+            }
+        }
         o.folded_offset =
             tool_value(*page, OURS, "foldedOffset").and_then(|v| serde_json::from_str(&v).ok());
         o.folded_size = tool_value(*page, OURS, "foldedSize")
@@ -726,6 +732,7 @@ impl Pages<'_> {
             line(3, "</toolspecific>");
             if let Some(object) = page.map(|o| &net.objects[o.0 as usize])
                 && (object.template.is_some()
+                    || object.count != 1
                     || object.role.is_some()
                     || object.folded_offset.is_some()
                     || object.folded_size.is_some())
@@ -733,6 +740,9 @@ impl Pages<'_> {
                 line(3, self.ours);
                 if let Some(template) = &object.template {
                     line(4, &format!("<template>{}</template>", escape(template)));
+                }
+                if object.count != 1 {
+                    line(4, &format!("<count>{}</count>", object.count));
                 }
                 if !object.values.is_empty()
                     && let Ok(json) = serde_json::to_string(&object.values)
@@ -1483,6 +1493,7 @@ mod tests {
         net.objects[1].rotation = 72.5;
         net.objects[0].folded_offset = Some([20.0, -40.0]);
         net.objects[0].folded_size = Some([400.0, 80.0]);
+        net.objects[0].count = 200;
         net.places[0].layouts.net = Some([100.0, 60.0]);
         net.places[0].layouts.net_label = Some(LabelPosition::SouthWest);
         net.transitions[1].layouts.objects = Some([-20.0, 0.0]);

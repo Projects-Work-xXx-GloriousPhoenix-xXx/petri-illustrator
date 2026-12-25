@@ -2,7 +2,7 @@
 
 use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
-use petri_core::{ArcKindRegistry, Delay, Marking, Net, TransitionId};
+use petri_core::{ArcKindRegistry, Delay, Marking, Net, ObjectId, TransitionId};
 use petri_sim::{EventKind, SimError, Simulation};
 
 /// Events kept for the trace in the panel.
@@ -39,6 +39,8 @@ pub(crate) struct SimPanel {
     owed: f64,
     /// The model time of the last such stop.
     shown_at: Option<f64>,
+    /// Which copy of a counted object the canvas shows, from 1; the first where none is chosen.
+    copies: std::collections::BTreeMap<ObjectId, u32>,
 }
 
 impl Default for SimPanel {
@@ -56,6 +58,7 @@ impl Default for SimPanel {
             showing: 0.0,
             owed: 0.0,
             shown_at: None,
+            copies: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -80,14 +83,55 @@ impl SimPanel {
         self.running = false;
     }
 
-    /// The marking to draw, if a run has started.
-    pub(crate) fn marking(&self) -> Option<&Marking> {
-        self.run.as_ref().map(Simulation::marking)
+    /// Which copy of object `o` the canvas shows, from 1.
+    pub(crate) fn copy(&self, net: &Net, o: ObjectId) -> u32 {
+        let count = net.objects.get(o.0 as usize).map_or(1, |o| o.count);
+        let chosen = self.copies.get(&o).copied().unwrap_or(1);
+        chosen.clamp(1, count.max(1))
     }
 
-    /// How many firings of `t` are in progress.
+    /// The marking to draw, if a run has started: of a counted object, that of the copy shown.
+    pub(crate) fn marking(&self) -> Option<Marking> {
+        self.run.as_ref().map(|run| run.marking_in(&self.chosen()))
+    }
+
+    /// How many firings of `t` are in progress, in the copy shown.
     pub(crate) fn firing_count(&self, t: TransitionId) -> usize {
-        self.run.as_ref().map_or(0, |run| run.firing_count(t))
+        (self.run.as_ref()).map_or(0, |run| run.firing_count_in(t, &self.chosen()))
+    }
+
+    /// The copies shown as the engine counts them, from 0.
+    fn chosen(&self) -> impl Fn(ObjectId) -> u32 {
+        |o| self.copies.get(&o).map_or(0, |n| n.saturating_sub(1))
+    }
+
+    /// The choice of the copy the canvas shows, for each counted object.
+    fn copy_choice(&mut self, ui: &mut egui::Ui, net: &Net) {
+        let counted: Vec<ObjectId> = (0..net.objects.len())
+            .filter(|&i| net.objects[i].count > 1)
+            .map(|i| ObjectId(u32::try_from(i).unwrap_or(u32::MAX)))
+            .collect();
+        if counted.is_empty() {
+            return;
+        }
+        ui.strong(tr("Copy on the canvas")).on_hover_text(tr(
+            "Of an object ×N the canvas shows one copy, as in Edit mode: its own tokens and \
+             firings. The run has them all",
+        ));
+        egui::Grid::new("shown-copies").show(ui, |ui| {
+            for o in counted {
+                ui.label(net.object_label(o));
+                let mut copy = self.copy(net, o);
+                let count = net.objects[o.0 as usize].count;
+                let number = egui::DragValue::new(&mut copy).speed(0.1).range(1..=count);
+                if crate::tools_ui::number(ui, number).changed() {
+                    self.copies.insert(o, copy);
+                }
+                ui.weak(trf!("of {count}", count));
+                ui.end_row();
+            }
+        });
+        ui.separator();
     }
 
     fn start(&mut self, net: &Net, registry: &ArcKindRegistry) -> Result<(), SimError> {
@@ -218,8 +262,9 @@ impl SimPanel {
                 EventKind::End => tr("ends"),
                 EventKind::Interrupt => tr("is interrupted"),
             };
+            let copy = event.copy.map_or(String::new(), |n| format!(" #{n}"));
             self.trace
-                .push(format!("{:>10.3}  {name} {what}", event.time));
+                .push(format!("{:>10.3}  {name}{copy} {what}", event.time));
         }
         if self.trace.len() > TRACE_LIMIT {
             self.trace.drain(..self.trace.len() - TRACE_LIMIT);
@@ -257,7 +302,8 @@ impl SimPanel {
     }
 
     /// The results in the side panel.
-    pub(crate) fn results(&self, ui: &mut egui::Ui, net: &Net) {
+    pub(crate) fn results(&mut self, ui: &mut egui::Ui, net: &Net) {
+        self.copy_choice(ui, net);
         let Some(run) = &self.run else {
             ui.heading(tr("Simulation"));
             ui.label(
@@ -294,6 +340,16 @@ impl SimPanel {
             ))
             .weak(),
         );
+        if net.objects.iter().any(|o| o.count > 1) {
+            ui.label(
+                RichText::new(tr(
+                    "Of an object ×N a row is for all its copies together; the one below it is \
+                     for one copy: the mean and, in brackets, the least and the most.",
+                ))
+                .weak()
+                .small(),
+            );
+        }
         ui.separator();
 
         ui.strong(tr("Places"));
@@ -311,11 +367,19 @@ impl SimPanel {
             for i in rows {
                 let now = run.marking().as_slice().get(i).copied().unwrap_or(0);
                 let s = stats.places.get(i).copied().unwrap_or_default();
-                ui.label(net.qualified_place_name(crate::diagram::place_id(i)));
+                let place = &net.places[i];
+                ui.label(counted_name(net, place.object, &place.name));
                 ui.label(now.to_string());
                 ui.label(format!("{:.4}", s.mean));
                 ui.label(s.max.to_string());
                 ui.end_row();
+                if let Some(c) = s.copies {
+                    each(ui);
+                    ui.label("");
+                    ui.weak(spread(s.mean, c.count, c.mean, 4));
+                    ui.weak(c.max.to_string());
+                    ui.end_row();
+                }
             }
         });
         ui.separator();
@@ -336,11 +400,20 @@ impl SimPanel {
                 rows.sort_by_key(|&i| net.transitions[i].object);
                 for i in rows {
                     let s = stats.transitions.get(i).copied().unwrap_or_default();
-                    ui.label(net.qualified_transition_name(crate::diagram::transition_id(i)));
+                    let transition = &net.transitions[i];
+                    ui.label(counted_name(net, transition.object, &transition.name));
                     ui.label(format!("{:.4}", s.busy));
                     ui.label(s.ends.to_string());
                     ui.label(s.interrupts.to_string());
                     ui.end_row();
+                    if let Some(c) = s.copies {
+                        each(ui);
+                        ui.weak(spread(s.busy, c.count, c.busy, 4));
+                        #[allow(clippy::cast_precision_loss)]
+                        ui.weak(spread(s.ends as f64, c.count, c.ends, 1));
+                        ui.label("");
+                        ui.end_row();
+                    }
                 }
             });
         ui.separator();
@@ -353,6 +426,27 @@ impl SimPanel {
                 }
             });
     }
+}
+
+/// The name of a node of `object` in the statistics: with how many there are of the objects
+/// around it, `Camera ×200.Ready`.
+fn counted_name(net: &Net, object: Option<petri_core::ObjectId>, name: &str) -> String {
+    match object {
+        Some(o) => format!("{}.{name}", net.object_label(o)),
+        None => name.to_owned(),
+    }
+}
+
+/// The head of the row for one copy.
+fn each(ui: &mut egui::Ui) {
+    ui.weak(format!("    {}", tr("one copy")));
+}
+
+/// The mean over `count` copies of a value that is `total` in all, and its range among them.
+fn spread(total: f64, count: u32, range: petri_sim::Range, decimals: usize) -> String {
+    let mean = total / f64::from(count.max(1));
+    let petri_sim::Range { least, most } = range;
+    format!("{mean:.decimals$} ({least:.decimals$}–{most:.decimals$})")
 }
 
 /// The delay of a transition: the law and its parameters.
@@ -687,5 +781,35 @@ mod tests {
             }
             .is_valid()
         );
+    }
+
+    /// 200 of the loop: the canvas shows one of them, the first unless another is chosen.
+    #[test]
+    fn the_canvas_shows_one_copy_of_a_counted_object() {
+        let registry = ArcKindRegistry::with_builtins();
+        let mut net = loop_net();
+        let o = net.add_object("Camera", 0);
+        net.objects[o.0 as usize].count = 200;
+        for place in &mut net.places {
+            place.object = Some(o);
+        }
+        net.transitions[0].object = Some(o);
+        let mut sim = SimPanel::default();
+        let started = |sim: &mut SimPanel, copy: u32| {
+            sim.copies.insert(o, copy);
+            let firing = sim.firing_count(TransitionId(0));
+            let tokens = sim.marking().unwrap().as_slice()[0];
+            assert_eq!(tokens, u64::from(firing == 0));
+            firing
+        };
+        for steps in 1..=3 {
+            sim.step(&net, &registry).unwrap();
+            let all: usize = (1..=200).map(|copy| started(&mut sim, copy)).sum();
+            assert_eq!(all, steps);
+        }
+        sim.copies.clear();
+        assert_eq!(sim.copy(&net, o), 1);
+        sim.copies.insert(o, 500);
+        assert_eq!(sim.copy(&net, o), 200, "fewer since it was chosen");
     }
 }

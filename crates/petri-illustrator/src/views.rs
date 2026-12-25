@@ -602,6 +602,38 @@ pub(crate) fn follow_references(net: &mut Net) {
     }
 }
 
+/// Gives place `p`, which was a reference until now, a spot of its own in the view of the net:
+/// it lay under its place there.
+pub(crate) fn part(net: &mut Net, p: petri_core::PlaceId) {
+    const STEP: f32 = 100.0;
+    let at = |net: &Net, n: diagram::Node| -> Option<[f32; 2]> {
+        if net.view == View::Net {
+            return Some(n.position(net).into());
+        }
+        match n {
+            diagram::Node::Place(p) => net.places[p.0 as usize].layouts.get(View::Net),
+            diagram::Node::Transition(t) => net.transitions[t.0 as usize].layouts.get(View::Net),
+        }
+    };
+    let Some([x, mut y]) = at(net, diagram::Node::Place(p)) else {
+        return;
+    };
+    let taken: Vec<[f32; 2]> = diagram::nodes(net)
+        .filter(|&n| n != diagram::Node::Place(p))
+        .filter_map(|n| at(net, n))
+        .collect();
+    while (taken.iter()).any(|&[a, b]| (a - x).abs() < STEP * 0.6 && (b - y).abs() < STEP * 0.6) {
+        y += STEP;
+    }
+    if net.view == View::Net {
+        net.places[p.0 as usize].position = [x, y];
+    } else {
+        net.places[p.0 as usize]
+            .layouts
+            .set(View::Net, Some([x, y]));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

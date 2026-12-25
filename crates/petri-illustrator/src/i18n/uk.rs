@@ -495,7 +495,37 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("another object…", "інший об’єкт…"),
     ("Petri object", "Петрі-об’єкт"),
+    ("Delete link", "Видалити зв’язок"),
+    (
+        "The two places are no longer one: the reference place becomes a place of its own, without tokens",
+        "Дві позиції більше не є однією: позиція-посилання стає окремою позицією без маркерів",
+    ),
+    (
+        "This link is made in the template: delete it there",
+        "Цей зв’язок створено в шаблоні: видаліть його там",
+    ),
+    (
+        "The link to {name} is made in the template: delete it there.",
+        "Зв’язок із {name} створено в шаблоні: видаліть його там.",
+    ),
+    (
+        "Link deleted: {name} is a place of its own now.",
+        "Зв’язок видалено: {name} тепер окрема позиція.",
+    ),
     ("Inside", "Усередині"),
+    ("Count", "Кількість"),
+    (
+        "How many of this object there are, all alike. A run has as many copies of it, each with its own tokens and random delays",
+        "Скільки таких об’єктів є, усі однакові. В імітації буде стільки ж його копій, кожна зі своїми маркерами й випадковими затримками",
+    ),
+    (
+        "A place shared with other objects is one for all the copies; the tokens and parameters shown are of one copy.",
+        "Спільна з іншими об’єктами позиція одна на всі копії; показані маркери й параметри — однієї копії.",
+    ),
+    (
+        "The token game plays one copy of each object; the simulation runs them all.",
+        "У грі маркерів діє по одній копії кожного об’єкта, а в імітації — усі.",
+    ),
     (
         "The object it lies in. Nesting groups objects; it does not change the firing rules: each object keeps its own priority",
         "Об’єкт, у якому він лежить. Вкладеність групує об’єкти й не змінює правил спрацювання: кожен об’єкт зберігає власний пріоритет",
@@ -699,6 +729,18 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Статистика за {period} одиниць часу",
     ),
     ("Places", "Позиції"),
+    (
+        "Of an object ×N a row is for all its copies together; the one below it is for one copy: the mean and, in brackets, the least and the most.",
+        "Для об’єкта ×N рядок показує всі копії разом, а рядок під ним — одну копію: середнє, а в дужках найменше й найбільше.",
+    ),
+    ("one copy", "одна копія"),
+    ("copy {n}", "копія {n}"),
+    ("of {count}", "з {count}"),
+    ("Copy on the canvas", "Копія на схемі"),
+    (
+        "Of an object ×N the canvas shows one copy, as in Edit mode: its own tokens and firings. The run has them all",
+        "З об’єкта ×N на схемі показано одну копію, як і в режимі редагування: її власні маркери й спрацювання. В імітації працюють усі",
+    ),
     ("Now", "Зараз"),
     ("Mean", "Сер."),
     ("Transitions", "Переходи"),
@@ -1145,8 +1187,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("Petri objects", "Петрі-об’єкти"),
     (
-        "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object.",
-        "Виділіть завершену мережу (кожен перехід забирає й кладе маркери, кожна позиція має дугу) і натисніть Ctrl+G. Об’єкти мають спільні лише позиції: «Використати в» додає пунктирну позицію-посилання, яка представляє позицію іншого об’єкта; те саме робить лінія (інструмент «Дуга») від позиції одного об’єкта до позиції іншого. Дайте їй власну назву, щоб у своєму об’єкті вона називалася інакше.",
+        "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object. Many equal objects, say 200 cameras, are one object with that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with its own tokens and delays, sharing the places outside it.",
+        "Виділіть завершену мережу (кожен перехід забирає й кладе маркери, кожна позиція має дугу) і натисніть Ctrl+G. Об’єкти мають спільні лише позиції: «Використати в» додає пунктирну позицію-посилання, яка представляє позицію іншого об’єкта; те саме робить лінія (інструмент «Дуга») від позиції одного об’єкта до позиції іншого. Дайте їй власну назву, щоб у своєму об’єкті вона називалася інакше. Багато однакових об’єктів, скажімо 200 камер, — це один об’єкт із такою «Кількістю» в панелі: на схемі він має позначку ×200, а в імітації працюють 200 його копій, кожна зі своїми маркерами й затримками, і всі вони мають спільні позиції поза об’єктом.",
     ),
     (
         "The Templates panel makes a template of an object; its instances follow it, and parameters marked Per instance take values of each instance. The Library keeps templates for every net.",
@@ -1289,6 +1331,14 @@ pub(super) const PROBLEMS: &[(&str, &str)] = &[
     (
         "{} keep firing with zero delay at time {}, so time cannot move on; give one of them a delay",
         "{} спрацьовують без затримки в момент {}, тому час не може йти далі; задайте затримку одному з них",
+    ),
+    (
+        "with all the copies of its objects the net would have more than {} places and transitions",
+        "з усіма копіями об’єктів мережа мала б понад {} позицій і переходів",
+    ),
+    (
+        "the count of Petri object {} is zero",
+        "кількість Петрі-об’єкта {} дорівнює нулю",
     ),
     ("invalid file: {}", "некоректний файл: {}"),
     ("not a {} file (format `{}`)", "це не файл {} (формат `{}`)"),

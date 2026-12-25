@@ -13,10 +13,16 @@
 //!   time move on (a cycle of them, or ones that make more tokens than they take) stops with
 //!   [`SimError::ZeroDelayLoop`];
 //! - after a firing starts, a firing in progress whose hold arc no longer allows it is
-//!   interrupted and its tokens go back.
+//!   interrupted and its tokens go back;
+//! - of a counted object the run has as many copies (see [`crate::copies`]). A caller sees the
+//!   net it gave: its markings, firings and statistics are of all the copies of a node together.
 
-use petri_core::{ArcKindRegistry, Error, Marking, Net, PlaceId, TransitionId};
+use petri_core::{
+    Arc, ArcKind, ArcKindRegistry, Direction, Error, Marking, Net, ObjectId, PlaceId, TransitionId,
+};
 
+use crate::copies::{Expanded, MOST_NODES, Origins, expand};
+use crate::id;
 use crate::rng::Rng;
 
 /// Rounds of ending and starting firings at one moment before the run gives up: a cycle of zero
@@ -34,6 +40,8 @@ pub enum SimError {
     /// Transitions with zero delay keep firing at this moment, so time cannot move on.
     /// `transitions` names the ones that were still firing when the run gave up.
     ZeroDelayLoop { time: f64, transitions: Vec<String> },
+    /// With all copies of the counted objects the net would have too many nodes.
+    TooManyCopies,
 }
 
 impl std::fmt::Display for SimError {
@@ -45,6 +53,11 @@ impl std::fmt::Display for SimError {
                 "{} keep firing with zero delay at time {time}, so time cannot move on; \
                  give one of them a delay",
                 transitions.join(", ")
+            ),
+            Self::TooManyCopies => write!(
+                f,
+                "with all the copies of its objects the net would have more than {MOST_NODES} \
+                 places and transitions"
             ),
         }
     }
@@ -74,19 +87,58 @@ pub enum EventKind {
 pub struct Event {
     pub time: f64,
     pub transition: TransitionId,
+    /// Which copy of the transition it was, from 1, if there are several.
+    pub copy: Option<u32>,
     pub kind: EventKind,
 }
 
-/// Statistics of a place over the measured time.
+/// The least and the most of a value among the copies of a node.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Range {
+    pub least: f64,
+    pub most: f64,
+}
+
+impl Range {
+    fn of(values: impl Iterator<Item = f64>) -> Self {
+        let (least, most) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+            (a.min(x), b.max(x))
+        });
+        Self { least, most }
+    }
+}
+
+/// How the copies of a place differ; their mean is that of all together by their number.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PlaceCopies {
+    pub count: u32,
+    /// The mean numbers of tokens of the copies.
+    pub mean: Range,
+    /// Largest number of tokens in one copy.
+    pub max: u64,
+}
+
+/// How the copies of a transition differ; their mean is that of all together by their number.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TransitionCopies {
+    pub count: u32,
+    pub busy: Range,
+    pub ends: Range,
+}
+
+/// Statistics of a place over the measured time. Of its copies together, if there are several.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PlaceStats {
     /// Time-weighted mean number of tokens.
     pub mean: f64,
     /// Largest number of tokens.
     pub max: u64,
+    /// The copies one by one, if there are several.
+    pub copies: Option<PlaceCopies>,
 }
 
-/// Statistics of a transition over the measured time.
+/// Statistics of a transition over the measured time. Of its copies together, if there are
+/// several.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TransitionStats {
     /// Mean number of firings in progress; for one channel, the share of the time it was firing.
@@ -95,6 +147,8 @@ pub struct TransitionStats {
     pub ends: u64,
     /// Firings that were interrupted.
     pub interrupts: u64,
+    /// The copies one by one, if there are several.
+    pub copies: Option<TransitionCopies>,
 }
 
 /// Statistics of a run, from the end of the warm-up to the current time.
@@ -122,11 +176,39 @@ struct Firing {
     taken: Vec<(PlaceId, u64)>,
 }
 
+/// The arcs of a transition by index, and what is known of it in the current marking.
+#[derive(Debug, Clone, Default)]
+struct Local {
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    /// Whether a hold arc is among its inputs.
+    holds: bool,
+    /// Its preference (the priority of its object, dynamic, static), if its arcs allow it.
+    enabled: Option<(i64, i64, i64)>,
+    /// Whether the marking of one of its input places changed since.
+    stale: bool,
+}
+
 /// A run of a net in model time. Owns a copy of the net, so the original may change meanwhile.
+///
+/// Its own state is of the net with all copies written out; what it shows is of the net it was
+/// given.
 #[derive(Debug, Clone)]
 pub struct Simulation {
+    /// With the copies written out.
     net: Net,
+    places: Origins,
+    transitions: Origins,
+    locals: Vec<Local>,
+    /// For each place, the transitions with an input arc from it.
+    readers: Vec<Vec<usize>>,
+    /// The transitions whose `enabled` is out of date.
+    stale: Vec<usize>,
+    /// The tokens in each copy of each place.
+    tokens: Marking,
+    /// The marking of the given net: the copies of a place together.
     marking: Marking,
+    total_max: Vec<u64>,
     time: f64,
     phase: Phase,
     /// Firings in progress, per transition.
@@ -159,12 +241,46 @@ impl Simulation {
     /// The net is not valid.
     pub fn new(net: &Net, registry: &ArcKindRegistry, seed: u64) -> Result<Self, SimError> {
         net.validate(registry)?;
+        let Expanded {
+            net,
+            places,
+            transitions,
+        } = expand(net).ok_or(SimError::TooManyCopies)?;
         let marking = net.initial_marking();
+        let total: Vec<u64> = (0..places.len())
+            .map(|i| marking.as_slice()[places.copies(i)].iter().sum())
+            .collect();
         let (p, t) = (net.places.len(), net.transitions.len());
+        let mut locals = vec![Local::default(); t];
+        let mut readers = vec![Vec::new(); p];
+        for (i, arc) in net.arcs.iter().enumerate() {
+            let transition = arc.transition.0 as usize;
+            let local = &mut locals[transition];
+            if arc.direction == Direction::Output {
+                local.outputs.push(i);
+                continue;
+            }
+            local.inputs.push(i);
+            local.holds |= registry.get(&arc.kind).is_some_and(ArcKind::holds);
+            let readers: &mut Vec<usize> = &mut readers[arc.place.0 as usize];
+            if !readers.contains(&transition) {
+                readers.push(transition);
+            }
+        }
+        for local in &mut locals {
+            local.stale = true;
+        }
         Ok(Self {
             max: marking.as_slice().to_vec(),
-            marking,
-            net: net.clone(),
+            total_max: total.clone(),
+            marking: Marking::new(total),
+            tokens: marking,
+            places,
+            transitions,
+            locals,
+            readers,
+            stale: (0..t).collect(),
+            net,
             time: 0.0,
             phase: Phase::Starting,
             firings: vec![Vec::new(); t],
@@ -198,36 +314,56 @@ impl Simulation {
         self.time
     }
 
+    /// The tokens in each place, in its copies together.
     #[must_use]
     pub fn marking(&self) -> &Marking {
         &self.marking
     }
 
+    /// The marking as one copy of each object sees it: `chosen` gives which copy of an object,
+    /// from 0. A place that is one for all the copies has all its tokens.
+    #[must_use]
+    pub fn marking_in(&self, chosen: &dyn Fn(ObjectId) -> u32) -> Marking {
+        let tokens = self.tokens.as_slice();
+        Marking::new(
+            (0..self.places.len())
+                .map(|i| self.places.within(i, chosen).map_or(0, |copy| tokens[copy]))
+                .collect(),
+        )
+    }
+
+    /// How many firings of `t` are in progress in one copy of its object (see
+    /// [`Simulation::marking_in`]).
+    #[must_use]
+    pub fn firing_count_in(&self, t: TransitionId, chosen: &dyn Fn(ObjectId) -> u32) -> usize {
+        (self.transitions.within(t.0 as usize, chosen)).map_or(0, |copy| self.firings[copy].len())
+    }
+
+    /// The firings in progress of all copies of `t`.
+    fn firings_of(&self, t: TransitionId) -> impl Iterator<Item = &Firing> {
+        self.firings[self.transitions.copies(t.0 as usize)]
+            .iter()
+            .flatten()
+    }
+
     /// When the first of the firings of `t` in progress ends, if `t` is firing.
     #[must_use]
     pub fn firing_until(&self, t: TransitionId) -> Option<f64> {
-        self.firings
-            .get(t.0 as usize)?
-            .iter()
-            .map(|f| f.end)
-            .min_by(f64::total_cmp)
+        self.firings_of(t).map(|f| f.end).min_by(f64::total_cmp)
     }
 
     /// How many firings of `t` are in progress.
     #[must_use]
     pub fn firing_count(&self, t: TransitionId) -> usize {
-        self.firings.get(t.0 as usize).map_or(0, Vec::len)
+        self.firings_of(t).count()
     }
 
     /// Tokens the firings of `t` in progress have taken (they come back if interrupted).
     #[must_use]
     pub fn held_tokens(&self, t: TransitionId) -> u64 {
-        self.firings.get(t.0 as usize).map_or(0, |firings| {
-            firings
-                .iter()
-                .flat_map(|f| f.taken.iter().map(|&(_, n)| n))
-                .sum()
-        })
+        self.firings_of(t)
+            .flat_map(|f| f.taken.iter().map(|&(_, n)| n))
+            .sum()
     }
 
     /// The events since the last call, if tracing is on.
@@ -345,28 +481,79 @@ impl Simulation {
     pub fn statistics(&self) -> Statistics {
         let period = (self.time - self.warmup).max(0.0);
         let share = |x: f64| if period > 0.0 { x / period } else { 0.0 };
-        let current = self.marking.as_slice();
+        let current = self.tokens.as_slice();
+        // Of each copy.
+        #[allow(clippy::cast_precision_loss)]
+        let mean = |i: usize| {
+            if period > 0.0 {
+                self.area[i] / period
+            } else {
+                current[i] as f64
+            }
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let ends = |i: usize| self.ends[i] as f64;
+        let busy = |i: usize| share(self.busy[i]);
         Statistics {
             period,
-            places: (0..self.area.len())
-                .map(|i| PlaceStats {
-                    #[allow(clippy::cast_precision_loss)]
-                    mean: if period > 0.0 {
-                        self.area[i] / period
-                    } else {
-                        current[i] as f64
-                    },
-                    max: self.max[i],
+            places: (0..self.places.len())
+                .map(|i| {
+                    let copies = self.places.copies(i);
+                    PlaceStats {
+                        mean: copies.clone().map(mean).sum(),
+                        max: self.total_max[i],
+                        copies: (copies.len() > 1).then(|| PlaceCopies {
+                            count: id(copies.len()),
+                            mean: Range::of(copies.clone().map(mean)),
+                            max: self.max[copies].iter().copied().max().unwrap_or(0),
+                        }),
+                    }
                 })
                 .collect(),
-            transitions: (0..self.busy.len())
-                .map(|i| TransitionStats {
-                    busy: share(self.busy[i]),
-                    ends: self.ends[i],
-                    interrupts: self.interrupts[i],
+            transitions: (0..self.transitions.len())
+                .map(|i| {
+                    let copies = self.transitions.copies(i);
+                    TransitionStats {
+                        busy: copies.clone().map(busy).sum(),
+                        ends: self.ends[copies.clone()].iter().sum(),
+                        interrupts: self.interrupts[copies.clone()].iter().sum(),
+                        copies: (copies.len() > 1).then(|| TransitionCopies {
+                            count: id(copies.len()),
+                            busy: Range::of(copies.clone().map(busy)),
+                            ends: Range::of(copies.map(ends)),
+                        }),
+                    }
                 })
                 .collect(),
         }
+    }
+
+    /// The arcs `indices` of the net.
+    fn arcs<'a>(net: &'a Net, indices: &'a [usize]) -> impl Iterator<Item = &'a Arc> {
+        indices.iter().map(|&i| &net.arcs[i])
+    }
+
+    /// Notes that the tokens of `place` changed.
+    fn changed(&mut self, place: PlaceId) {
+        for &t in &self.readers[place.0 as usize] {
+            if !self.locals[t].stale {
+                self.locals[t].stale = true;
+                self.stale.push(t);
+            }
+        }
+    }
+
+    /// Puts `tokens` into `place`, in the marking of all together too.
+    fn put(&mut self, place: PlaceId, tokens: u64) -> Result<(), SimError> {
+        self.tokens.give(place, tokens)?;
+        self.marking.give(self.original(place), tokens)?;
+        self.changed(place);
+        Ok(())
+    }
+
+    /// The place of the given net `place` is a copy of.
+    fn original(&self, place: PlaceId) -> PlaceId {
+        PlaceId(id(self.places.of(place.0 as usize)))
     }
 
     /// Moves the clock to `until`, adding the time after the warm-up to the statistics.
@@ -379,12 +566,13 @@ impl Simulation {
         self.starts_now = 0;
         if self.time < self.warmup && until >= self.warmup {
             // The warm-up ends within this stretch: counting starts from the state at its end.
-            self.max = self.marking.as_slice().to_vec();
+            self.max = self.tokens.as_slice().to_vec();
+            self.total_max = self.marking.as_slice().to_vec();
         }
         let from = self.time.max(self.warmup);
         if until > from {
             let dt = until - from;
-            for (area, &tokens) in self.area.iter_mut().zip(self.marking.as_slice()) {
+            for (area, &tokens) in self.area.iter_mut().zip(self.tokens.as_slice()) {
                 #[allow(clippy::cast_precision_loss)]
                 let tokens = tokens as f64;
                 *area += tokens * dt;
@@ -415,7 +603,13 @@ impl Simulation {
         if self.starts_now > MAX_STARTS_AT_ONE_MOMENT {
             return Err(self.zero_delay_loop());
         }
-        let taken = self.net.start_firing(t, &mut self.marking, registry)?;
+        let i = t.0 as usize;
+        let inputs = Self::arcs(&self.net, &self.locals[i].inputs);
+        let taken = self.net.take(inputs, &mut self.tokens, registry)?;
+        for &(place, tokens) in &taken {
+            self.marking.take(self.original(place), tokens)?;
+            self.changed(place);
+        }
         self.just_ended = false;
         let rng = &mut self.rng;
         let delay = self.net.transition(t)?.delay.sample(&mut || rng.unit());
@@ -423,7 +617,7 @@ impl Simulation {
         if end <= self.time {
             self.due += 1;
         }
-        self.firings[t.0 as usize].push(Firing { end, taken });
+        self.firings[i].push(Firing { end, taken });
         self.record(t, EventKind::Start);
         self.interrupt_holders(registry)
     }
@@ -437,7 +631,10 @@ impl Simulation {
             if firing.end <= self.time {
                 self.due -= 1;
             }
-            self.net.finish_firing(t, &mut self.marking)?;
+            for k in 0..self.locals[t.0 as usize].outputs.len() {
+                let arc = &self.net.arcs[self.locals[t.0 as usize].outputs[k]];
+                self.put(arc.place, u64::try_from(arc.weight).unwrap_or(0))?;
+            }
             if self.counting() {
                 self.ends[t.0 as usize] += 1;
             }
@@ -450,12 +647,13 @@ impl Simulation {
 
     /// The error for a cycle of zero delays: the transitions due now are the ones in it.
     fn zero_delay_loop(&self) -> SimError {
-        let transitions = self
-            .firings
-            .iter()
-            .enumerate()
+        let mut copies: Vec<usize> = (self.firings.iter().enumerate())
             .filter(|(_, f)| f.iter().any(|f| f.end <= self.time))
-            .map(|(i, _)| self.net.qualified_transition_name(TransitionId(id(i))))
+            .map(|(i, _)| i)
+            .collect();
+        copies.dedup_by_key(|i| self.transitions.of(*i));
+        let transitions = (copies.into_iter())
+            .map(|i| self.net.qualified_transition_name(TransitionId(id(i))))
             .collect();
         SimError::ZeroDelayLoop {
             time: self.time,
@@ -464,25 +662,37 @@ impl Simulation {
     }
 
     /// The idle enabled transitions that are most preferred now.
-    fn candidates(&self, registry: &ArcKindRegistry) -> Result<Vec<TransitionId>, SimError> {
+    fn candidates(&mut self, registry: &ArcKindRegistry) -> Result<Vec<TransitionId>, SimError> {
+        while let Some(i) = self.stale.pop() {
+            let t = TransitionId(id(i));
+            let inputs = || Self::arcs(&self.net, &self.locals[i].inputs);
+            let enabled = if self.net.allow(inputs(), &self.tokens, registry)? {
+                Some((
+                    self.net.object_priority(t),
+                    self.net.bonus(inputs(), &self.tokens, registry)?,
+                    self.net.transitions[i].priority,
+                ))
+            } else {
+                None
+            };
+            self.locals[i].enabled = enabled;
+            self.locals[i].stale = false;
+        }
         let mut best: Vec<TransitionId> = Vec::new();
         let mut best_key = (i64::MIN, i64::MIN, i64::MIN);
-        for i in 0..self.net.transitions.len() {
-            let t = TransitionId(id(i));
-            if !self.has_free_channel(i) || !self.net.is_enabled(t, &self.marking, registry)? {
+        for (i, local) in self.locals.iter().enumerate() {
+            let Some(key) = local.enabled else {
+                continue;
+            };
+            if !self.has_free_channel(i) {
                 continue;
             }
-            let key = (
-                self.net.object_priority(t),
-                self.net.dynamic_priority(t, &self.marking, registry)?,
-                self.net.transitions[i].priority,
-            );
             if best.is_empty() || key > best_key {
                 best.clear();
                 best_key = key;
             }
             if key == best_key {
-                best.push(t);
+                best.push(TransitionId(id(i)));
             }
         }
         Ok(best)
@@ -534,11 +744,12 @@ impl Simulation {
     /// Interrupts the firings in progress whose hold arcs no longer allow them.
     fn interrupt_holders(&mut self, registry: &ArcKindRegistry) -> Result<(), SimError> {
         for i in 0..self.firings.len() {
-            if self.firings[i].is_empty() {
+            if !self.locals[i].holds || self.firings[i].is_empty() {
                 continue;
             }
             let t = TransitionId(id(i));
-            if !self.net.is_interrupted(t, &self.marking, registry)? {
+            let inputs = Self::arcs(&self.net, &self.locals[i].inputs);
+            if !self.net.interrupt(inputs, &self.tokens, registry)? {
                 continue;
             }
             // The held condition is the transition's, so every firing of it stops.
@@ -547,7 +758,7 @@ impl Simulation {
                     self.due -= 1;
                 }
                 for (place, tokens) in firing.taken {
-                    self.marking.give(place, tokens)?;
+                    self.put(place, tokens)?;
                 }
                 if self.counting() {
                     self.interrupts[i] += 1;
@@ -563,24 +774,25 @@ impl Simulation {
         if !self.counting() {
             return;
         }
-        for (max, &tokens) in self.max.iter_mut().zip(self.marking.as_slice()) {
+        for (max, &tokens) in self.max.iter_mut().zip(self.tokens.as_slice()) {
+            *max = (*max).max(tokens);
+        }
+        for (max, &tokens) in self.total_max.iter_mut().zip(self.marking.as_slice()) {
             *max = (*max).max(tokens);
         }
     }
 
     fn record(&mut self, transition: TransitionId, kind: EventKind) {
         if self.trace {
+            let i = transition.0 as usize;
             self.events.push(Event {
                 time: self.time,
-                transition,
+                transition: TransitionId(id(self.transitions.of(i))),
+                copy: self.transitions.number(i),
                 kind,
             });
         }
     }
-}
-
-fn id(i: usize) -> u32 {
-    u32::try_from(i).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]
@@ -1000,5 +1212,154 @@ mod tests {
                 (Some(0), Some(1))
             );
         }
+    }
+
+    /// Cameras that each make a frame in an exponential time and put it into a queue of a server.
+    fn cameras(count: u32) -> Net {
+        let mut net = Net::new("cameras");
+        let camera = net.add_object("Camera", 0);
+        let server = net.add_object("Server", 0);
+        net.objects[camera.0 as usize].count = count;
+        let ready = net.add_place("Ready", 1);
+        let shoot = net.add_transition("Shoot", 0);
+        let queue = net.add_place("Queue", 0);
+        let output = net.add_place("", 0);
+        let free = net.add_place("Free", 1);
+        let serve = net.add_transition("Serve", 0);
+        net.places[output.0 as usize].reference = Some(queue);
+        for place in [ready, output] {
+            net.places[place.0 as usize].object = Some(camera);
+        }
+        for place in [queue, free] {
+            net.places[place.0 as usize].object = Some(server);
+        }
+        net.transitions[shoot.0 as usize].object = Some(camera);
+        net.transitions[serve.0 as usize].object = Some(server);
+        net.add_input(ready, shoot, 1, "standard");
+        net.add_output(shoot, ready, 1);
+        net.add_output(shoot, output, 1);
+        net.add_input(queue, serve, 1, "standard");
+        net.add_input(free, serve, 1, "standard");
+        net.add_output(serve, free, 1);
+        net.transitions[shoot.0 as usize].delay = Delay::Exponential {
+            mean: f64::from(count) / 20.0,
+        };
+        net.transitions[serve.0 as usize].delay = Delay::Exponential { mean: 0.04 };
+        net
+    }
+
+    /// The same net with the copies of the first object drawn one by one.
+    fn drawn(count: u32) -> Net {
+        let mut net = cameras(1);
+        net.transitions[0].delay = Delay::Exponential {
+            mean: f64::from(count) / 20.0,
+        };
+        for _ in 1..count {
+            let ready = net.add_place("Ready", 1);
+            let shoot = net.add_transition("Shoot", 0);
+            net.transitions[shoot.0 as usize].delay = Delay::Exponential {
+                mean: f64::from(count) / 20.0,
+            };
+            net.add_input(ready, shoot, 1, "standard");
+            net.add_output(shoot, ready, 1);
+            net.add_output(shoot, PlaceId(1), 1);
+        }
+        net
+    }
+
+    #[test]
+    fn a_counted_object_runs_as_that_many_drawn_ones() {
+        let registry = ArcKindRegistry::with_builtins();
+        let (time, runs) = (400.0, 20);
+        // Mean queue, share of time serving and frames made, over the runs.
+        let measure = |net: &Net| {
+            let mut sums = [0.0; 3];
+            for seed in 0..runs {
+                let mut sim = Simulation::new(net, &registry, seed).unwrap();
+                sim.run_until(time, &registry).unwrap();
+                let stats = sim.statistics();
+                let frames: u64 = (stats.transitions.iter().enumerate())
+                    .filter(|(i, _)| *i != 1)
+                    .map(|(_, t)| t.ends)
+                    .sum();
+                sums[0] += stats.places[1].mean;
+                sums[1] += stats.transitions[1].busy;
+                #[allow(clippy::cast_precision_loss)]
+                {
+                    sums[2] += frames as f64;
+                }
+            }
+            #[allow(clippy::cast_precision_loss)]
+            sums.map(|x| x / runs as f64)
+        };
+        let [queue, busy, frames] = measure(&cameras(20));
+        let [queue2, busy2, frames2] = measure(&drawn(20));
+        // 20 cameras, a frame in 1 each: 20 a time unit, 0.04 to serve one. An M/M/1 queue
+        // with load 0.8 has 3.2 waiting on average.
+        assert!(
+            (busy - 0.8).abs() < 0.02 && (busy2 - 0.8).abs() < 0.02,
+            "{busy} {busy2}"
+        );
+        assert!((frames / 8000.0 - 1.0).abs() < 0.02, "{frames} {frames2}");
+        assert!(
+            (queue - 3.2).abs() < 0.5 && (queue2 - 3.2).abs() < 0.5,
+            "{queue} {queue2}"
+        );
+    }
+
+    #[test]
+    fn the_copies_are_told_together_and_one_by_one() {
+        let registry = ArcKindRegistry::with_builtins();
+        let mut sim = Simulation::new(&cameras(200), &registry, 1).unwrap();
+        sim.set_trace(true);
+        assert_eq!(sim.marking().as_slice(), [200, 0, 0, 1]);
+        sim.step(&registry).unwrap();
+        assert_eq!(sim.marking().as_slice(), [199, 0, 0, 1]);
+        assert_eq!(sim.firing_count(TransitionId(0)), 1);
+        // One camera at a time: one of them has started.
+        let started = |k: u32| {
+            let marking = sim.marking_in(&|_| k);
+            let firing = sim.firing_count_in(TransitionId(0), &|_| k);
+            assert_eq!(marking.as_slice()[0], if firing == 1 { 0 } else { 1 });
+            firing
+        };
+        assert_eq!((0..200).map(started).sum::<usize>(), 1);
+        sim.run_until(100.0, &registry).unwrap();
+        assert_eq!(sim.firing_count(TransitionId(0)), 200);
+        assert_eq!(sim.held_tokens(TransitionId(0)), 200);
+        let mut numbers: Vec<Option<u32>> = (sim.take_events().iter())
+            .filter(|e| e.transition == TransitionId(0))
+            .map(|e| e.copy)
+            .collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        assert_eq!(numbers.first(), Some(&Some(1)));
+        assert_eq!((numbers.len(), numbers.last()), (200, Some(&Some(200))));
+
+        let stats = sim.statistics();
+        assert_eq!(stats.transitions.len(), 2);
+        let shoot = stats.transitions[0];
+        let copies = shoot.copies.unwrap();
+        assert_eq!(copies.count, 200);
+        assert!(close(shoot.busy, 200.0) && close(copies.busy.least, 1.0));
+        #[allow(clippy::cast_precision_loss)]
+        let mean = shoot.ends as f64 / 200.0;
+        assert!(copies.ends.least < mean && mean < copies.ends.most);
+        assert_eq!(stats.places[0].copies.unwrap().max, 1);
+        assert_eq!(stats.places[1].copies, None, "the queue is one for all");
+        assert_eq!(stats.transitions[1].copies, None);
+    }
+
+    #[test]
+    fn too_many_copies_are_refused() {
+        let registry = ArcKindRegistry::with_builtins();
+        assert_eq!(
+            Simulation::new(&cameras(u32::MAX), &registry, 1).err(),
+            Some(SimError::TooManyCopies)
+        );
+        assert!(matches!(
+            Simulation::new(&cameras(0), &registry, 1).err(),
+            Some(SimError::Net(Error::NoObjects(_)))
+        ));
     }
 }

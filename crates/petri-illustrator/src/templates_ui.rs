@@ -294,7 +294,7 @@ impl App {
         }
         for (o, depth) in rows {
             let object = &self.net.objects[o.0 as usize];
-            let name = object.name.clone();
+            let name = object.label();
             let template = object.template.clone().unwrap_or_default();
             let selected = self.selection.contains(&Selection::Object(o));
             let row = list_row(ui, &name, &template, selected, depth);

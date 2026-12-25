@@ -241,7 +241,7 @@ fn name_width(net: &Net, object: ObjectId) -> f32 {
         o.template.as_deref().unwrap_or(""),
         o.priority
     );
-    text_width(&o.name, NAME_SIZE).max(text_width(&under, SMALL_SIZE))
+    text_width(&o.label(), NAME_SIZE).max(text_width(&under, SMALL_SIZE))
 }
 
 /// The size of the box of `object` with these `ports`: room for their names inside it beside its

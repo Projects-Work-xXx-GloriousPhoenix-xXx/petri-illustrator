@@ -1381,6 +1381,7 @@ impl App {
         let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
         for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
             let object = &self.net.objects[frame.object.0 as usize];
+            let name = object.label();
             let selected = self.is_selected(Selection::Object(frame.object));
             let color = if selected {
                 palette.accent
@@ -1404,6 +1405,11 @@ impl App {
             if let Some(template) = &object.template {
                 let sep = if priority.is_empty() { "" } else { ", " };
                 priority = format!("{template}{sep}{priority}");
+            }
+            if self.mode == Mode::Simulate && object.count > 1 {
+                let copy = trf!("copy {n}", n = self.sim.copy(&self.net, frame.object));
+                let sep = if priority.is_empty() { "" } else { ", " };
+                priority = format!("{priority}{sep}{copy}");
             }
             if frame.collapsed {
                 painter.rect(
@@ -1434,7 +1440,7 @@ impl App {
                 if let Some(texts) = texts.as_deref_mut() {
                     // For a picture: SVG text, centred whatever font draws it.
                     let at = middle + Vec2::new(0.0, 4.5 - up);
-                    texts.push(Text::new(at, object.name.clone(), 13.0, Anchor::Middle));
+                    texts.push(Text::new(at, name.clone(), 13.0, Anchor::Middle));
                     if !priority.is_empty() {
                         let mut kind = Text::new(
                             middle + Vec2::new(0.0, 14.0),
@@ -1450,7 +1456,7 @@ impl App {
                 painter.text(
                     middle - Vec2::new(0.0, up),
                     Align2::CENTER_CENTER,
-                    &object.name,
+                    &name,
                     font.clone(),
                     palette.ink,
                 );
@@ -1476,22 +1482,22 @@ impl App {
                     // For a picture: the name and the template in one line of SVG text, so
                     // that a wider font does not run them together.
                     let at = Pos2::new(title.min.x + pad, title.center().y + 4.5);
-                    let mut name = Text::new(at, object.name.clone(), 13.0, Anchor::Start);
-                    name.color = if selected {
+                    let mut heading = Text::new(at, name.clone(), 13.0, Anchor::Start);
+                    heading.color = if selected {
                         palette.accent
                     } else {
                         palette.ink
                     };
                     if !priority.is_empty() {
-                        name.suffix = Some((priority, 10.5, palette.weak));
+                        heading.suffix = Some((priority, 10.5, palette.weak));
                     }
-                    texts.push(name);
+                    texts.push(heading);
                     continue;
                 }
                 let left = painter.text(
                     Pos2::new(title.min.x + pad, title.center().y),
                     Align2::LEFT_CENTER,
-                    &object.name,
+                    &name,
                     font.clone(),
                     if selected {
                         palette.accent
@@ -1647,6 +1653,11 @@ impl App {
         } else {
             Vec::new()
         };
+        let running = if self.mode == Mode::Simulate {
+            self.sim.marking()
+        } else {
+            None
+        };
         // Places that reference places stand for.
         let shared: std::collections::HashSet<petri_core::PlaceId> =
             self.net.places.iter().filter_map(|p| p.reference).collect();
@@ -1704,9 +1715,8 @@ impl App {
                         Mode::Edit if self.textbook && reference => 0,
                         Mode::Edit => self.net.places[id.0 as usize].initial_tokens,
                         Mode::Play => self.marking.get(id).unwrap_or(0),
-                        Mode::Simulate => self
-                            .sim
-                            .marking()
+                        Mode::Simulate => running
+                            .as_ref()
                             .map_or(self.net.places[id.0 as usize].initial_tokens, |m| {
                                 m.get(id).unwrap_or(0)
                             }),
@@ -1780,10 +1790,14 @@ impl App {
     /// The dynamic priority of `t` in the marking shown, while running and if an arc gives it
     /// one. It decides a conflict before the static priority.
     fn dynamic_priority(&self, t: TransitionId) -> Option<i64> {
+        let running;
         let marking = match self.mode {
             Mode::Edit => return None,
             Mode::Play => &self.marking,
-            Mode::Simulate => self.sim.marking()?,
+            Mode::Simulate => {
+                running = self.sim.marking()?;
+                &running
+            }
         };
         let weighs = self.net.arcs.iter().any(|a| {
             a.transition == t

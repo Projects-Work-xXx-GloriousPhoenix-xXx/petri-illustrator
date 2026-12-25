@@ -233,7 +233,8 @@ fn ask(requests: &mpsc::Sender<Request>, tool: &str, args: Value) -> Answer {
         .map_err(|_| "the script was stopped".to_owned())?
         // The script says once, at its end, that nothing was changed.
         .map_err(|e| {
-            let e = e.trim_end_matches(" Nothing was changed.").trim_end_matches('.');
+            let e = e.trim_end_matches(" Nothing was changed.");
+            let e = e.trim_end_matches('.');
             format!("{tool}: {e}")
         })?;
     rhai::serde::to_dynamic(value)

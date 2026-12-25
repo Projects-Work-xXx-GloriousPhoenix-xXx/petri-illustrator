@@ -219,6 +219,17 @@ pub(crate) fn template_of(net: &Net, object: ObjectId) -> Option<&Template> {
     net.template(name)
 }
 
+/// Whether the link of reference place `p` is the net's own and not made by a template: it is in
+/// no instance, or it is where an input of an instance is connected.
+pub(crate) fn may_unlink(net: &Net, p: PlaceId) -> bool {
+    let place = &net.places[p.0 as usize];
+    let Some(root) = place.object.and_then(|o| instance_root(net, o)) else {
+        return true;
+    };
+    place.object == Some(root)
+        && template_of(net, root).is_some_and(|t| place.role.is_some_and(|r| t.inputs.contains(&r)))
+}
+
 fn role(net: &Net, node: Node) -> Option<u32> {
     match node {
         Node::Place(p) => net.places[p.0 as usize].role,
@@ -615,6 +626,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
         let to = &mut net.objects[o.0 as usize];
         to.name.clone_from(&from.name);
         to.priority = from.priority;
+        to.count = from.count;
         to.role = from.role;
         to.parent = Some(parent);
         to.template.clone_from(&from.template);
