@@ -30,7 +30,8 @@ impl Simulation {
 
     /// The place of the given net `place` is a copy of.
     fn original(&self, place: PlaceId) -> PlaceId {
-        PlaceId(id(self.places.of(place.0 as usize)))
+        let (all, i) = (self.colours.places(), place.0 as usize);
+        PlaceId(id(i / all * self.places.len() + self.places.of(i % all)))
     }
 
     /// Starts a firing of `t`: takes its tokens, then interrupts the firings whose hold arcs no
@@ -92,7 +93,8 @@ impl Simulation {
             .filter(|(_, f)| f.iter().any(|f| f.end <= self.time))
             .map(|(i, _)| i)
             .collect();
-        copies.dedup_by_key(|i| self.transitions.of(*i));
+        copies.sort_by_key(|&i| self.of(i));
+        copies.dedup_by_key(|i| self.of(*i));
         let transitions = (copies.into_iter())
             .map(|i| self.net.qualified_transition_name(TransitionId(id(i))))
             .collect();
@@ -100,6 +102,11 @@ impl Simulation {
             time: self.time,
             transitions,
         }
+    }
+
+    /// The transition of the net given that transition `i` is a copy of, for some colour.
+    fn of(&self, i: usize) -> usize {
+        self.transitions.of(self.colours.base(i))
     }
 
     /// The idle enabled transitions that are most preferred now.
@@ -145,11 +152,13 @@ impl Simulation {
     /// Whether transition `i` may start another firing: below its channels, and not already
     /// firing if it takes no tokens (it would start without end at one moment).
     fn has_free_channel(&self, i: usize) -> bool {
-        let firings = &self.firings[i];
         let limit = self.net.transitions[i]
             .channels
             .map_or(usize::MAX, |c| c as usize);
-        firings.len() < limit && firings.first().is_none_or(|f| !f.taken.is_empty())
+        // The channels are for tokens of all colours.
+        let variants = self.colours.variants(self.colours.base(i));
+        let busy: usize = variants.iter().map(|&v| self.firings[v].len()).sum();
+        busy < limit && (self.firings[i].first()).is_none_or(|f| !f.taken.is_empty())
     }
 
     /// The idle enabled transition to start now: the most preferred, at random among equals by
@@ -158,7 +167,10 @@ impl Simulation {
         &mut self,
         registry: &ArcKindRegistry,
     ) -> Result<Option<TransitionId>, SimError> {
-        let best = self.candidates(registry)?;
+        let mut best = self.candidates(registry)?;
+        if self.colours.is_coloured() {
+            self.choose_colours(&mut best);
+        }
         let n = best.len();
         if n < 2 {
             return Ok(best.first().copied());
@@ -186,6 +198,37 @@ impl Simulation {
             at -= w;
         }
         Ok(best.last().copied())
+    }
+
+    /// Leaves one of the colours each transition may fire with, at random: every token that it
+    /// could take is as likely.
+    fn choose_colours(&mut self, best: &mut Vec<TransitionId>) {
+        let colours = &self.colours;
+        let base = |t: &TransitionId| colours.base(t.0 as usize);
+        best.sort_by_key(base);
+        let all = std::mem::take(best);
+        for same in all.chunk_by(|a, b| base(a) == base(b)) {
+            if let [one] = same {
+                best.push(*one);
+                continue;
+            }
+            let shares: Vec<u64> = (same.iter())
+                .map(|t| colours.share(t.0 as usize, &self.tokens))
+                .collect();
+            #[allow(clippy::cast_precision_loss)]
+            let mut at = self.rng.unit() * shares.iter().sum::<u64>() as f64;
+            let mut chosen = same[same.len() - 1];
+            for (&t, &share) in same.iter().zip(&shares) {
+                #[allow(clippy::cast_precision_loss)]
+                let share = share as f64;
+                if at < share {
+                    chosen = t;
+                    break;
+                }
+                at -= share;
+            }
+            best.push(chosen);
+        }
     }
 
     /// Interrupts the firings in progress whose hold arcs no longer allow them.
@@ -222,8 +265,9 @@ impl Simulation {
             let i = transition.0 as usize;
             self.events.push(Event {
                 time: self.time,
-                transition: TransitionId(id(self.transitions.of(i))),
-                copy: self.transitions.number(i),
+                transition: TransitionId(id(self.of(i))),
+                copy: self.transitions.number(self.colours.base(i)),
+                kind_of_tokens: self.colours.kind(i),
                 kind,
             });
         }

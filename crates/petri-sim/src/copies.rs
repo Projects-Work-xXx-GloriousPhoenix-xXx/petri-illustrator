@@ -210,6 +210,7 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
 
     let mut full = Net::new(net.name.clone());
     full.objects.clone_from(&net.objects);
+    full.colours.clone_from(&net.colours);
     for (copy, &i) in places.of.iter().enumerate() {
         let (i, k) = (i as usize, copy - places.first[i as usize]);
         let mut place = net.places[i].clone();
@@ -219,6 +220,7 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         }
         if place.reference.take().is_some() {
             place.initial_tokens = 0;
+            place.coloured.clear();
         }
         full.places.push(place);
     }

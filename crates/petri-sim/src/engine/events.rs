@@ -72,4 +72,7 @@ pub struct Event {
     /// Which copy of the transition it was, from 1, if there are several.
     pub copy: Option<u32>,
     pub kind: EventKind,
+    /// The kind of the tokens it fires with (0: plain, then the colours of the net), if it takes
+    /// tokens of any colour.
+    pub kind_of_tokens: Option<usize>,
 }

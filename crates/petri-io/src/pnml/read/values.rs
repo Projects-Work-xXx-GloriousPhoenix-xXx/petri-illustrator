@@ -108,6 +108,9 @@ pub(super) fn read_arc(
     let bends: petri_core::ArcBends = tool_value(node, OURS, "bends")
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
+    let colours: petri_core::ArcColours = tool_value(node, OURS, "colours")
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default();
     let color = tool_value(node, OURS, "color").and_then(|v| v.parse().ok());
     let order = (tool_value(node, OURS, "order"))
         .and_then(|v| v.trim().parse().ok())
@@ -130,6 +133,7 @@ pub(super) fn read_arc(
             net.add_input(place, transition, weight, &kind);
             if let Some(arc) = net.arcs.last_mut() {
                 arc.weight_symbol = weight_symbol;
+                arc.colours = colours;
                 arc.bends = bends;
                 arc.color = color;
                 arc.order = order;
@@ -142,9 +146,12 @@ pub(super) fn read_arc(
                     node.attribute("id").unwrap_or("?")
                 ));
             }
-            net.add_output(transition, place, weight.max(1));
+            // With tokens of single colours there may be no plain ones.
+            let least = i64::from(colours.of.is_empty());
+            net.add_output(transition, place, weight.max(least));
             if let Some(arc) = net.arcs.last_mut() {
                 arc.weight_symbol = weight_symbol;
+                arc.colours = colours;
                 arc.bends = bends;
                 arc.color = color;
                 arc.order = order;

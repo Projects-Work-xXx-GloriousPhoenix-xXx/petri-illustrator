@@ -1,5 +1,6 @@
 //! Arcs.
 
+use super::colours::ArcColours;
 use super::node::{PlaceId, TransitionId};
 use super::view::View;
 use crate::Rgb;
@@ -68,6 +69,9 @@ pub struct Arc {
     /// Tokens needed or taken; for a dynamic-priority arc, the factor (may be negative).
     pub weight: i64,
     pub kind: String,
+    /// Which tokens it is about, if not only plain ones.
+    #[serde(default, skip_serializing_if = "ArcColours::is_empty")]
+    pub colours: ArcColours,
     /// The symbol its weight is bound to (see [`Net::apply_symbols`](crate::Net::apply_symbols)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_symbol: Option<String>,

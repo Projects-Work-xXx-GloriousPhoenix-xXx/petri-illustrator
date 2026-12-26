@@ -24,7 +24,7 @@ use crate::id;
 use crate::rng::Rng;
 use petri_core::{
     ArcKind, ArcKindRegistry, Direction, Group, Marking, Net, ObjectId, PlaceId, Quantity,
-    TransitionId,
+    TransitionId, Unfolded,
 };
 
 pub use events::{Event, EventKind, SimError, Sought};
@@ -33,7 +33,7 @@ mod statistics;
 #[cfg(test)]
 mod tests;
 pub use statistics::{
-    PlaceCopies, PlaceStats, Range, Statistics, TransitionCopies, TransitionStats,
+    KindStats, PlaceCopies, PlaceStats, Range, Statistics, TransitionCopies, TransitionStats,
 };
 
 /// Rounds of ending and starting firings at one moment before the run gives up: a cycle of zero
@@ -79,8 +79,10 @@ struct Local {
 /// given.
 #[derive(Debug, Clone)]
 pub struct Simulation {
-    /// With the copies written out.
+    /// With the copies written out, and then the colours of tokens.
     net: Net,
+    /// How the colours are written out (its own net is taken out of it).
+    colours: Unfolded,
     places: Origins,
     transitions: Origins,
     locals: Vec<Local>,
@@ -130,9 +132,19 @@ impl Simulation {
             places,
             transitions,
         } = expand(net).ok_or(SimError::TooManyCopies)?;
+        let mut colours = Unfolded::new(&net, registry);
+        let net = std::mem::take(&mut colours.net);
         let marking = net.initial_marking();
-        let total: Vec<u64> = (0..places.len())
-            .map(|i| marking.as_slice()[places.copies(i)].iter().sum())
+        // Of all kinds of tokens together, then of each.
+        let total: Vec<u64> = (0..=colours.kinds())
+            .flat_map(|k| (0..places.len()).map(move |i| (k, i)))
+            .map(|(k, i)| {
+                let copies = places.copies(i);
+                let from = k * colours.places();
+                marking.as_slice()[from + copies.start..from + copies.end]
+                    .iter()
+                    .sum()
+            })
             .collect();
         let (p, t) = (net.places.len(), net.transitions.len());
         let mut locals = vec![Local::default(); t];
@@ -165,6 +177,7 @@ impl Simulation {
             readers,
             stale: (0..t).collect(),
             net,
+            colours,
             time: 0.0,
             phase: Phase::Starting,
             firings: vec![Vec::new(); t],
@@ -198,7 +211,8 @@ impl Simulation {
         self.time
     }
 
-    /// The tokens in each place, in its copies together.
+    /// The tokens in each place, in its copies together. In a net with coloured tokens those of
+    /// each kind come after them (see [`Marking::of_kind`]).
     #[must_use]
     pub fn marking(&self) -> &Marking {
         &self.marking
@@ -210,8 +224,12 @@ impl Simulation {
     pub fn marking_in(&self, chosen: &dyn Fn(ObjectId) -> u32) -> Marking {
         let tokens = self.tokens.as_slice();
         Marking::new(
-            (0..self.places.len())
-                .map(|i| self.places.within(i, chosen).map_or(0, |copy| tokens[copy]))
+            (0..=self.colours.kinds())
+                .flat_map(|k| (0..self.places.len()).map(move |i| (k, i)))
+                .map(|(k, i)| {
+                    let from = k * self.colours.places();
+                    (self.places.within(i, chosen)).map_or(0, |copy| tokens[from + copy])
+                })
                 .collect(),
         )
     }
@@ -220,14 +238,20 @@ impl Simulation {
     /// [`Simulation::marking_in`]).
     #[must_use]
     pub fn firing_count_in(&self, t: TransitionId, chosen: &dyn Fn(ObjectId) -> u32) -> usize {
-        (self.transitions.within(t.0 as usize, chosen)).map_or(0, |copy| self.firings[copy].len())
+        (self.transitions.within(t.0 as usize, chosen)).map_or(0, |copy| {
+            let variants = self.colours.variants(copy).iter();
+            variants.map(|&v| self.firings[v].len()).sum()
+        })
     }
 
     /// The firings in progress of all copies of `t`.
     fn firings_of(&self, t: TransitionId) -> impl Iterator<Item = &Firing> {
-        self.firings[self.transitions.copies(t.0 as usize)]
-            .iter()
-            .flatten()
+        self.written(t.0 as usize).flat_map(|i| &self.firings[i])
+    }
+
+    /// What transition `t` of the net given is written out as: its copies, for each colour.
+    fn written(&self, t: usize) -> impl Iterator<Item = usize> {
+        (self.transitions.copies(t)).flat_map(|copy| self.colours.variants(copy).iter().copied())
     }
 
     /// When the first of the firings of `t` in progress ends, if `t` is firing.
@@ -246,7 +270,10 @@ impl Simulation {
     #[must_use]
     pub fn held_tokens(&self, t: TransitionId) -> u64 {
         self.firings_of(t)
-            .flat_map(|f| f.taken.iter().map(|&(_, n)| n))
+            .flat_map(|f| &f.taken)
+            // Not again as those of their colour.
+            .filter(|(p, _)| (p.0 as usize) < self.colours.places())
+            .map(|&(_, n)| n)
             .sum()
     }
 
@@ -320,8 +347,8 @@ impl Simulation {
             Quantity::Time => self.time,
             Quantity::Tokens(p) => self.marking.get(p).unwrap_or(0) as f64,
             Quantity::Ended(t) => {
-                let copies = self.transitions.copies(t.0 as usize);
-                self.ends[copies].iter().sum::<u64>() as f64
+                let written = self.written(t.0 as usize);
+                written.map(|i| self.ends[i]).sum::<u64>() as f64
             }
         }
     }

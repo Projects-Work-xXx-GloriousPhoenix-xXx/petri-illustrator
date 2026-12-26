@@ -19,7 +19,7 @@ mod tests;
 use crate::copies::{Expanded, Origins, expand};
 use crate::{SimError, id};
 use petri_core::{
-    ArcKindRegistry, Direction, Error, Marking, Net, ObjectId, PlaceId, TransitionId,
+    ArcKindRegistry, Direction, Error, Marking, Net, ObjectId, PlaceId, TransitionId, Unfolded,
 };
 use std::collections::HashMap;
 
@@ -63,6 +63,8 @@ type Copies = Vec<Vec<usize>>;
 #[derive(Debug, Clone)]
 pub struct ReachabilityTree {
     net: Net,
+    /// How the colours of tokens are written out in it.
+    colours: Unfolded,
     places: Origins,
     transitions: Origins,
     /// The arcs of each transition: inputs, outputs.
@@ -89,6 +91,8 @@ impl ReachabilityTree {
             places,
             transitions,
         } = expand(given).ok_or(SimError::TooManyCopies)?;
+        let mut colours = Unfolded::new(&net, registry);
+        let net = std::mem::take(&mut colours.net);
         let mut arcs = vec![(Vec::new(), Vec::new()); net.transitions.len()];
         let mut monotone = true;
         for (i, arc) in net.arcs.iter().enumerate() {
@@ -101,8 +105,9 @@ impl ReachabilityTree {
             }
         }
         let mut tree = Self {
-            copies: copies_of(given, &places),
+            copies: copies_of(given, &places, &colours),
             net,
+            colours,
             places,
             transitions,
             arcs,
@@ -127,6 +132,15 @@ impl ReachabilityTree {
     #[must_use]
     pub fn tokens(&self, node: usize, place: PlaceId) -> &[u64] {
         &self.nodes[node].tokens[self.places.copies(place.0 as usize)]
+    }
+
+    /// Its tokens of `kind` (0: plain, then the colours of the net), in each of its copies; `None`
+    /// in a net without coloured tokens.
+    #[must_use]
+    pub fn tokens_of(&self, node: usize, place: PlaceId, kind: usize) -> Option<&[u64]> {
+        let copies = self.places.copies(place.0 as usize);
+        let from = self.colours.place(copies.start, kind);
+        (kind < self.colours.kinds()).then(|| &self.nodes[node].tokens[from..from + copies.len()])
     }
 
     /// Whether a place without bounds shows as [`OMEGA`]. If not, such a tree has no end.
@@ -168,7 +182,7 @@ impl ReachabilityTree {
             if self.omega {
                 self.widen(node, &mut after);
             }
-            let by = TransitionId(id(self.transitions.of(t)));
+            let by = TransitionId(id(self.transitions.of(self.colours.base(t))));
             let at = if let Some(at) = found.iter().position(|(b, _, m)| *b == by && *m == after) {
                 found[at].1 += 1;
                 at
@@ -377,6 +391,9 @@ impl ReachabilityTree {
     /// Whether the copies `a` and `b` = `a` + 1 of a transition are in copies of its object that
     /// lie in the same one of what is around it and have the same tokens.
     fn alike(&self, a: usize, b: usize, tokens: &[u64]) -> bool {
+        if b >= self.colours.transitions() {
+            return false;
+        }
         let t = self.transitions.of(a);
         let Some(&(object, count)) = self.transitions.around(t).last() else {
             return false;
@@ -395,7 +412,7 @@ impl ReachabilityTree {
 }
 
 /// The places of each copy of each counted object of `net`, inner objects first.
-fn copies_of(net: &Net, places: &Origins) -> Vec<(ObjectId, Vec<Copies>)> {
+fn copies_of(net: &Net, places: &Origins, colours: &Unfolded) -> Vec<(ObjectId, Vec<Copies>)> {
     let count = |o: ObjectId| net.objects[o.0 as usize].count as usize;
     let mut objects: Vec<(usize, ObjectId)> = (0..net.objects.len())
         .map(|i| ObjectId(id(i)))
@@ -418,7 +435,9 @@ fn copies_of(net: &Net, places: &Origins) -> Vec<(ObjectId, Vec<Copies>)> {
                 let inner: usize = with[at + 1..].iter().map(|&(_, n)| n as usize).product();
                 for (k, place) in places.copies(i).enumerate() {
                     let copy = k / inner;
-                    all[copy / count(object)][copy % count(object)].push(place);
+                    let own = &mut all[copy / count(object)][copy % count(object)];
+                    own.push(place);
+                    own.extend((0..colours.kinds()).map(|kind| colours.place(place, kind)));
                 }
             }
             (object, all)

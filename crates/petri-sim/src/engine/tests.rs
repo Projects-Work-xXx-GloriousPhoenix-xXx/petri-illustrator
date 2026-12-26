@@ -1,6 +1,7 @@
 //! Tests of [`super`].
 
 mod choice;
+mod colours;
 mod copies;
 
 use super::{EventKind, SimError, Simulation, Sought};

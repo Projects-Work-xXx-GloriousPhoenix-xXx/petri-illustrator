@@ -40,6 +40,12 @@ pub enum Error {
     BadSymbolValue { symbol: String, field: &'static str },
     /// A symbol has an empty or repeated name, or a value that is not a finite number.
     BadSymbol(String),
+    /// A colour of tokens the net does not have.
+    UnknownColour(String),
+    /// A colour of tokens has an empty or repeated name.
+    BadColour(String),
+    /// A transition puts tokens of the colour it took, but takes none of any colour.
+    NoColourTaken(TransitionId),
 }
 
 impl fmt::Display for Error {
@@ -73,6 +79,18 @@ impl fmt::Display for Error {
             Self::BadSymbol(name) => write!(
                 f,
                 "parameter `{name}` has an empty or repeated name, or no finite value"
+            ),
+            Self::UnknownColour(name) => write!(f, "no colour of tokens named `{name}`"),
+            Self::BadColour(name) => {
+                write!(
+                    f,
+                    "the colour of tokens `{name}` has an empty or repeated name"
+                )
+            }
+            Self::NoColourTaken(id) => write!(
+                f,
+                "transition {} puts tokens of any colour but takes none of any colour",
+                id.0
             ),
             Self::InvalidWeight { kind, weight } => {
                 write!(f, "a `{kind}` arc cannot have weight {weight}")

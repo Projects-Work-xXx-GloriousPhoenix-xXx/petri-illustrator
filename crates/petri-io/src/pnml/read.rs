@@ -96,6 +96,12 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             Err(e) => warnings.push(format!("The parameter values are skipped: {e}")),
         }
     }
+    if let Some(colours) = tool_value(net_node, OURS, "colours") {
+        match serde_json::from_str(&colours) {
+            Ok(colours) => net.colours = colours,
+            Err(e) => warnings.push(format!("The colours of tokens are skipped: {e}")),
+        }
+    }
 
     // Nodes are in the net itself or in pages, which may nest.
     let nodes: Vec<Node<'_, '_>> = net_node
@@ -215,6 +221,9 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         p.layouts = layouts_of(*node);
         p.tokens_symbol = symbol_name(*node, "initialMarkingParameter");
+        p.coloured = tool_value(*node, OURS, "coloured")
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
         p.shared = tool_value(*node, OURS, "shared").is_some_and(|v| v.trim() == "true");
         place_ids.insert(id, place);
     }
@@ -310,6 +319,9 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         {
             t.orientation = orientation;
         }
+        t.by_colour = tool_value(*node, OURS, "byColour")
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
         t.channels = tool_value(*node, OURS, "channels").and_then(|v| v.parse().ok());
         t.probability = tool_value(*node, PETRI_OBJ, "probability")
             .and_then(|v| v.parse::<f64>().ok())

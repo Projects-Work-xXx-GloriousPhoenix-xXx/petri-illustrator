@@ -69,6 +69,17 @@ pub struct Statistics {
     pub period: f64,
     pub places: Vec<PlaceStats>,
     pub transitions: Vec<TransitionStats>,
+    /// The same by the kind of tokens: the plain ones, then each colour of the net. Empty in a net
+    /// without coloured tokens.
+    pub kinds: Vec<KindStats>,
+}
+
+/// Statistics of the tokens of one kind.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct KindStats {
+    pub places: Vec<PlaceStats>,
+    /// Of the transitions that take tokens of any colour; `None` for the others.
+    pub transitions: Vec<Option<TransitionStats>>,
 }
 
 impl Simulation {
@@ -87,11 +98,43 @@ impl Simulation {
                 current[i] as f64
             }
         };
+        let ended = |i: usize| -> u64 {
+            let variants = self.colours.variants(i).iter();
+            variants.map(|&v| self.ends[v]).sum()
+        };
         #[allow(clippy::cast_precision_loss)]
-        let ends = |i: usize| self.ends[i] as f64;
-        let busy = |i: usize| share(self.busy[i]);
+        let ends = |i: usize| ended(i) as f64;
+        let busy = |i: usize| {
+            let variants = self.colours.variants(i).iter();
+            share(variants.map(|&v| self.busy[v]).sum())
+        };
+        let kind = |k: usize| KindStats {
+            places: (0..self.places.len())
+                .map(|i| PlaceStats {
+                    mean: (self.places.copies(i))
+                        .map(|copy| mean(self.colours.place(copy, k)))
+                        .sum(),
+                    max: self.total_max[self.places.len() * (k + 1) + i],
+                    copies: None,
+                })
+                .collect(),
+            transitions: (0..self.transitions.len())
+                .map(|i| {
+                    let of: Vec<usize> = (self.written(i))
+                        .filter(|&v| self.colours.kind(v) == Some(k))
+                        .collect();
+                    (!of.is_empty()).then(|| TransitionStats {
+                        busy: share(of.iter().map(|&v| self.busy[v]).sum()),
+                        ends: of.iter().map(|&v| self.ends[v]).sum(),
+                        interrupts: of.iter().map(|&v| self.interrupts[v]).sum(),
+                        copies: None,
+                    })
+                })
+                .collect(),
+        };
         Statistics {
             period,
+            kinds: (0..self.colours.kinds()).map(kind).collect(),
             places: (0..self.places.len())
                 .map(|i| {
                     let copies = self.places.copies(i);
@@ -111,8 +154,8 @@ impl Simulation {
                     let copies = self.transitions.copies(i);
                     TransitionStats {
                         busy: copies.clone().map(busy).sum(),
-                        ends: self.ends[copies.clone()].iter().sum(),
-                        interrupts: self.interrupts[copies.clone()].iter().sum(),
+                        ends: copies.clone().map(ended).sum(),
+                        interrupts: (self.written(i)).map(|v| self.interrupts[v]).sum(),
                         copies: (copies.len() > 1).then(|| TransitionCopies {
                             count: id(copies.len()),
                             busy: Range::of(copies.clone().map(busy)),

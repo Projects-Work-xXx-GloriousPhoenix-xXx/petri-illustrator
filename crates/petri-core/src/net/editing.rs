@@ -1,6 +1,7 @@
 //! Adding and removing nodes, objects and arcs.
 
 use super::arc::{Arc, ArcBends, Direction};
+use super::colours::ArcColours;
 use super::node::{Delay, Place, PlaceId, Transition, TransitionId};
 use super::object::{ObjectId, PetriObject};
 use super::view::{LabelPosition, Layouts, LinkLine, Orientation};
@@ -14,6 +15,7 @@ impl Net {
         self.places.push(Place {
             name: name.into(),
             initial_tokens,
+            coloured: BTreeMap::new(),
             position: [0.0; 2],
             layouts: Layouts::default(),
             label: LabelPosition::Auto,
@@ -38,6 +40,7 @@ impl Net {
             label: LabelPosition::Auto,
             orientation: Orientation::Vertical,
             delay: Delay::default(),
+            by_colour: BTreeMap::new(),
             channels: None,
             object: None,
             role: None,
@@ -196,6 +199,7 @@ impl Net {
             direction: Direction::Input,
             weight,
             kind: kind.to_owned(),
+            colours: ArcColours::default(),
             weight_symbol: None,
             bends: ArcBends::default(),
             color: None,
@@ -211,6 +215,7 @@ impl Net {
             direction: Direction::Output,
             weight,
             kind: "standard".to_owned(),
+            colours: ArcColours::default(),
             weight_symbol: None,
             bends: ArcBends::default(),
             color: None,

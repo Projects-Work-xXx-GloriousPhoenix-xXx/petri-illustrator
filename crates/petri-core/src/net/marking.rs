@@ -1,7 +1,7 @@
 //! Tokens in places.
 
-use super::Net;
 use super::node::PlaceId;
+use super::{Net, index};
 use crate::Error;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,15 @@ impl Marking {
     #[must_use]
     pub fn get(&self, place: PlaceId) -> Option<u64> {
         self.0.get(place.0 as usize).copied()
+    }
+
+    /// Tokens of `kind` (0: plain, then the net's colours) in `place` of a net of `places` places,
+    /// in a marking of a net written out by colours (see [`Unfolded`](crate::Unfolded)). `None` if
+    /// this is not such a marking: then all tokens are plain.
+    #[must_use]
+    pub fn of_kind(&self, place: PlaceId, kind: usize, places: usize) -> Option<u64> {
+        let i = places * (kind + 1) + place.0 as usize;
+        self.0.get(i).copied()
     }
 
     /// Tokens in every place, in id order.
@@ -56,17 +65,18 @@ impl Marking {
 }
 
 impl Net {
-    /// The marking the net starts in.
+    /// The marking the net starts in, tokens of all colours together.
     #[must_use]
     pub fn initial_marking(&self) -> Marking {
         Marking(
             self.places
                 .iter()
-                .map(|p| {
+                .enumerate()
+                .map(|(i, p)| {
                     if p.reference.is_some() {
                         0
                     } else {
-                        p.initial_tokens
+                        self.all_tokens(PlaceId(index(i)))
                     }
                 })
                 .collect(),

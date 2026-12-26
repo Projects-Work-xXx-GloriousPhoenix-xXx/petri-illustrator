@@ -1,9 +1,11 @@
 //! Places and transitions.
 
+use super::colours::ColourValues;
 use super::object::ObjectId;
 use super::view::{LabelPosition, Layouts, LinkLine, Orientation, View};
 use crate::TransitionSymbols;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Index of a place in its [`Net`](crate::Net).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -18,6 +20,9 @@ pub struct TransitionId(pub u32);
 pub struct Place {
     pub name: String,
     pub initial_tokens: u64,
+    /// Its tokens of each colour, by name; `initial_tokens` are the plain ones.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub coloured: BTreeMap<String, u64>,
     /// Where the place is drawn (centre, in diagram units) in the view shown. Not used by the
     /// firing rules.
     #[serde(default)]
@@ -192,6 +197,9 @@ pub struct Transition {
     /// How long a firing takes.
     #[serde(default)]
     pub delay: Delay,
+    /// What it has otherwise for tokens of a colour, by name: if it takes tokens of any colour.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub by_colour: BTreeMap<String, ColourValues>,
     /// How many firings may be in progress at once in a timed run; `None` for no limit (as many
     /// as the tokens allow). A transition that takes no tokens has one firing at a time anyway.
     #[serde(default, skip_serializing_if = "Option::is_none")]

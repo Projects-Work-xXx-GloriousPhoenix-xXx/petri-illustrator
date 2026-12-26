@@ -87,14 +87,22 @@ impl Net {
                 return Err(Error::NonStandardOutputArc(arc.kind.clone()));
             }
             let signed = arc.direction == Direction::Input && kind.signed_weight();
-            if arc.weight == 0 || (arc.weight < 0 && !signed) {
-                return Err(Error::InvalidWeight {
-                    kind: arc.kind.clone(),
-                    weight: arc.weight,
-                });
+            // With tokens of single colours there may be no plain ones.
+            let none = arc.weight == 0 && !arc.colours.any && !arc.colours.of.is_empty();
+            for weight in (!none)
+                .then_some(arc.weight)
+                .into_iter()
+                .chain(arc.colours.of.values().copied())
+            {
+                if weight == 0 || (weight < 0 && !signed) {
+                    return Err(Error::InvalidWeight {
+                        kind: arc.kind.clone(),
+                        weight,
+                    });
+                }
             }
         }
-        Ok(())
+        self.validate_colours(registry)
     }
 
     /// Checks the values that copies have of their own.
