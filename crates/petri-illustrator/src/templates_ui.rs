@@ -947,8 +947,14 @@ impl App {
         );
         self.describe(ui, selection);
         match selection {
-            Selection::Arc(i) => self.arc_line(ui, i),
-            Selection::Node(n) => self.instance_label(ui, o, n),
+            Selection::Arc(i) => {
+                self.arc_color(ui, &[i]);
+                self.arc_line(ui, i);
+            }
+            Selection::Node(n) => {
+                self.instance_label(ui, o, n);
+                self.node_arc_colors(ui, n);
+            }
             Selection::Object(_) | Selection::Link(_) => {}
         }
 

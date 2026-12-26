@@ -7,6 +7,7 @@ mod app;
 mod arc_wheel;
 mod canvas;
 mod code;
+mod colors_ui;
 mod diagram;
 mod export;
 mod geometry;

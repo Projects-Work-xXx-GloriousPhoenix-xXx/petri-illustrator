@@ -499,6 +499,7 @@ fn read_arc(
     let bends: petri_core::ArcBends = tool_value(node, OURS, "bends")
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
+    let color = tool_value(node, OURS, "color").and_then(|v| v.parse().ok());
 
     match (
         places.get(source),
@@ -518,6 +519,7 @@ fn read_arc(
             if let Some(arc) = net.arcs.last_mut() {
                 arc.weight_symbol = weight_symbol;
                 arc.bends = bends;
+                arc.color = color;
             }
         }
         (_, _, Some(&transition), Some(&place)) => {
@@ -531,6 +533,7 @@ fn read_arc(
             if let Some(arc) = net.arcs.last_mut() {
                 arc.weight_symbol = weight_symbol;
                 arc.bends = bends;
+                arc.color = color;
             }
         }
         _ => {
@@ -1002,6 +1005,9 @@ fn write_page(
             && let Ok(json) = serde_json::to_string(&arc.bends)
         {
             own.push(format!("<bends>{}</bends>", escape(&json)));
+        }
+        if let Some(color) = arc.color {
+            own.push(format!("<color>{color}</color>"));
         }
         for (header, lines) in [(pobj, paint), (ours, own)] {
             if !lines.is_empty() {
@@ -1695,5 +1701,22 @@ mod tests {
         let back = from_pnml(&to_pnml(&net)).unwrap();
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
         assert_eq!(back.net.arcs, net.arcs);
+    }
+
+    #[test]
+    fn the_colours_of_arcs_survive() {
+        let mut net = Net::new("colours");
+        let p = net.add_place("P", 1);
+        let t = net.add_transition("T", 0);
+        net.add_input(p, t, 1, "inhibitor");
+        net.add_output(t, p, 1);
+        net.arcs[0].color = Some(petri_core::Rgb([255, 0, 16]));
+        let text = to_pnml(&net);
+        assert!(text.contains("<color>#ff0010</color>"));
+        assert_eq!(from_pnml(&text).unwrap().net.arcs, net.arcs);
+        // A colour that is none is left out.
+        let back = from_pnml(&text.replace("#ff0010", "reddish")).unwrap();
+        assert_eq!(back.net.arcs[0].color, None);
+        assert_eq!(back.net.arcs[0].kind, "inhibitor");
     }
 }

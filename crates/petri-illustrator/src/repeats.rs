@@ -1062,6 +1062,7 @@ pub(crate) mod tests {
             kind: "standard".to_owned(),
             weight_symbol: None,
             bends: petri_core::ArcBends::default(),
+            color: None,
         });
     }
 

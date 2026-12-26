@@ -198,6 +198,8 @@ pub(crate) struct App {
     pub(crate) show_zero_parameters: bool,
     /// Always show the links of reference places, not only of the selected or hovered ones.
     pub(crate) show_links: bool,
+    /// The colours of the arcs into and out of a node are chosen each on its own.
+    pub(crate) arc_colors_apart: bool,
 
     pub(crate) status: Option<Status>,
     theme: egui::ThemePreference,
@@ -260,6 +262,7 @@ impl Default for App {
             home_requested: false,
             show_zero_parameters: false,
             show_links: false,
+            arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
             pending: None,
@@ -808,7 +811,7 @@ impl App {
         crate::views::follow_references(&mut self.net);
         // A node of an instance dragged apart from the rest moves in its template.
         let adopted = crate::templates::adopt_moves(&mut self.net, &self.synced);
-        let bent = crate::templates::adopt_bends(&mut self.net, &self.synced);
+        let bent = crate::templates::adopt_arcs(&mut self.net, &self.synced);
         let expected = expected || adopted || bent;
         let before = self.net.clone();
         let arcs: Vec<_> = self
@@ -1735,6 +1738,7 @@ impl App {
                     view_label_picker(ui, view, &mut place.label, &mut place.layouts);
                     ui.end_row();
                 });
+                self.node_arc_colors(ui, Node::Place(id));
                 ui.add_space(6.0);
                 if in_objects {
                     self.reference_maker(ui, id);
@@ -1849,6 +1853,7 @@ impl App {
                     }
                     ui.end_row();
                 });
+                self.node_arc_colors(ui, Node::Transition(id));
                 ui.add_space(6.0);
                 ui.button(tr("Delete transition")).clicked()
             }
@@ -1951,6 +1956,7 @@ impl App {
                     }
                     ui.end_row();
                 });
+                self.arc_color(ui, &[index]);
                 ui.add_space(6.0);
                 // A kind that counts tokens needs a positive weight.
                 let arc = &mut self.net.arcs[index];
@@ -2017,6 +2023,16 @@ impl App {
             ))
             .weak(),
         );
+        if arcs > 0 {
+            let arcs: Vec<usize> = (self.selection.iter())
+                .filter_map(|s| match *s {
+                    Selection::Arc(i) => Some(i),
+                    _ => None,
+                })
+                .collect();
+            self.arc_color(ui, &arcs);
+            ui.add_space(6.0);
+        }
         ui.horizontal(|ui| {
             if transitions > 0 && ui.button(tr("Turn transitions")).clicked() {
                 self.turn_selection();
@@ -2229,6 +2245,7 @@ impl App {
             view_label_picker(ui, view, &mut place.label, &mut place.layouts);
             ui.end_row();
         });
+        self.node_arc_colors(ui, Node::Place(id));
         ui.label(
             RichText::new(tr(
                 "Its tokens are those of the place it stands for: change them there.",

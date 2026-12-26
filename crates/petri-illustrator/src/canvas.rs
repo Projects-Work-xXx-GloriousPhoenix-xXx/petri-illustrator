@@ -1608,10 +1608,17 @@ impl App {
                 continue;
             }
             let selected = self.is_selected(Selection::Arc(i));
-            let color = if selected {
+            // A selected arc with a colour of its own keeps it, on a wide band: the colour is
+            // chosen while the arc is selected.
+            if selected && arc.color.is_some() {
+                let band = Stroke::new(9.0, palette.accent.gamma_multiply(0.3));
+                let points = lines[i].points.iter().map(|&p| tf.to_screen(p)).collect();
+                painter.line(points, band);
+            }
+            let color = if selected && arc.color.is_none() {
                 palette.accent
             } else {
-                palette.ink
+                (arc.color).map_or(palette.ink, crate::colors_ui::shown)
             };
             let width = if selected { 2.5 } else { 1.4 };
             draw_arc(
