@@ -128,6 +128,8 @@ pub(crate) struct App {
     pub(crate) registry: ArcKindRegistry,
     path: Option<PathBuf>,
     saved: Net,
+    /// Whether a document had unsaved changes, when last asked.
+    changed: std::cell::RefCell<Option<(Net, bool)>>,
     history: History,
 
     pub(crate) tool: Tool,
@@ -219,6 +221,7 @@ impl Default for App {
             registry: ArcKindRegistry::with_builtins(),
             path: None,
             saved: net.clone(),
+            changed: std::cell::RefCell::default(),
             history: History::new(&net),
             marking: net.initial_marking(),
             net,
@@ -325,8 +328,22 @@ impl App {
         });
     }
 
+    /// Whether the net has unsaved changes. Which of its views is shown is not one.
     fn dirty(&self) -> bool {
-        self.document() != self.saved
+        let document = self.document();
+        if document == self.saved {
+            return false;
+        }
+        // Asked every frame.
+        if let Some((known, changed)) = &*self.changed.borrow()
+            && *known == document
+        {
+            return *changed;
+        }
+        let whole = crate::views::whichever_shown;
+        let changed = whole(&document) != whole(&self.saved);
+        self.changed.replace(Some((document, changed)));
+        changed
     }
 
     /// The whole net, with the template shown on the canvas, if one is, in its place.
@@ -437,6 +454,7 @@ impl App {
         self.net_view = None;
         self.before_template = None;
         self.saved = net.clone();
+        self.changed.take();
         self.marking = net.initial_marking();
         self.net = net;
         self.path = path;
@@ -623,6 +641,7 @@ impl App {
         };
         text.and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()))?;
         self.saved = document;
+        self.changed.take();
         self.remember(&path);
         self.path = Some(path);
         Ok(())
