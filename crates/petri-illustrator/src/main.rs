@@ -125,6 +125,9 @@ fn main() -> eframe::Result {
             };
             app.crossings = crossings(app::CROSSINGS_KEY).unwrap_or_default();
             app.export.crossings = crossings(app::EXPORT_CROSSINGS_KEY);
+            app.crossing_size = (cc.storage)
+                .and_then(|s| eframe::get_value(s, app::CROSSING_SIZE_KEY))
+                .unwrap_or(links::MARK_SIZE);
             app.sim.exact_moves = cc
                 .storage
                 .and_then(|s| eframe::get_value::<bool>(s, app::EXACT_MOVES_KEY))

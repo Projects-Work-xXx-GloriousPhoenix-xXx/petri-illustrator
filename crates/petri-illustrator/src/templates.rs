@@ -1099,12 +1099,12 @@ fn turned_bends(arc: &Arc, turn: Turn) -> petri_core::ArcBends {
     }
 }
 
-/// The style that the template of an instance gives a crossing of two of the instance's arcs.
-pub(crate) fn crossing_style(
+/// What the template of an instance chooses for a crossing of two of the instance's arcs.
+pub(crate) fn crossing_look(
     net: &Net,
     lines: [petri_core::LineId; 2],
     nth: u32,
-) -> Option<petri_core::CrossingStyle> {
+) -> Option<petri_core::CrossingLook> {
     use petri_core::LineId;
     if net.view == petri_core::View::Net || net.templates.iter().all(|t| t.net.crossings.is_empty())
     {
@@ -1139,7 +1139,7 @@ pub(crate) fn crossing_style(
             let [a, b] = c.lines.map(|l| keys(l, &|n| pattern_node_key(pattern, n)));
             a.is_some() && b.is_some() && (wanted == [a, b] || wanted == [b, a])
         })
-        .map(|c| c.style)
+        .copied()
 }
 
 /// Bends, colours and orders of an instance's arcs changed since `before` go to its template, and from
@@ -2133,8 +2133,8 @@ mod tests {
             let mut found = Vec::new();
             for (i, &a) in arcs.iter().enumerate() {
                 for &b in &arcs[i + 1..] {
-                    found.extend(crossing_style(&net, [a, b], 0));
-                    assert_eq!(crossing_style(&net, [a, b], 1), None);
+                    found.extend(crossing_look(&net, [a, b], 0).and_then(|l| l.style));
+                    assert_eq!(crossing_look(&net, [a, b], 1), None);
                 }
             }
             assert_eq!(found, [CrossingStyle::Plain]);

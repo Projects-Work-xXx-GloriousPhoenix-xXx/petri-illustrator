@@ -15,10 +15,6 @@ use crate::links::{Crossing, Drawing, Handle, Hopped, Line, Port};
 
 /// Grid line spacing and snapping step, in diagram units.
 const GRID: f32 = 20.0;
-/// The radius of the dot where lines cross, if crossings are drawn so.
-const CROSSING_DOT: f32 = 4.0;
-/// Half the length of the strokes of the cross there.
-const CROSSING_CROSS: f32 = 6.0;
 /// What is dragged goes by steps of this.
 pub(crate) const SNAP: f32 = 10.0;
 pub(crate) const MIN_ZOOM: f32 = 0.2;
@@ -1349,7 +1345,7 @@ impl App {
             .filter(|l| self.link_shown(l, hovered))
             .collect();
         let tracks = crate::links::tracks(&self.net, paths, &shown);
-        let crossings = crate::links::styled_crossings(&self.net, &tracks, self.crossings);
+        let crossings = crate::links::styled_crossings(&self.net, &tracks, self.usual_crossings());
         let mut arcs = crate::links::hopping(&tracks, &crossings);
         let lines = arcs.split_off(paths.len());
         let marks = (crossings.into_iter())
@@ -1383,7 +1379,7 @@ impl App {
                 Selection::Node(_) | Selection::Object(_) => continue,
             };
             let at = tf.to_screen(crossing.at);
-            let radius = tf.scale(CROSSING_DOT);
+            let radius = tf.scale(crossing.size / 2.0);
             match crossing.style {
                 CrossingStyle::Hops | CrossingStyle::Plain => {}
                 CrossingStyle::Dots => {
@@ -1395,7 +1391,7 @@ impl App {
                 }
                 // Halfway between the lines, not to be taken for one of them.
                 CrossingStyle::Crosses => {
-                    let arm = crossing.axis * tf.scale(CROSSING_CROSS);
+                    let arm = crossing.axis * (1.5 * radius);
                     for arm in [arm, arm.rot90()] {
                         painter.line_segment([at - arm, at + arm], Stroke::new(1.8, color));
                     }
@@ -1415,7 +1411,7 @@ impl App {
     ) {
         let all = || lines.crossings.iter().map(|(c, _)| c);
         let ring = |c: &Crossing, stroke: Stroke| {
-            painter.circle_stroke(tf.to_screen(c.at), tf.scale(CROSSING_DOT) + 5.0, stroke);
+            painter.circle_stroke(tf.to_screen(c.at), tf.scale(c.size / 2.0) + 5.0, stroke);
         };
         let selected = self.selected_crossing();
         if let Some(c) = all().find(|c| selected == Some((c.ids, c.nth))) {

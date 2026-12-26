@@ -773,8 +773,8 @@ impl LineId {
     }
 }
 
-/// The style chosen for one crossing of two lines. The firing rules do not use it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// What is chosen for one crossing of two lines. The firing rules do not use it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CrossingLook {
     /// The two lines, the lesser first.
     pub lines: [LineId; 2],
@@ -784,7 +784,12 @@ pub struct CrossingLook {
     /// The view it is in: in another the lines go another way.
     #[serde(default)]
     pub view: View,
-    pub style: CrossingStyle,
+    /// That of the others if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<CrossingStyle>,
+    /// The size of the mark, across, in the units of the drawing; that of the others if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f32>,
 }
 
 impl CrossingLook {
@@ -1337,26 +1342,58 @@ impl Net {
             .collect();
     }
 
+    fn crossing_look(&self, lines: [LineId; 2], nth: u32) -> Option<&CrossingLook> {
+        (self.crossings.iter()).find(|c| (c.lines, c.nth, c.view) == (lines, nth, self.view))
+    }
+
     /// The style chosen for crossing number `nth` of two lines in the view shown, if any.
     #[must_use]
     pub fn crossing(&self, lines: [LineId; 2], nth: u32) -> Option<CrossingStyle> {
-        (self.crossings.iter())
-            .find(|c| (c.lines, c.nth, c.view) == (lines, nth, self.view))
-            .map(|c| c.style)
+        self.crossing_look(lines, nth)?.style
+    }
+
+    /// The size chosen for the mark of a crossing in the view shown, if any.
+    #[must_use]
+    pub fn crossing_size(&self, lines: [LineId; 2], nth: u32) -> Option<f32> {
+        self.crossing_look(lines, nth)?.size
     }
 
     /// Chooses the style of a crossing in the view shown; `None` for that of the others.
-    pub fn set_crossing(&mut self, mut lines: [LineId; 2], nth: u32, style: Option<CrossingStyle>) {
+    pub fn set_crossing(&mut self, lines: [LineId; 2], nth: u32, style: Option<CrossingStyle>) {
+        self.change_crossing(lines, nth, |look| look.style = style);
+    }
+
+    /// Chooses the size of the mark of a crossing in the view shown; `None` for that of the
+    /// others.
+    pub fn set_crossing_size(&mut self, lines: [LineId; 2], nth: u32, size: Option<f32>) {
+        self.change_crossing(lines, nth, |look| look.size = size);
+    }
+
+    fn change_crossing(
+        &mut self,
+        mut lines: [LineId; 2],
+        nth: u32,
+        change: impl FnOnce(&mut CrossingLook),
+    ) {
         lines.sort_unstable();
         let view = self.view;
-        self.crossings
-            .retain(|c| (c.lines, c.nth, c.view) != (lines, nth, view));
-        self.crossings.extend(style.map(|style| CrossingLook {
-            lines,
-            nth,
-            view,
-            style,
-        }));
+        let at =
+            (self.crossings.iter()).position(|c| (c.lines, c.nth, c.view) == (lines, nth, view));
+        let at = at.unwrap_or_else(|| {
+            self.crossings.push(CrossingLook {
+                lines,
+                nth,
+                view,
+                style: None,
+                size: None,
+            });
+            self.crossings.len() - 1
+        });
+        change(&mut self.crossings[at]);
+        // Nothing of its own any more.
+        if self.crossings[at].style.is_none() && self.crossings[at].size.is_none() {
+            self.crossings.remove(at);
+        }
     }
 
     /// Forgets the styles of crossings whose lines are no longer there.

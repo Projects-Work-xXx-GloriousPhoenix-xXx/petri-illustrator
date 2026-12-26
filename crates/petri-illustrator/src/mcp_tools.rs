@@ -167,7 +167,7 @@ fn tools() -> Vec<Tool> {
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
 - add_view {view}: adds a view the document does not have, starting from the layout shown, and shows it. The user chooses the views of a document: add one only when they asked for it. A document with only the net view is a plain Petri net: it can have no objects, references or templates until the objects view is added. remove_view {view}: takes a view out with its layout. take_layout {view}: lays a view out anew from another one and shows it: folded from objects (boxes in the same arrangement, in line, close), objects from folded (each object opens where its box is, spread so that frames stay apart), net from objects (each object keeps its shape, without the room between). Lines bent by hand there are straightened; the other views stay. A good start for a view, then look and move what needs it.\n\
-- crossing {lines, at?, style}: how the crossings of two lines are drawn in the view shown, apart from the others: lines are two arcs, or reference places for their links; at [x, y]: only the crossing nearest to it; style: hops, dots, circles (hollow dots), crosses, plain (nothing), or null for that of the others, which the user chooses in the menu View.\n\
+- crossing {lines, at?, style?, size?}: how the crossings of two lines are drawn in the view shown, apart from the others: lines are two arcs, or reference places for their links; at [x, y]: only the crossing nearest to it; style: hops, dots, circles (hollow dots), crosses, plain (nothing), or null for that of the others, which the user chooses in the menu View; size: of the mark, across (2 to 30, at first 8), or null for that of the others.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?, count?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
@@ -634,15 +634,29 @@ fn describe_crossings(net: &Net) -> Value {
         LineId::Arc { .. } => format!("a{line}"),
         LineId::Link(p) => format!("p{}", p.0),
     };
-    let all = crate::links::crossings_of(net, |_| true, CrossingStyle::default());
+    let all = crate::links::crossings_of(
+        net,
+        |_| true,
+        (CrossingStyle::default(), crate::links::MARK_SIZE),
+    );
     (all.iter())
         .filter_map(|c| {
-            let style = net.crossing(c.ids, c.nth)?;
-            Some(json!({
+            let style = net.crossing(c.ids, c.nth);
+            let size = net.crossing_size(c.ids, c.nth);
+            if style.is_none() && size.is_none() {
+                return None;
+            }
+            let mut v = json!({
                 "lines": [id(c.lines[0], c.ids[0]), id(c.lines[1], c.ids[1])],
                 "at": [c.at.x, c.at.y],
-                "style": style.id(),
-            }))
+            });
+            if let Some(style) = style {
+                v["style"] = json!(style.id());
+            }
+            if let Some(size) = size {
+                v["size"] = json!(size);
+            }
+            Some(v)
         })
         .collect()
 }
@@ -665,15 +679,32 @@ fn set_crossing(net: &mut Net, lines: [Item; 2], op: &Value) -> Result<(), Strin
         });
     }
     ids.sort_unstable();
+    // Of those left out nothing changes.
     let style = match op.get("style") {
-        Some(Value::Null) => None,
-        style => Some(
-            (style.and_then(Value::as_str))
-                .and_then(CrossingStyle::from_id)
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(style) => Some(Some(
+            (style.as_str().and_then(CrossingStyle::from_id))
                 .ok_or("`style` is hops, dots, circles (hollow dots), crosses, plain, or null for the usual")?,
-        ),
+        )),
     };
-    let mut found = crate::links::crossings_of(net, |_| true, CrossingStyle::default());
+    let size = match op.get("size") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(size) => Some(Some(
+            (serde_json::from_value::<f32>(size.clone()).ok())
+                .filter(|s| crate::links::MARK_SIZES.contains(s))
+                .ok_or("`size` is a number from 2 to 30, or null for the usual")?,
+        )),
+    };
+    if style.is_none() && size.is_none() {
+        return Err("a `style` or a `size` is required".to_owned());
+    }
+    let mut found = crate::links::crossings_of(
+        net,
+        |_| true,
+        (CrossingStyle::default(), crate::links::MARK_SIZE),
+    );
     found.retain(|c| c.ids[..] == ids[..]);
     if let Some(at) = op.get("at") {
         let at: [f32; 2] = serde_json::from_value(at.clone())
@@ -694,7 +725,12 @@ fn set_crossing(net: &mut Net, lines: [Item; 2], op: &Value) -> Result<(), Strin
         ));
     }
     for c in found {
-        net.set_crossing(c.ids, c.nth, style);
+        if let Some(style) = style {
+            net.set_crossing(c.ids, c.nth, style);
+        }
+        if let Some(size) = size {
+            net.set_crossing_size(c.ids, c.nth, size);
+        }
     }
     Ok(())
 }
@@ -4228,11 +4264,12 @@ pub(crate) mod tests {
             { "op": "add_arc", "key": "a", "from": "p", "to": "t" },
             { "op": "add_arc", "key": "b", "from": "q", "to": "u" },
             { "op": "add_arc", "from": "t", "to": "q" },
-            { "op": "crossing", "lines": ["a", "b"], "style": "crosses" },
+            { "op": "crossing", "lines": ["a", "b"], "style": "crosses", "size": 12 },
         ]);
         edit(&mut app, ops).unwrap();
         let net = call(&mut app, "get_model", json!({})).unwrap();
         assert_eq!(net["crossings"][0]["style"], "crosses");
+        assert_eq!(net["crossings"][0]["size"], 12.0);
         assert_eq!(net["crossings"][0]["at"][1], 100.0);
         for (lines, style, why) in [
             (json!(["a1", "a0"]), "star", "hollow dots"),
@@ -4243,8 +4280,7 @@ pub(crate) mod tests {
             let error = edit(&mut app, ops).unwrap_err();
             assert!(error.contains(why), "{error}");
         }
-        let ops =
-            json!([{ "op": "crossing", "lines": ["a1", "a0"], "at": [150, 90], "style": null }]);
+        let ops = json!([{ "op": "crossing", "lines": ["a1", "a0"], "at": [150, 90], "style": null, "size": null }]);
         edit(&mut app, ops).unwrap();
         let net = call(&mut app, "get_model", json!({})).unwrap();
         assert_eq!(net.get("crossings"), None);

@@ -590,6 +590,16 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Як вибрано для всіх перетинів у меню «Вигляд»",
     ),
     ("Drawn over", "Малюється поверх"),
+    ("As the others", "Як інші"),
+    ("Size", "Розмір"),
+    (
+        "The size chosen for all crossings in the menu View",
+        "Розмір, вибраний для всіх перетинів у меню «Вигляд»",
+    ),
+    (
+        "Of dots, hollow dots and crosses, across",
+        "Точок, порожніх точок і хрестиків, упоперек",
+    ),
     ("link {name}", "зв'язок {name}"),
     ("Cross", "Хрестик"),
     (

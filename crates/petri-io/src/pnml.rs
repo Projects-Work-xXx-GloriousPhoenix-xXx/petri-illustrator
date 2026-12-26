@@ -1814,6 +1814,7 @@ mod tests {
             petri_core::LineId::from(&net.arcs[1]),
         ];
         net.set_crossing(lines, 1, Some(petri_core::CrossingStyle::Plain));
+        net.set_crossing_size(lines, 1, Some(12.5));
         let back = from_pnml(&to_pnml(&net)).unwrap().net;
         let mut lines = [
             petri_core::LineId::from(&back.arcs[0]),
@@ -1825,6 +1826,7 @@ mod tests {
             back.crossing(lines, 1),
             Some(petri_core::CrossingStyle::Plain)
         );
+        assert_eq!(back.crossing_size(lines, 1), Some(12.5));
         assert_eq!(back.crossing(lines, 0), None);
     }
 

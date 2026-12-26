@@ -975,6 +975,11 @@ pub(crate) struct Track<'a> {
     pub(crate) order: i32,
 }
 
+/// The size of the marks of crossings, across: as long as none is chosen, and the least and the
+/// greatest to choose.
+pub(crate) const MARK_SIZE: f32 = 8.0;
+pub(crate) const MARK_SIZES: std::ops::RangeInclusive<f32> = 2.0..=30.0;
+
 /// Where two lines cross.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Crossing {
@@ -989,6 +994,8 @@ pub(crate) struct Crossing {
     /// Halfway between the directions of the two lines.
     pub(crate) axis: Vec2,
     pub(crate) style: CrossingStyle,
+    /// How large its mark is, across.
+    pub(crate) size: f32,
 }
 
 impl Crossing {
@@ -1020,20 +1027,36 @@ pub(crate) fn tracks<'a>(net: &Net, paths: &'a [ArcPath], shown: &[&'a Line]) ->
         .collect()
 }
 
-/// The crossings of `tracks`, the lines of `net`: each with the style chosen for it, or with
-/// `style`.
+/// The crossings of `tracks`, the lines of `net`: each with the style and the size chosen for it,
+/// or with the `usual` ones.
 pub(crate) fn styled_crossings(
     net: &Net,
     tracks: &[Track<'_>],
-    style: CrossingStyle,
+    usual: (CrossingStyle, f32),
 ) -> Vec<Crossing> {
-    let mut found = crossings(tracks, style);
+    let mut found = crossings(tracks, usual.0);
     for c in &mut found {
-        let own = (net.crossing(c.ids, c.nth))
-            .or_else(|| crate::templates::crossing_style(net, c.ids, c.nth));
-        c.style = own.unwrap_or(style);
+        let (style, size) = usual_crossing(net, c.ids, c.nth, usual);
+        c.style = net.crossing(c.ids, c.nth).unwrap_or(style);
+        c.size = (net.crossing_size(c.ids, c.nth).unwrap_or(size))
+            .clamp(*MARK_SIZES.start(), *MARK_SIZES.end());
     }
     found
+}
+
+/// The style and the size a crossing has if nothing is chosen for it: those its template gives
+/// it, or else the `usual` ones.
+pub(crate) fn usual_crossing(
+    net: &Net,
+    ids: [LineId; 2],
+    nth: u32,
+    usual: (CrossingStyle, f32),
+) -> (CrossingStyle, f32) {
+    let look = crate::templates::crossing_look(net, ids, nth);
+    (
+        look.and_then(|l| l.style).unwrap_or(usual.0),
+        look.and_then(|l| l.size).unwrap_or(usual.1),
+    )
 }
 
 /// The crossings of the lines of `net` in the view shown, with those of the links that are
@@ -1041,12 +1064,12 @@ pub(crate) fn styled_crossings(
 pub(crate) fn crossings_of(
     net: &Net,
     shown: impl Fn(&Line) -> bool,
-    style: CrossingStyle,
+    usual: (CrossingStyle, f32),
 ) -> Vec<Crossing> {
     let paths = diagram::arc_paths(net);
     let links = drawing(net, &diagram::frames(net));
     let shown: Vec<&Line> = links.lines.iter().filter(|l| shown(l)).collect();
-    styled_crossings(net, &tracks(net, &paths, &shown), style)
+    styled_crossings(net, &tracks(net, &paths, &shown), usual)
 }
 
 /// All the crossings of `tracks`, each drawn as `style` says.
@@ -1099,6 +1122,7 @@ pub(crate) fn crossings(tracks: &[Track<'_>], style: CrossingStyle) -> Vec<Cross
                 nth: 0,
                 axis: ((p.b - p.a).normalized() + (q.b - q.a).normalized()).normalized(),
                 style,
+                size: MARK_SIZE,
             };
             found.push((crossing, along + at.distance(p.a)));
         }

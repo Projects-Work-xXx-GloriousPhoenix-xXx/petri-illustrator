@@ -1650,6 +1650,7 @@ mod tests {
             in_frame(|ctx| {
                 let mut app = App::default();
                 app.crossings = window;
+                app.crossing_size = 10.0;
                 let settings = Settings {
                     crossings: chosen,
                     ..Settings::default()
@@ -1669,6 +1670,8 @@ mod tests {
         let hollow = svg(CrossingStyle::Circles, None);
         assert_eq!(circles(&hollow), 3);
         assert_ne!(hollow, dots);
+        // As large as chosen in the window: 10 across.
+        assert!(dots.contains(r#"r="5.00""#), "{dots}");
         let crosses = svg(CrossingStyle::Crosses, None);
         assert_eq!(circles(&crosses), 2);
         let plain = svg(CrossingStyle::Dots, Some(CrossingStyle::Plain));

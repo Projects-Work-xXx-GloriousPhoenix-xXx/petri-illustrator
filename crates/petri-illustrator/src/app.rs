@@ -206,6 +206,8 @@ pub(crate) struct App {
     pub(crate) show_links: bool,
     /// How crossing lines are drawn.
     pub(crate) crossings: petri_core::CrossingStyle,
+    /// How large the marks where they cross are.
+    pub(crate) crossing_size: f32,
     /// The colours of the arcs into and out of a node are chosen each on its own.
     pub(crate) arc_colors_apart: bool,
 
@@ -274,6 +276,7 @@ impl Default for App {
             show_zero_parameters: false,
             show_links: false,
             crossings: petri_core::CrossingStyle::default(),
+            crossing_size: crate::links::MARK_SIZE,
             arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
@@ -302,6 +305,8 @@ pub(crate) const RECENT_KEY: &str = "recent-files";
 pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
 pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
 pub(crate) const CROSSINGS_KEY: &str = "crossings";
+/// How large the marks of crossings are.
+pub(crate) const CROSSING_SIZE_KEY: &str = "crossing-size";
 pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
@@ -1417,6 +1422,10 @@ impl App {
                     )
                     .on_hover_text(crate::links::crossing_hint(style));
                 }
+                ui.horizontal(|ui| {
+                    ui.label(tr("Size"));
+                    crate::crossings_ui::size_slider(ui, &mut self.crossing_size);
+                });
                 ui.separator();
                 ui.label(tr("Theme"));
                 for (theme, name) in [
@@ -2924,6 +2933,7 @@ impl eframe::App for App {
             eframe::set_value(storage, EXPORT_CROSSINGS_KEY, &crossings.id());
         }
         eframe::set_value(storage, CROSSINGS_KEY, &self.crossings.id());
+        eframe::set_value(storage, CROSSING_SIZE_KEY, &self.crossing_size);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);

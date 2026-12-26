@@ -46,7 +46,23 @@ fn line_name(net: &Net, line: LineId) -> String {
     }
 }
 
+/// The size of the marks of crossings, to be slid. Returns whether it changed.
+pub(crate) fn size_slider(ui: &mut egui::Ui, size: &mut f32) -> bool {
+    ui.add(
+        egui::Slider::new(size, links::MARK_SIZES)
+            .step_by(1.0)
+            .fixed_decimals(0),
+    )
+    .on_hover_text(tr("Of dots, hollow dots and crosses, across"))
+    .changed()
+}
+
 impl App {
+    /// The style and the size of the crossings that have none of their own.
+    pub(crate) fn usual_crossings(&self) -> (CrossingStyle, f32) {
+        (self.crossings, self.crossing_size)
+    }
+
     /// The crossing chosen, while nothing else is selected.
     pub(crate) fn selected_crossing(&self) -> Option<CrossingKey> {
         (self.crossing).filter(|_| self.selection.is_empty() && self.mode == Mode::Edit)
@@ -54,7 +70,11 @@ impl App {
 
     /// The crossings shown now.
     pub(crate) fn crossings_shown(&self) -> Vec<Crossing> {
-        links::crossings_of(&self.net, |l| self.link_shown(l, None), self.crossings)
+        links::crossings_of(
+            &self.net,
+            |l| self.link_shown(l, None),
+            self.usual_crossings(),
+        )
     }
 
     /// All that cross where the crossing selected is: lines on their way to one node may share a
@@ -85,6 +105,7 @@ impl App {
         properties_ui::header(ui, tr("Crossing"), &count, properties_ui::paint_net);
         properties_ui::title(ui, tr("How it is drawn"));
         self.crossing_styles(ui, &spot);
+        self.crossing_size_field(ui, &spot);
         // Links lie over all arcs.
         if lines.iter().all(|&i| i < self.net.arcs.len()) {
             properties_ui::title(ui, tr("Drawn over"));
@@ -111,8 +132,9 @@ impl App {
         let own = self.net.crossing(first.ids, first.nth);
         let alike = (spot.iter()).all(|c| self.net.crossing(c.ids, c.nth) == own);
         let own = alike.then_some(own);
-        let usual = crate::templates::crossing_style(&self.net, first.ids, first.nth);
-        let usual = crossing_name(usual.unwrap_or(self.crossings));
+        let usual = self.usual_crossings();
+        let (usual, _) = links::usual_crossing(&self.net, first.ids, first.nth, usual);
+        let usual = crossing_name(usual);
         let mut chosen = own;
         ui.radio_value(
             &mut chosen,
@@ -131,6 +153,30 @@ impl App {
             self.net.set_crossing(c.ids, c.nth, style);
         }
         true
+    }
+
+    /// The size of the marks of one point, if there are any.
+    fn crossing_size_field(&mut self, ui: &mut egui::Ui, spot: &[Crossing]) {
+        let marked = |c: &&Crossing| !matches!(c.style, CrossingStyle::Hops | CrossingStyle::Plain);
+        let Some(first) = spot.iter().find(marked) else {
+            return;
+        };
+        properties_ui::title(ui, tr("Size"));
+        let mut size = first.size;
+        let mut chosen = size_slider(ui, &mut size).then_some(Some(size));
+        let own = |c: &Crossing| self.net.crossing_size(c.ids, c.nth).is_some();
+        if ui
+            .add_enabled(spot.iter().any(own), egui::Button::new(tr("As the others")))
+            .on_hover_text(tr("The size chosen for all crossings in the menu View"))
+            .clicked()
+        {
+            chosen = Some(None);
+        }
+        if let Some(size) = chosen {
+            for c in spot {
+                self.net.set_crossing_size(c.ids, c.nth, size);
+            }
+        }
     }
 
     /// Which of the arcs `lines` is drawn over the others.
@@ -195,6 +241,20 @@ mod tests {
         }
         let shown = app.crossings_shown();
         assert!(shown.iter().all(|c| c.style == CrossingStyle::Plain));
+        // The size apart from the style; both given up, nothing is kept.
+        app.crossing_size = 11.0;
+        let one = &spot[0];
+        let size = |app: &App| app.crossings_shown()[0].size;
+        assert!((size(&app) - 11.0).abs() < 0.01);
+        app.net.set_crossing_size(one.ids, one.nth, Some(20.0));
+        assert!((size(&app) - 20.0).abs() < 0.01);
+        assert_eq!(app.crossings_shown()[0].style, CrossingStyle::Plain);
+        for c in &spot {
+            app.net.set_crossing(c.ids, c.nth, None);
+        }
+        assert_eq!(app.net.crossings.len(), 1);
+        app.net.set_crossing_size(one.ids, one.nth, None);
+        assert!(app.net.crossings.is_empty());
         assert!(!app.pick_crossing(Pos2::new(0.0, 0.0), 6.0));
         assert!(app.crossings_selected().is_empty());
     }
