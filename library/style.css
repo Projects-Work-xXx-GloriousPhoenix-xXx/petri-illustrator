@@ -75,13 +75,16 @@ h2 { font-size: 1.1rem; line-height: 1.3; margin: 0 0 0.6rem; }
 .quiet:hover { color: var(--text); text-decoration: underline; }
 
 /* Buttons, outlined as in the program */
-.icon, .theme, .chip, .menu summary, .zoom button {
+.icon, .theme, .link, .chip, .menu summary, .zoom button {
   font: inherit; font-size: 0.9rem; color: var(--text); cursor: pointer;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
 }
 .icon { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; flex: none; }
 .theme { padding: 0.35rem 0.8rem; }
-.icon:hover, .theme:hover, .chip:hover, .menu summary:hover, .zoom button:hover { background: var(--accent-soft); border-color: var(--accent); }
+.link { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 36px; padding: 0.2rem 0.85rem; line-height: 1.3; text-decoration: none; }
+.back::before { content: ""; width: 0.45rem; height: 0.45rem; border: solid var(--muted); border-width: 0 0 1.5px 1.5px; transform: translateX(2px) rotate(45deg); }
+.back:hover::before { border-color: var(--accent); }
+.icon:hover, .theme:hover, .link:hover, .chip:hover, .menu summary:hover, .zoom button:hover { background: var(--accent-soft); border-color: var(--accent); }
 .danger { color: var(--error); }
 .button {
   display: inline-block; font: inherit; font-weight: 600; padding: 0.45rem 0.95rem; border: 0; border-radius: 8px;
@@ -139,7 +142,7 @@ h2 { font-size: 1.1rem; line-height: 1.3; margin: 0 0 0.6rem; }
 .task p { margin: 0 0 0.8rem; }
 .task ul, .task ol { padding-left: 1.3rem; margin: 0 0 0.8rem; }
 .task li { margin-bottom: 0.35rem; }
-.crumbs { display: flex; justify-content: space-between; font-size: 0.9rem; }
+.crumbs { display: flex; justify-content: space-between; gap: 0.6rem; }
 .segments { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; }
 .about .segments { background: var(--canvas); margin-top: 0.8rem; }
 .segments > * {

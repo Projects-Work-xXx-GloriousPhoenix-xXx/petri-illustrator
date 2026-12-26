@@ -207,8 +207,8 @@ async function showTask(id, chosen) {
   showSections(section, all);
   view.innerHTML = `
     <div class="about">
-      <p class="crumbs"><a href="#/${section.id}">← ${escapeHtml(section.title)}</a>
-        ${session.get() ? `<a href="#/edit/${encodeURIComponent(id)}">Змінити</a>` : ""}</p>
+      <p class="crumbs"><a class="link back" href="#/${section.id}">${escapeHtml(section.title)}</a>
+        ${session.get() ? `<a class="link" href="#/edit/${encodeURIComponent(id)}">Змінити</a>` : ""}</p>
       ${markHtml(t)}
       <h1>${escapeHtml(t.title)}</h1>
       ${t.tickets.length ? `<p class="muted">${ticketsText(t)}</p>` : ""}
@@ -239,7 +239,7 @@ async function route() {
     else await (id && !section ? showTask(id, more) : showList(section || SECTIONS[0]));
   } catch (e) {
     view.className = "list";
-    view.innerHTML = `<p><a href="#">← До списку</a></p><p class="error">Не вдалося завантажити: ${escapeHtml(e.message)}</p>`;
+    view.innerHTML = `<p><a class="link back" href="#">До списку</a></p><p class="error">Не вдалося завантажити: ${escapeHtml(e.message)}</p>`;
   }
   showAccount();
   if (!same) window.scrollTo(0, 0);
