@@ -73,14 +73,19 @@ function markdown(source) {
   return out.join("\n");
 }
 
-// A lab task's own two numbers, however its mark is written: "5.1", "Лаб. 5, завд. 1".
-const labNumbers = (t) => (t.section === "labs" && t.label.match(/^\D*(\d+)\D+(\d+)\D*$/)?.slice(1)) || null;
-// "B11" of the level and the number, "5.1" of a lab task, or a mark of another form.
-const markOf = (t) => labNumbers(t)?.join(".") || t.label || `${t.level}${t.number ?? ""}`;
+// The places of a lab task, [lab, task] each: one condition may be set in several labs, "5.2, 7.2".
+// The mark of a single one may also be in words: "Лаб. 5, завд. 1".
+function labPlaces(t) {
+  if (t.section !== "labs") return [];
+  const places = t.label.match(/\d+\.\d+/g) || [t.label.match(/^\D*(\d+)\D+(\d+)\D*$/)?.slice(1).join(".")].filter(Boolean);
+  return [...new Set(places)].map((p) => p.split(".").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+// "B11" of the level and the number, "5.2, 7.2" of a lab task, or a mark of another form.
+const markOf = (t) => labPlaces(t).map((p) => p.join(".")).join(", ") || t.label || `${t.level}${t.number ?? ""}`;
 function markHtml(t) {
-  const mark = markOf(t), lab = labNumbers(t);
-  const words = lab ? ` title="Лабораторна ${lab[0]}, завдання ${lab[1]}"` : "";
-  return mark ? `<span class="label"${words}>${escapeHtml(mark)}</span>` : "";
+  const labs = labPlaces(t).map(([lab, task]) => `<span class="label" title="Лабораторна ${lab}, завдання ${task}">${lab}.${task}</span>`);
+  const mark = markOf(t);
+  return labs.length ? `<span class="marks">${labs.join("")}</span>` : mark ? `<span class="label">${escapeHtml(mark)}</span>` : "";
 }
 const several = (t) => t.solutions.length > 1;
 const ticketOf = (place) => Number(place.split(".")[0]);
@@ -101,6 +106,7 @@ showSections();
 const FILTERS = [
   { title: "Рівень", of: (t) => (t.level ? [t.level] : []) },
   { title: "Номер", of: (t) => (t.number ? [t.number] : []) },
+  { title: "Лабораторна", of: (t) => [...new Set(labPlaces(t).map(([lab]) => lab))] },
   { title: "Білет", of: (t) => t.tickets.map(ticketOf) },
   { title: "Розв'язки", of: (t) => (several(t) ? ["Кілька розв'язків"] : []) },
   { title: "Теги", of: (t) => t.tags },
