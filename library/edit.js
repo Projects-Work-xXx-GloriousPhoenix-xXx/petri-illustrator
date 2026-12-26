@@ -37,7 +37,9 @@ function showLogin() {
     e.preventDefault();
     busy(form, async () => {
       await signIn(form.elements.email.value, form.elements.password.value);
-      location.hash = "#/new";
+      // Back to the page left for the login; an editor's page asks for it at its own address.
+      if (location.hash === "#/login") location.replace(beforeLogin);
+      else route();
     });
   });
 }

@@ -252,12 +252,14 @@ async function showTask(id, chosen) {
 }
 
 let page = "";
+let beforeLogin = "#";
 async function route() {
   const [id, more] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const section = SECTIONS.find((s) => s.id === id);
   // Another solution of the same task: the page stays where it is.
   const same = id === page && more;
   page = id;
+  if (id !== "login") beforeLogin = location.hash || "#";
   leaveCanvas();
   if (["login", "new", "edit"].includes(id)) {
     view.className = "form-page";
@@ -282,8 +284,9 @@ async function route() {
 const account = document.getElementById("account");
 function showAccount() {
   account.innerHTML = session.get()
-    ? `<a href="#/new">Додати<span class="wide"> задачу</span></a> <button class="quiet" type="button">Вийти</button>`
-    : `<a class="quiet" href="#/login">Увійти</a>`;
+    ? `<a class="icon" href="#/new" title="Додати задачу" aria-label="Додати задачу">${icon(ICONS.add)}</a>
+      <button class="icon" type="button" title="Вийти" aria-label="Вийти">${icon(ICONS.leave)}</button>`
+    : `<a class="icon" href="#/login" title="Увійти" aria-label="Увійти">${icon(ICONS.enter)}</a>`;
   account.querySelector("button")?.addEventListener("click", async () => {
     await signOut().catch(() => {});
     location.hash = "#";
