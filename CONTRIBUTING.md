@@ -48,6 +48,9 @@ cargo test --workspace
 
 - Keep `petri-core`, `petri-sim` and `petri-io` free of GUI code; see
   [docs/architecture.md](docs/architecture.md).
+- Keep files under about 500 lines: a module that outgrows it (`canvas.rs`) becomes a folder of
+  smaller ones by meaning (`canvas/keys.rs`, `canvas/nodes.rs`), long tests in a file of their own
+  (`canvas/link_tests.rs`). The table of translations is the exception.
 - Every change to firing rules or the simulation comes with tests: exact ones for deterministic
   nets, statistical ones (mean over many seeded runs, with a tolerance) for stochastic nets.
 - Raise the version (`version` in the root `Cargo.toml`, shown in *Help → About*) in every pull
