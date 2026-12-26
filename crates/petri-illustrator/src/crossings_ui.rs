@@ -56,8 +56,38 @@ pub(crate) fn size_slider(ui: &mut egui::Ui, size: &mut f32) -> bool {
 
 impl App {
     /// The style and the size of the crossings that have none of their own.
-    pub(crate) fn usual_crossings(&self) -> (CrossingStyle, f32) {
-        (self.crossings, self.crossing_size)
+    pub(crate) fn usual_crossings(&self) -> links::UsualCrossings {
+        links::UsualCrossings {
+            arcs: (self.crossings, self.crossing_size),
+            links: (self.link_crossings, self.link_crossing_size),
+        }
+    }
+
+    /// How all crossings are drawn: a column for those of arcs, one for those with links.
+    pub(crate) fn crossing_choices(&mut self, ui: &mut egui::Ui) {
+        egui::Grid::new("crossing-choices").show(ui, |ui| {
+            ui.label("");
+            ui.label(egui::RichText::new(tr("Arcs")).weak());
+            ui.label(egui::RichText::new(tr("Links")).weak())
+                .on_hover_text(tr(
+                    "Where a dashed line between Petri objects crosses another or an arc",
+                ));
+            ui.end_row();
+            for style in CrossingStyle::ALL {
+                ui.label(crossing_name(style))
+                    .on_hover_text(crossing_hint(style));
+                for chosen in [&mut self.crossings, &mut self.link_crossings] {
+                    ui.radio_value(chosen, style, "")
+                        .on_hover_text(crossing_hint(style));
+                }
+                ui.end_row();
+            }
+            ui.label(tr("Size"));
+            ui.spacing_mut().slider_width = 60.0;
+            size_slider(ui, &mut self.crossing_size);
+            size_slider(ui, &mut self.link_crossing_size);
+            ui.end_row();
+        });
     }
 
     /// The crossing chosen, while nothing else is selected.
@@ -277,5 +307,43 @@ mod tests {
         assert!(app.net.crossings.is_empty());
         assert!(!app.pick_crossing(Pos2::new(0.0, 0.0), 6.0));
         assert!(app.crossings_selected().is_empty());
+    }
+    #[test]
+    fn crossings_of_links_have_a_look_of_their_own() {
+        let mut app = App::default();
+        let net = &mut app.net;
+        // Two arcs that cross, and below them two links that do.
+        for (y, z) in [(0.0, 100.0), (100.0, 0.0)] {
+            let p = diagram::add_place(net, Pos2::new(0.0, y));
+            let t = diagram::add_transition(net, Pos2::new(200.0, z));
+            diagram::connect(net, p, t, "standard");
+        }
+        for (x, y) in [(0.0, 300.0), (200.0, 300.0), (0.0, 500.0), (200.0, 500.0)] {
+            diagram::add_place(net, Pos2::new(x, y));
+        }
+        let places = [2, 3, 4, 5].map(diagram::place_id);
+        for (from, to) in [(0, 3), (1, 2)] {
+            diagram::connect_reference(net, places[from], places[to]);
+        }
+        net.view = petri_core::View::Objects;
+        app.show_links = true;
+        (app.crossings, app.crossing_size) = (CrossingStyle::Dots, 6.0);
+        (app.link_crossings, app.link_crossing_size) = (CrossingStyle::Crosses, 14.0);
+        let looks = |app: &App| -> Vec<(CrossingStyle, f32)> {
+            (app.crossings_shown().iter())
+                .map(|c| (c.style, c.size))
+                .collect()
+        };
+        let expected = [(CrossingStyle::Dots, 6.0), (CrossingStyle::Crosses, 14.0)];
+        assert_eq!(looks(&app), expected);
+        // One selected keeps its links in sight, whether links are shown or not.
+        app.show_links = false;
+        app.selection = vec![Selection::Link(places[0]), Selection::Link(places[1])];
+        assert!(app.pick_crossing(Pos2::new(100.0, 400.0), 6.0));
+        assert!(app.selection.is_empty());
+        assert_eq!(app.crossings_selected().len(), 1);
+        let (ids, nth) = app.selected_crossing().unwrap();
+        app.net.set_crossing(ids, nth, Some(CrossingStyle::Plain));
+        assert_eq!(app.crossings_selected()[0].style, CrossingStyle::Plain);
     }
 }

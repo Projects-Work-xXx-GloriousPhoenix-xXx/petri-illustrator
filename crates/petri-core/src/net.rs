@@ -332,9 +332,23 @@ pub struct LinkLine {
     /// Its way in the folded view.
     #[serde(default, skip_serializing_if = "Route::is_empty")]
     pub folded: Route,
+    /// Its colour, in every view; `None`: the usual one of links.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
 }
 
 impl LinkLine {
+    /// A straight line in the colour of this one, to `to` or to the place stood for: for a link
+    /// that leads elsewhere now.
+    #[must_use]
+    pub fn redrawn(&self, to: Option<PlaceId>) -> Self {
+        Self {
+            to,
+            color: self.color,
+            ..Self::default()
+        }
+    }
+
     #[must_use]
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
@@ -1253,10 +1267,8 @@ impl Net {
             }
         }
         let (reference, to) = if through { (b, a) } else { (a, b) };
-        self.places.get_mut(reference.0 as usize)?.line = LinkLine {
-            to: (to != target).then_some(to),
-            ..LinkLine::default()
-        };
+        let place = self.places.get_mut(reference.0 as usize)?;
+        place.line = place.line.redrawn((to != target).then_some(to));
         Some(reference)
     }
 

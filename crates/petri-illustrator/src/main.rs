@@ -125,9 +125,13 @@ fn main() -> eframe::Result {
             };
             app.crossings = crossings(app::CROSSINGS_KEY).unwrap_or_default();
             app.export.crossings = crossings(app::EXPORT_CROSSINGS_KEY);
-            app.crossing_size = (cc.storage)
-                .and_then(|s| eframe::get_value(s, app::CROSSING_SIZE_KEY))
-                .unwrap_or(links::MARK_SIZE);
+            let size = |key| cc.storage.and_then(|s| eframe::get_value::<f32>(s, key));
+            app.crossing_size = size(app::CROSSING_SIZE_KEY).unwrap_or(links::MARK_SIZE);
+            // Until chosen apart, links are as arcs.
+            app.link_crossings = crossings(app::LINK_CROSSINGS_KEY).unwrap_or(app.crossings);
+            app.link_crossing_size = size(app::LINK_CROSSING_SIZE_KEY).unwrap_or(app.crossing_size);
+            app.export.link_crossings =
+                crossings(app::EXPORT_LINK_CROSSINGS_KEY).or(app.export.crossings);
             app.sim.exact_moves = cc
                 .storage
                 .and_then(|s| eframe::get_value::<bool>(s, app::EXACT_MOVES_KEY))

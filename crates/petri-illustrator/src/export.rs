@@ -517,6 +517,8 @@ pub(crate) struct Settings {
     pub(crate) language: Option<Language>,
     /// How crossing lines are drawn; `None`: as in the window.
     pub(crate) crossings: Option<CrossingStyle>,
+    /// The same where a link between objects is one of the lines.
+    pub(crate) link_crossings: Option<CrossingStyle>,
 }
 
 impl Default for Settings {
@@ -535,6 +537,7 @@ impl Default for Settings {
             transparent: false,
             language: None,
             crossings: None,
+            link_crossings: None,
         }
     }
 }
@@ -1216,7 +1219,7 @@ impl crate::app::App {
         let folded = objects > 0 && has(petri_core::View::Folded);
         let mut open = true;
         let mut go = false;
-        let in_window = self.crossings;
+        let in_window = [self.crossings, self.link_crossings];
         let settings = &mut self.export;
         egui::Window::new(tr("Export picture"))
             .open(&mut open)
@@ -1295,17 +1298,23 @@ impl crate::app::App {
                     ui.selectable_value(&mut settings.transparent, false, tr("White"));
                     ui.selectable_value(&mut settings.transparent, true, tr("Transparent"));
                 });
-                ui.horizontal(|ui| {
-                    ui.label(tr("Crossing lines"));
-                    let shown = settings.crossings.unwrap_or(in_window);
-                    for style in CrossingStyle::ALL {
-                        if ui
-                            .selectable_label(shown == style, crate::links::crossing_name(style))
-                            .on_hover_text(crate::links::crossing_hint(style))
-                            .clicked()
-                        {
-                            settings.crossings = Some(style);
+                egui::Grid::new("export-crossings").show(ui, |ui| {
+                    let chosen = [&mut settings.crossings, &mut settings.link_crossings];
+                    let names = [tr("Crossings of arcs"), tr("Crossings of links")];
+                    for ((chosen, name), in_window) in chosen.into_iter().zip(names).zip(in_window)
+                    {
+                        ui.label(name);
+                        let shown = chosen.unwrap_or(in_window);
+                        for style in CrossingStyle::ALL {
+                            let name = crate::links::crossing_name(style);
+                            if (ui.selectable_label(shown == style, name))
+                                .on_hover_text(crate::links::crossing_hint(style))
+                                .clicked()
+                            {
+                                *chosen = Some(style);
+                            }
                         }
+                        ui.end_row();
                     }
                 });
                 ui.horizontal(|ui| {
@@ -1412,12 +1421,13 @@ impl crate::app::App {
         settings: &Settings,
         only_template: Option<&str>,
     ) -> Vec<Picture> {
-        let in_window = self.crossings;
-        self.crossings = settings.crossings.unwrap_or(in_window);
+        let in_window = (self.crossings, self.link_crossings);
+        self.crossings = settings.crossings.unwrap_or(in_window.0);
+        self.link_crossings = settings.link_crossings.unwrap_or(in_window.1);
         let pictures = in_language(settings.language.unwrap_or_else(language), || {
             self.draw_in_language(ctx, document, settings, only_template)
         });
-        self.crossings = in_window;
+        (self.crossings, self.link_crossings) = in_window;
         pictures
     }
 

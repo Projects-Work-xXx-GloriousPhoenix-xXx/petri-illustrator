@@ -969,6 +969,9 @@ impl App {
                     self.node_position(ui, n);
                 }
                 self.node_arc_colors(ui, n);
+                if let Node::Place(p) = n {
+                    self.node_link_colors(ui, p);
+                }
             }
             Selection::Object(_) | Selection::Link(_) => {}
         }
@@ -1154,7 +1157,7 @@ impl App {
         if chosen != current {
             let place = &mut self.net.places[p.0 as usize];
             place.reference = chosen;
-            place.line = petri_core::LinkLine::default();
+            place.line = place.line.redrawn(None);
             self.expected = true;
         }
     }

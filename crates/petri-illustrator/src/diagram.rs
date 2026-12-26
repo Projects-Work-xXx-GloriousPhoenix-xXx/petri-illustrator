@@ -621,10 +621,9 @@ pub(crate) fn connect_reference(net: &mut Net, reference: PlaceId, to: PlaceId) 
     let target = net.resolve(to);
     let place = &mut net.places[reference.0 as usize];
     place.reference = Some(target);
-    place.line = petri_core::LinkLine {
-        to: (to != target && to != reference).then_some(to),
-        ..petri_core::LinkLine::default()
-    };
+    place.line = place
+        .line
+        .redrawn((to != target && to != reference).then_some(to));
 }
 
 /// Copies object `o` with its nodes and the arcs between them, moved by `offset`, as a new
@@ -1220,10 +1219,10 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
             if let Some(to) = place.line.to {
                 match places.get(&to) {
                     Some(&copy) => place.line.to = Some(copy),
-                    None => place.line = petri_core::LinkLine::default(),
+                    None => place.line = place.line.redrawn(None),
                 }
             } else if !places.contains_key(&target) {
-                place.line = petri_core::LinkLine::default();
+                place.line = place.line.redrawn(None);
             }
         }
     }

@@ -1334,6 +1334,8 @@ impl App {
         if self.show_links
             || self.net.view == petri_core::View::Folded
             || self.is_selected(Selection::Link(line.reference))
+            || (self.selected_crossing())
+                .is_some_and(|(ids, _)| ids.contains(&petri_core::LineId::Link(line.reference)))
         {
             return true;
         }
@@ -1443,10 +1445,14 @@ impl App {
     }
 
     fn link_stroke(&self, reference: PlaceId, palette: &Palette) -> Stroke {
+        let own = self.net.places[reference.0 as usize].line.color;
+        let own = own.map(crate::colors_ui::shown);
         if self.is_selected(Selection::Link(reference)) {
-            Stroke::new(2.5, palette.accent)
+            Stroke::new(2.5, own.unwrap_or(palette.accent))
         } else {
-            Stroke::new(1.5, palette.accent.gamma_multiply(0.8))
+            // Paler than what is selected, but opaque: the marks of crossings lie on the lines.
+            let usual = palette.background.lerp_to_gamma(palette.accent, 0.8);
+            Stroke::new(1.5, own.unwrap_or(usual))
         }
     }
 
@@ -1460,6 +1466,13 @@ impl App {
         for (reference, line) in lines {
             let stroke = self.link_stroke(*reference, palette);
             let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
+            // As a selected arc: on a wide band, its own colour kept.
+            if self.is_selected(Selection::Link(*reference))
+                && self.net.places[reference.0 as usize].line.color.is_some()
+            {
+                let band = Stroke::new(9.0, palette.accent.gamma_multiply(0.3));
+                painter.line(points.clone(), band);
+            }
             draw_hops(painter, line, &points, stroke);
             painter.extend(Shape::dashed_line(
                 &points,

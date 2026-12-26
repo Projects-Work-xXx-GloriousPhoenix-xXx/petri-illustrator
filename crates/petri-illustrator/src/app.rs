@@ -210,6 +210,9 @@ pub(crate) struct App {
     pub(crate) crossings: petri_core::CrossingStyle,
     /// How large the marks where they cross are.
     pub(crate) crossing_size: f32,
+    /// The same where a link between objects is one of the lines.
+    pub(crate) link_crossings: petri_core::CrossingStyle,
+    pub(crate) link_crossing_size: f32,
     /// The colours of the arcs into and out of a node are chosen each on its own.
     pub(crate) arc_colors_apart: bool,
 
@@ -280,6 +283,8 @@ impl Default for App {
             show_links: false,
             crossings: petri_core::CrossingStyle::default(),
             crossing_size: crate::links::MARK_SIZE,
+            link_crossings: petri_core::CrossingStyle::default(),
+            link_crossing_size: crate::links::MARK_SIZE,
             arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
@@ -310,6 +315,9 @@ pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
 pub(crate) const CROSSINGS_KEY: &str = "crossings";
 /// How large the marks of crossings are.
 pub(crate) const CROSSING_SIZE_KEY: &str = "crossing-size";
+/// The same of crossings with links.
+pub(crate) const LINK_CROSSINGS_KEY: &str = "link-crossings";
+pub(crate) const LINK_CROSSING_SIZE_KEY: &str = "link-crossing-size";
 pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
@@ -321,6 +329,7 @@ const MOST_COPIES: u32 = 10_000;
 pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
 /// How crossing lines are drawn in exported pictures, once chosen.
 pub(crate) const EXPORT_CROSSINGS_KEY: &str = "export-crossings";
+pub(crate) const EXPORT_LINK_CROSSINGS_KEY: &str = "export-link-crossings";
 
 /// What the mark of a place shared by the copies means.
 pub(crate) fn shared_hint() -> &'static str {
@@ -1417,18 +1426,7 @@ impl App {
                 ));
                 ui.separator();
                 ui.label(tr("Crossing lines"));
-                for style in petri_core::CrossingStyle::ALL {
-                    ui.radio_value(
-                        &mut self.crossings,
-                        style,
-                        crate::links::crossing_name(style),
-                    )
-                    .on_hover_text(crate::links::crossing_hint(style));
-                }
-                ui.horizontal(|ui| {
-                    ui.label(tr("Size"));
-                    crate::crossings_ui::size_slider(ui, &mut self.crossing_size);
-                });
+                self.crossing_choices(ui);
                 ui.separator();
                 ui.label(tr("Theme"));
                 for (theme, name) in [
@@ -1796,6 +1794,7 @@ impl App {
                 });
                 self.node_position(ui, Node::Place(id));
                 self.node_arc_colors(ui, Node::Place(id));
+                self.node_link_colors(ui, id);
                 ui.add_space(6.0);
                 if in_objects {
                     self.reference_maker(ui, id);
@@ -2093,6 +2092,13 @@ impl App {
             self.arc_color(ui, &arcs);
             ui.add_space(6.0);
         }
+        let links: Vec<PlaceId> = (self.selection.iter())
+            .filter_map(|s| match *s {
+                Selection::Link(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        self.link_color(ui, tr("Colour of links"), &links);
         ui.horizontal(|ui| {
             if transitions > 0 && ui.button(tr("Turn transitions")).clicked() {
                 self.turn_selection();
@@ -2215,6 +2221,7 @@ impl App {
         let may_unlink = self.may_unlink(reference);
         let mut delete = false;
         let view = self.net.view;
+        self.link_color(ui, tr("Colour"), &[reference]);
         self.bend_list(ui, Selection::Link(reference));
         let route = self.net.places[reference.0 as usize].line.route_mut(view);
         ui.add_space(6.0);
@@ -2293,7 +2300,7 @@ impl App {
                                 && place.reference != Some(*p)
                             {
                                 place.reference = Some(*p);
-                                place.line = petri_core::LinkLine::default();
+                                place.line = place.line.redrawn(None);
                             }
                         }
                     });
@@ -2311,6 +2318,7 @@ impl App {
             ui.end_row();
         });
         self.node_arc_colors(ui, Node::Place(id));
+        self.node_link_colors(ui, id);
         ui.label(
             RichText::new(tr(
                 "Its tokens are those of the place it stands for: change them there.",
@@ -2937,6 +2945,11 @@ impl eframe::App for App {
         }
         eframe::set_value(storage, CROSSINGS_KEY, &self.crossings.id());
         eframe::set_value(storage, CROSSING_SIZE_KEY, &self.crossing_size);
+        if let Some(crossings) = self.export.link_crossings {
+            eframe::set_value(storage, EXPORT_LINK_CROSSINGS_KEY, &crossings.id());
+        }
+        eframe::set_value(storage, LINK_CROSSINGS_KEY, &self.link_crossings.id());
+        eframe::set_value(storage, LINK_CROSSING_SIZE_KEY, &self.link_crossing_size);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);

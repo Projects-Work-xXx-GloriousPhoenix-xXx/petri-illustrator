@@ -983,6 +983,34 @@ pub(crate) const MARK_SIZES: std::ops::RangeInclusive<f32> = 2.0..=30.0;
 /// Points this near to each other are one to the eye.
 pub(crate) const SAME_POINT: f32 = 1.0;
 
+/// The style and the size of the crossings that have none of their own: of arcs, and of those
+/// where a link is one of the lines.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct UsualCrossings {
+    pub(crate) arcs: (CrossingStyle, f32),
+    pub(crate) links: (CrossingStyle, f32),
+}
+
+impl Default for UsualCrossings {
+    fn default() -> Self {
+        let look = (CrossingStyle::default(), MARK_SIZE);
+        Self {
+            arcs: look,
+            links: look,
+        }
+    }
+}
+
+impl UsualCrossings {
+    fn of(self, ids: [LineId; 2]) -> (CrossingStyle, f32) {
+        if ids.iter().any(|id| matches!(id, LineId::Link(_))) {
+            self.links
+        } else {
+            self.arcs
+        }
+    }
+}
+
 /// Where two lines cross.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Crossing {
@@ -1035,9 +1063,9 @@ pub(crate) fn tracks<'a>(net: &Net, paths: &'a [ArcPath], shown: &[&'a Line]) ->
 pub(crate) fn styled_crossings(
     net: &Net,
     tracks: &[Track<'_>],
-    usual: (CrossingStyle, f32),
+    usual: UsualCrossings,
 ) -> Vec<Crossing> {
-    let mut found = crossings(tracks, usual.0);
+    let mut found = crossings(tracks, usual.arcs.0);
     for c in &mut found {
         let (style, size) = usual_crossing(net, c.ids, c.nth, usual);
         c.style = net.crossing(c.ids, c.nth).unwrap_or(style);
@@ -1053,12 +1081,13 @@ pub(crate) fn usual_crossing(
     net: &Net,
     ids: [LineId; 2],
     nth: u32,
-    usual: (CrossingStyle, f32),
+    usual: UsualCrossings,
 ) -> (CrossingStyle, f32) {
     let look = crate::templates::crossing_look(net, ids, nth);
+    let (style, size) = usual.of(ids);
     (
-        look.and_then(|l| l.style).unwrap_or(usual.0),
-        look.and_then(|l| l.size).unwrap_or(usual.1),
+        look.and_then(|l| l.style).unwrap_or(style),
+        look.and_then(|l| l.size).unwrap_or(size),
     )
 }
 
@@ -1067,7 +1096,7 @@ pub(crate) fn usual_crossing(
 pub(crate) fn crossings_of(
     net: &Net,
     shown: impl Fn(&Line) -> bool,
-    usual: (CrossingStyle, f32),
+    usual: UsualCrossings,
 ) -> Vec<Crossing> {
     let paths = diagram::arc_paths(net);
     let links = drawing(net, &diagram::frames(net));

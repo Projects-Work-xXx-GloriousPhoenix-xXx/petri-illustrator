@@ -1739,6 +1739,7 @@ mod tests {
             side: Side::Top,
             along: -30.0,
         });
+        line.color = Some(petri_core::Rgb([16, 160, 255]));
         let back = from_pnml(&to_pnml(&net)).unwrap().net;
         let i = (back.places.iter())
             .position(|p| p.line.to.is_some())
@@ -1746,6 +1747,7 @@ mod tests {
         let end = back.link_end(PlaceId(index(i))).unwrap();
         assert_eq!(back.places[end.0 as usize].object, Some(ObjectId(1)));
         assert_eq!(back.places[i].line.folded, net.places[0].line.folded);
+        assert_eq!(back.places[i].line.color, net.places[0].line.color);
     }
 
     #[test]
