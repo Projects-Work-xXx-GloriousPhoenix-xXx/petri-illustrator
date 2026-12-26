@@ -160,24 +160,7 @@ impl Writer<'_> {
             let channels = self.field(parameter, symbol, "u32", channels.to_string());
             let _ = writeln!(out, "    net[{name}].channels = Some({channels});");
         }
-        if !t.by_colour.is_empty() {
-            let own: Vec<String> = (t.by_colour.iter())
-                .map(|(colour, own)| {
-                    let delay = own.delay.as_ref().map(|delay| {
-                        // As written in the source, but for the list of points.
-                        format!("Delay::{delay:?}").replace("points: [", "points: vec![")
-                    });
-                    format!(
-                        "({colour:?}.into(), ColourValues {{ delay: {}, priority: {} }})",
-                        delay.map_or("None".to_owned(), |d| format!("Some({d})")),
-                        own.priority
-                            .map_or("None".to_owned(), |p| format!("Some({p})")),
-                    )
-                })
-                .collect();
-            let open = format!("    net[{name}].by_colour = [");
-            let _ = writeln!(out, "{}", listed(&open, &own, "].into();", "    ", 100));
-        }
+        out.push_str(&super::colours::of_transition(t, name));
         #[allow(clippy::float_cmp)]
         if t.probability != 1.0 || t.symbols.probability.is_some() {
             let symbol = t.symbols.probability.as_ref();
@@ -187,47 +170,14 @@ impl Writer<'_> {
     }
 }
 
-/// A map by the names of colours: `[("red".into(), 2)].into()`.
-fn by_name<T: std::fmt::Display>(of: &std::collections::BTreeMap<String, T>) -> String {
-    let items: Vec<String> = (of.iter())
-        .map(|(name, n)| format!("({name:?}.into(), {n})"))
-        .collect();
-    format!("[{}].into()", items.join(", "))
-}
-
-/// The lines that give the net the colours of tokens it lacks: those that the nodes are about, or
-/// `all`.
-fn colours(
-    net: &Net,
-    places: &[PlaceId],
-    transitions: &[TransitionId],
-    arcs: &[&Arc],
-    all: bool,
-) -> String {
-    let used = |name: &str| {
-        all || (places.iter()).any(|&p| net[p].coloured.contains_key(name))
-            || (transitions.iter()).any(|&t| net[t].by_colour.contains_key(name))
-            || arcs.iter().any(|a| a.colours.of.contains_key(name))
-    };
-    let items: Vec<String> = (net.colours.iter().filter(|c| used(&c.name)))
-        .map(|c| format!("({:?}, {:?})", c.name, c.color.0))
-        .collect();
-    if items.is_empty() {
-        return String::new();
-    }
-    let list = listed("    for (name, color) in [", &items, "] {", "    ", 100);
-    format!(
-        "{list}
-        if net.colour(name).is_none() {{
-            let name = name.to_owned();
-            net.colours.push(TokenColour {{ name, color: Rgb(color) }});
-        }}
-    }}\n\n"
-    )
-}
-
 /// `items` in `open` and `close`: in one line of `room` letters if they fit, else a line each.
-fn listed(open: &str, items: &[String], close: &str, indent: &str, room: usize) -> String {
+pub(super) fn listed(
+    open: &str,
+    items: &[String],
+    close: &str,
+    indent: &str,
+    room: usize,
+) -> String {
     let line = format!("{open}{}{close}", items.join(", "));
     if line.chars().count() <= room {
         return line;
@@ -318,7 +268,7 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
     let mut body = String::new();
     for _ in 0..2 {
         body.clear();
-        body += &colours(net, &places, &transitions, &arcs, object.is_none());
+        body += &super::colours::list(net, &places, &transitions, &arcs, object.is_none());
         for &o in &objects {
             let made = &net.objects[o.0 as usize];
             let name = &object_names[&o];
@@ -374,7 +324,7 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                 let _ = writeln!(
                     body,
                     "    net[{name}].coloured = {};",
-                    by_name(&place.coloured)
+                    super::colours::by_name(&place.coloured)
                 );
             }
         }
@@ -451,7 +401,7 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                         body += "        arc.colours.any = true;\n";
                     }
                     if !arc.colours.of.is_empty() {
-                        let of = by_name(&arc.colours.of);
+                        let of = super::colours::by_name(&arc.colours.of);
                         let _ = writeln!(body, "        arc.colours.of = {of};");
                     }
                     body += "    }\n";

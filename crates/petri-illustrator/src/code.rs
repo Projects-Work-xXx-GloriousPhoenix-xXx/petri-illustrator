@@ -4,6 +4,7 @@
 //! arguments; the function of the whole net returns the net. Drawing (positions, lines, folding)
 //! is left out: it does not change what the net does.
 
+mod colours;
 mod names;
 mod writer;
 
