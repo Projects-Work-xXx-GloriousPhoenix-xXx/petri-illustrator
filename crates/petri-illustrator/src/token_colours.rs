@@ -10,7 +10,9 @@ mod fields;
 mod tests;
 
 pub(crate) use drawing::{Dot, arc_parts, draw_arc_tokens, draw_place_tokens, paint_dot};
-pub(crate) use fields::{arc_fields, dots_label, place_fields, transition_fields};
+pub(crate) use fields::{
+    arc_fields, choose_of_colour, dots_label, place_fields, transition_fields,
+};
 
 use crate::app::App;
 use crate::i18n::{tr, trf};

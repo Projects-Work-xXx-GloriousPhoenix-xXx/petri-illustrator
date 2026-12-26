@@ -389,6 +389,31 @@ fn coloured_tokens_are_built_run_and_read() {
         json!({ "blue": 1, "red": 1 })
     );
     assert_eq!(run["transitions"][0]["by_colour"]["blue"]["firings"], 1.0);
+    // A run may stop at the tokens, or the firings, of one colour.
+    for (what, of) in [("tokens", "p1"), ("ended", "t0")] {
+        let until = json!({ "what": what, "of": of, "colour": "red", "is": ">=", "value": 1 });
+        let run = call(
+            &mut app,
+            "simulate_model",
+            json!({ "time": 9, "until": until }),
+        )
+        .unwrap();
+        assert_eq!(run["until"]["at"], 3.0, "{run}");
+    }
+    let wrong = json!({ "what": "tokens", "of": "p1", "colour": "green", "is": "=", "value": 1 });
+    let wrong = call(
+        &mut app,
+        "simulate_model",
+        json!({ "time": 9, "until": wrong }),
+    );
+    assert!(wrong.unwrap_err().contains("green"));
+    let r = rev(&app);
+    let until = json!({ "what": "tokens", "of": "p1", "colour": "blue", "is": "=", "value": 1 });
+    let keep = json!({ "op": "set_stop_condition", "condition": until });
+    let keep = json!({ "expected_revision": r, "operations": [keep] });
+    call(&mut app, "edit_model", keep).unwrap();
+    let model = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(model["stop_when"]["all"][0]["colour"], "blue");
     let tree = call(&mut app, "reachability_tree", json!({})).unwrap();
     assert_eq!(
         tree["nodes"][0]["marking"]["p0"],

@@ -5,7 +5,7 @@ use super::{Dot, named, paint_dot};
 use crate::i18n::tr;
 use crate::properties_ui;
 use eframe::egui::{self, Color32, RichText, Vec2};
-use petri_core::{Arc, ArcColours, Place, Rgb, TokenColour, Transition};
+use petri_core::{Arc, ArcColours, OfColour, Place, Rgb, TokenColour, Transition};
 
 /// The rows of the tokens of each colour a place starts with.
 pub(crate) fn place_fields(ui: &mut egui::Ui, place: &mut Place, colours: &[TokenColour]) {
@@ -156,6 +156,54 @@ pub(crate) fn arc_fields(ui: &mut egui::Ui, arc: &mut Arc, colours: &[TokenColou
             }
         }
         ui.end_row();
+    }
+}
+
+/// Of which colour the tokens (or firings) a condition counts are: a dropdown as small as a dot.
+pub(crate) fn choose_of_colour(
+    ui: &mut egui::Ui,
+    salt: egui::Id,
+    now: &mut OfColour,
+    colours: &[TokenColour],
+) {
+    let ink = ui.visuals().text_color();
+    let all: Vec<Rgb> = colours.iter().map(|c| c.color).collect();
+    let paint = |p: &egui::Painter, at, r, of: &OfColour| match of {
+        OfColour::All => super::drawing::paint_any(p, at, r, &all, ink),
+        OfColour::Plain => paint_dot(p, at, r, None, ink),
+        OfColour::Colour(name) => {
+            paint_dot(p, at, r, Some(super::drawing::color_of(colours, name)), ink);
+        }
+    };
+    let text = |of: &OfColour| match of {
+        OfColour::All => tr("All colours together").to_owned(),
+        OfColour::Plain => tr("Plain tokens").to_owned(),
+        OfColour::Colour(name) => name.clone(),
+    };
+    let mut wanted = None;
+    let shown = crate::tools_ui::field(ui, |ui| {
+        crate::tools_ui::dropdown(salt)
+            .width(36.0)
+            .selected_text(" ")
+            .show_ui(ui, |ui| {
+                let mut options = vec![OfColour::All, OfColour::Plain];
+                options.extend(colours.iter().map(|c| OfColour::Colour(c.name.clone())));
+                for option in options {
+                    let chosen = option == *now;
+                    if option_row(ui, chosen, &text(&option), |p, at, r| {
+                        paint(p, at, r, &option);
+                    }) {
+                        wanted = Some(option);
+                    }
+                }
+            })
+            .response
+    });
+    let at = shown.rect.left_center() + Vec2::new(13.0, 0.0);
+    paint(ui.painter(), at, 5.0, now);
+    shown.on_hover_text(text(now));
+    if let Some(wanted) = wanted {
+        *now = wanted;
     }
 }
 

@@ -19,6 +19,26 @@ pub enum Quantity {
     Ended(TransitionId),
 }
 
+/// Tokens of which colour a [`Test`] counts, or firings with tokens of which colour.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OfColour {
+    /// All together.
+    #[default]
+    All,
+    /// Those without a colour.
+    Plain,
+    /// Those of the colour of this name.
+    Colour(String),
+}
+
+impl OfColour {
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_all(&self) -> bool {
+        *self == Self::All
+    }
+}
+
 /// How a [`Test`] compares.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -68,9 +88,12 @@ impl Sign {
 }
 
 /// One comparison.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Test {
     pub what: Quantity,
+    /// Of tokens and firings only; the time has no colour.
+    #[serde(default, skip_serializing_if = "OfColour::is_all")]
+    pub colour: OfColour,
     pub sign: Sign,
     pub value: f64,
 }
@@ -93,14 +116,14 @@ impl Condition {
         }
     }
 
-    /// Whether it is true where `value` gives the quantities. One not complete is not.
-    pub fn holds(&self, value: &dyn Fn(Quantity) -> f64) -> bool {
+    /// Whether it is true where `value` gives what the comparisons look at. One not complete is not.
+    pub fn holds(&self, value: &dyn Fn(&Test) -> f64) -> bool {
         match self {
             Self::Test(Test {
                 what: Quantity::Unset,
                 ..
             }) => false,
-            Self::Test(test) => test.sign.holds(value(test.what), test.value),
+            Self::Test(test) => test.sign.holds(value(test), test.value),
             Self::Group(group) => group.holds(value),
         }
     }
@@ -127,7 +150,7 @@ impl Group {
     }
 
     /// See [`Condition::holds`]; an empty group does not hold.
-    pub fn holds(&self, value: &dyn Fn(Quantity) -> f64) -> bool {
+    pub fn holds(&self, value: &dyn Fn(&Test) -> f64) -> bool {
         if self.any {
             self.of.iter().any(|c| c.holds(value))
         } else {
@@ -147,12 +170,35 @@ impl Group {
 
     /// Changes what its comparisons look at (the ids of nodes moved).
     pub fn change(&mut self, f: &mut dyn FnMut(Quantity) -> Quantity) {
+        self.each_mut(&mut |test| test.what = f(test.what));
+    }
+
+    /// Calls `f` with every comparison in it, to change it.
+    fn each_mut(&mut self, f: &mut dyn FnMut(&mut Test)) {
         for condition in &mut self.of {
             match condition {
-                Condition::Test(test) => test.what = f(test.what),
-                Condition::Group(group) => group.change(f),
+                Condition::Test(test) => f(test),
+                Condition::Group(group) => group.each_mut(f),
             }
         }
+    }
+
+    pub(crate) fn colour_renamed(&mut self, old: &str, new: &str) {
+        self.each_mut(&mut |test| {
+            if matches!(&test.colour, OfColour::Colour(name) if name == old) {
+                test.colour = OfColour::Colour(new.to_owned());
+            }
+        });
+    }
+
+    /// What was looked at is gone with the colour, so it is to be chosen again.
+    pub(crate) fn colour_removed(&mut self, name: &str) {
+        self.each_mut(&mut |test| {
+            if matches!(&test.colour, OfColour::Colour(own) if own == name) {
+                test.what = Quantity::Unset;
+                test.colour = OfColour::All;
+            }
+        });
     }
 
     pub(crate) fn place_removed(&mut self, id: PlaceId) {
@@ -178,7 +224,12 @@ mod tests {
     use crate::Net;
 
     fn test(what: Quantity, sign: Sign, value: f64) -> Condition {
-        Condition::Test(Test { what, sign, value })
+        Condition::Test(Test {
+            what,
+            sign,
+            value,
+            ..Test::default()
+        })
     }
 
     #[test]
@@ -196,7 +247,7 @@ mod tests {
             of: vec![test(done, Sign::AtLeast, 3.0), Condition::Group(either)],
         };
         let holds = |tokens: [f64; 2], time: f64| {
-            all.holds(&|what| match what {
+            all.holds(&|test| match test.what {
                 Quantity::Tokens(p) => tokens[p.0 as usize],
                 _ => time,
             })
@@ -206,6 +257,45 @@ mod tests {
         assert!(holds([4.0, 1.0], 100.5));
         assert!(!holds([2.0, 0.0], 100.5));
         assert!(!Group::default().holds(&|_| 0.0));
+    }
+
+    #[test]
+    fn conditions_follow_their_colour() {
+        let mut net = Net::new("n");
+        net.add_place("a", 0);
+        for name in ["red", "blue"] {
+            net.colours.push(crate::TokenColour {
+                name: name.to_owned(),
+                color: crate::Rgb([200, 0, 0]),
+            });
+        }
+        let of = |name: &str| {
+            Condition::Test(Test {
+                what: Quantity::Tokens(PlaceId(0)),
+                colour: OfColour::Colour(name.to_owned()),
+                ..Test::default()
+            })
+        };
+        let inner = Group {
+            any: true,
+            of: vec![of("red")],
+        };
+        net.stop_when.of = vec![of("blue"), Condition::Group(inner)];
+        net.rename_colour("red", "ruby");
+        net.remove_colour("blue");
+        let mut left = Vec::new();
+        net.stop_when
+            .each(&mut |t| left.push((t.what, t.colour.clone())));
+        assert_eq!(
+            left,
+            [
+                (Quantity::Unset, OfColour::All),
+                (
+                    Quantity::Tokens(PlaceId(0)),
+                    OfColour::Colour("ruby".into())
+                )
+            ]
+        );
     }
 
     #[test]

@@ -3,7 +3,8 @@
 use super::close;
 use crate::{Simulation, choices, fire, initial_marking};
 use petri_core::{
-    ArcKindRegistry, ColourValues, Delay, Error, Net, PlaceId, Rgb, TokenColour, TransitionId,
+    ArcKindRegistry, ColourValues, Condition, Delay, Error, Group, Net, OfColour, PlaceId,
+    Quantity, Rgb, Sign, Test, TokenColour, TransitionId,
 };
 
 /// Red and blue orders in one queue, a server that takes them, and what it has served.
@@ -179,4 +180,45 @@ fn colours_that_are_not_there_are_refused() {
     net.rename_colour("red", "scarlet");
     assert_eq!(net.validate(&registry), Ok(()));
     assert_eq!(net.places[0].coloured["scarlet"], 1);
+}
+
+#[test]
+fn a_condition_may_count_one_colour() {
+    let (net, [queue, _, done], serve) = shop(5, 3);
+    let registry = ArcKindRegistry::with_builtins();
+    let blue = OfColour::Colour("blue".into());
+    for what in [Quantity::Tokens(done), Quantity::Ended(serve)] {
+        let test = |colour: &OfColour, value| Test {
+            what,
+            colour: colour.clone(),
+            sign: Sign::AtLeast,
+            value,
+        };
+        let condition = Group {
+            any: false,
+            of: vec![Condition::Test(test(&blue, 2.0))],
+        };
+        let mut run = Simulation::new(&net, &registry, 4).unwrap();
+        run.run_until_true(&condition, &mut false, 100.0, &registry, u64::MAX)
+            .unwrap();
+        let of = |colour| run.quantity(&test(&colour, 0.0));
+        assert!(close(of(blue.clone()), 2.0));
+        assert!(close(of(OfColour::Plain), 0.0));
+        assert!(close(of(OfColour::Colour("green".into())), 0.0));
+        let red = of(OfColour::Colour("red".into()));
+        assert!(close(of(OfColour::All), red + 2.0));
+    }
+    // Without coloured tokens all are plain.
+    let mut plain = Net::new("plain");
+    plain.add_place("P", 4);
+    let run = Simulation::new(&plain, &registry, 1).unwrap();
+    for (colour, tokens) in [(OfColour::Plain, 4.0), (blue, 0.0)] {
+        let what = Quantity::Tokens(queue);
+        let test = Test {
+            what,
+            colour,
+            ..Test::default()
+        };
+        assert!(close(run.quantity(&test), tokens));
+    }
 }

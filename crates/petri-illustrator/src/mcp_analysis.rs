@@ -10,14 +10,19 @@ use crate::mcp::Output;
 use crate::mcp_tools::{Batch, names, place_name, required, revision, text, transition_name};
 use crate::repeats::{Found, Problem};
 use crate::{diagram, repeats};
-use petri_core::{Condition, Group, Net, ObjectId, PlaceId, Quantity, Sign, Test, TransitionId};
+use petri_core::{
+    Condition, Direction, Group, Net, ObjectId, OfColour, PlaceId, Quantity, Sign, Test,
+    TransitionId,
+};
 use petri_sim::{After, OMEGA, ReachabilityTree};
 use serde_json::{Map, Value, json};
 
 /// How a condition is written, for the descriptions of the tools.
 pub(crate) const CONDITION: &str = "A comparison {\"what\": \"tokens\", \"of\": place, \"is\": \
 \">=\", \"value\": 3}, {\"what\": \"ended\", \"of\": transition, ...} (how many of its firings \
-have ended) or {\"what\": \"time\", ...}; `is` is one of >=, <=, =, !=, >, <. Or a group of \
+have ended) or {\"what\": \"time\", ...}; `colour`, the name of a token colour or \"plain\", \
+counts only the tokens of that colour, or the firings with them (of a transition that takes any \
+colour); `is` is one of >=, <=, =, !=, >, <. Or a group of \
 conditions, groups among them: {\"all\": [...]} or {\"any\": [...]}.";
 
 fn sign(s: &str) -> Result<Sign, String> {
@@ -41,6 +46,33 @@ fn sign_text(s: Sign) -> &'static str {
         Sign::NotEqual => "!=",
         Sign::More => ">",
         Sign::Less => "<",
+    }
+}
+
+/// The `colour` of a comparison: tokens, or firings, of that colour only.
+fn colour(v: &Value, what: Quantity, net: &Net) -> Result<OfColour, String> {
+    let Some(name) = text(v, "colour") else {
+        return Ok(OfColour::All);
+    };
+    match what {
+        Quantity::Tokens(_) => {}
+        Quantity::Ended(t)
+            if (net.arcs.iter())
+                .any(|a| a.transition == t && a.direction == Direction::Input && a.colours.any) => {
+        }
+        Quantity::Ended(_) => {
+            return Err(
+                "`colour` of `ended` needs a transition that takes tokens of any colour".to_owned(),
+            );
+        }
+        Quantity::Unset | Quantity::Time => return Err("the time has no `colour`".to_owned()),
+    }
+    if net.colour(name).is_some() {
+        Ok(OfColour::Colour(name.to_owned()))
+    } else if name == "plain" {
+        Ok(OfColour::Plain)
+    } else {
+        Err(format!("the net has no token colour `{name}`"))
     }
 }
 
@@ -73,12 +105,14 @@ fn condition(v: &Value, net: &Net, batch: &Batch) -> Result<Condition, String> {
             ));
         }
     };
+    let colour = colour(v, what, net)?;
     let value = v
         .get("value")
         .and_then(Value::as_f64)
         .ok_or("`value` of a condition must be a number")?;
     Ok(Condition::Test(Test {
         what,
+        colour,
         sign: sign(required(v, "is")?)?,
         value,
     }))
@@ -117,6 +151,11 @@ pub(crate) fn describe_condition(group: &Group) -> Value {
                     json!({ "what": what, "is": sign_text(test.sign), "value": test.value });
                 if let Some(of) = of {
                     v["of"] = json!(of);
+                }
+                match &test.colour {
+                    OfColour::All => {}
+                    OfColour::Plain => v["colour"] = json!("plain"),
+                    OfColour::Colour(name) => v["colour"] = json!(name),
                 }
                 v
             }

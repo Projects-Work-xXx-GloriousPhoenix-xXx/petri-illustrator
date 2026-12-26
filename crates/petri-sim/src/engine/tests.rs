@@ -11,7 +11,14 @@ use petri_core::{
 };
 
 fn all(tests: &[(Quantity, Sign, f64)]) -> Group {
-    let test = |&(what, sign, value)| Condition::Test(Test { what, sign, value });
+    let test = |&(what, sign, value)| {
+        Condition::Test(Test {
+            what,
+            sign,
+            value,
+            ..Test::default()
+        })
+    };
     Group {
         any: false,
         of: tests.iter().map(test).collect(),
@@ -56,7 +63,13 @@ fn a_run_stops_where_a_condition_comes_true() {
     );
     let never = all(&[(Quantity::Tokens(PlaceId(1)), Sign::AtLeast, 2.0)]);
     assert_eq!(seek(&never, 30.0, false), (Sought::End, 30.0));
-    assert_eq!(run.quantity(Quantity::Ended(t1)), 6.0);
+    assert_eq!(
+        run.quantity(&Test {
+            what: Quantity::Ended(t1),
+            ..Test::default()
+        }),
+        6.0
+    );
 }
 
 /// Looking for a condition changes nothing in what happens.

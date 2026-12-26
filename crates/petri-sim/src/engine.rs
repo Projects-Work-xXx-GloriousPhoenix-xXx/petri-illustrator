@@ -23,8 +23,8 @@ use crate::copies::{Expanded, Origins, expand};
 use crate::id;
 use crate::rng::Rng;
 use petri_core::{
-    ArcKind, ArcKindRegistry, Direction, Group, Marking, Net, ObjectId, PlaceId, Quantity,
-    TransitionId, Unfolded,
+    ArcKind, ArcKindRegistry, Direction, Group, Marking, Net, ObjectId, OfColour, PlaceId,
+    Quantity, Test, TransitionId, Unfolded,
 };
 
 pub use events::{Event, EventKind, SimError, Sought};
@@ -354,17 +354,36 @@ impl Simulation {
         Ok(false)
     }
 
-    /// What `quantity` is now; as in the statistics, firings are counted from the warm-up on.
+    /// What `test` looks at is now; as in the statistics, firings are counted from the warm-up on.
     #[must_use]
-    pub fn quantity(&self, quantity: Quantity) -> f64 {
+    pub fn quantity(&self, test: &Test) -> f64 {
+        let kind = match &test.colour {
+            OfColour::All => None,
+            OfColour::Plain => Some(0),
+            // Of a colour there is not there are none.
+            OfColour::Colour(name) => Some(self.net.colour(name).map_or(usize::MAX, |k| k + 1)),
+        };
+        // Without coloured tokens all are plain.
+        let kind = kind.filter(|&k| k > 0 || self.colours.is_coloured());
         #[allow(clippy::cast_precision_loss)]
-        match quantity {
+        match test.what {
             Quantity::Unset => 0.0,
             Quantity::Time => self.time,
-            Quantity::Tokens(p) => self.marking.get(p).unwrap_or(0) as f64,
+            Quantity::Tokens(p) => {
+                let all = self.marking.get(p);
+                let tokens = match kind {
+                    None => all,
+                    Some(_) if !self.colours.is_coloured() => None,
+                    Some(usize::MAX) => None,
+                    Some(k) => self.marking.of_kind(p, k, self.places.len()),
+                };
+                tokens.unwrap_or(0) as f64
+            }
             Quantity::Ended(t) => {
                 let written = self.written(t.0 as usize);
-                written.map(|i| self.ends[i]).sum::<u64>() as f64
+                (written.filter(|&i| kind.is_none() || self.colours.kind(i) == kind))
+                    .map(|i| self.ends[i])
+                    .sum::<u64>() as f64
             }
         }
     }
@@ -372,7 +391,7 @@ impl Simulation {
     /// Whether `condition` is true now.
     #[must_use]
     pub fn meets(&self, condition: &Group) -> bool {
-        condition.holds(&|quantity| self.quantity(quantity))
+        condition.holds(&|test| self.quantity(test))
     }
 
     /// Runs until `condition` comes true, step by step (see [`Simulation::step`]), so that a

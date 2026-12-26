@@ -2,7 +2,12 @@
 
 use crate::i18n::{tr, trf};
 use eframe::egui::{self, Stroke, Vec2};
-use petri_core::{Condition, Group, Net, PlaceId, Quantity, Sign, Test, TransitionId};
+use petri_core::{
+    Condition, Direction, Group, Net, OfColour, PlaceId, Quantity, Sign, Test, TokenColour,
+    TransitionId,
+};
+
+use crate::token_colours::choose_of_colour;
 
 use crate::tools_ui::{
     action_button, dropdown, field, number, paint_cross, paint_step, quiet_button, quiet_icon,
@@ -14,6 +19,9 @@ use crate::tree_ui::names;
 struct Choices {
     places: Vec<(PlaceId, String)>,
     transitions: Vec<(TransitionId, String)>,
+    colours: Vec<TokenColour>,
+    /// The transitions that fire with tokens of one colour or another.
+    of_colours: Vec<TransitionId>,
 }
 
 fn id(i: usize) -> u32 {
@@ -46,7 +54,13 @@ impl Choices {
                 .map(|&t| net.qualified_transition_name(t))
                 .collect(),
         );
+        let of_colours = (net.arcs.iter())
+            .filter(|a| a.direction == Direction::Input && a.colours.any)
+            .map(|a| a.transition)
+            .collect();
         Self {
+            colours: net.colours.clone(),
+            of_colours,
             places: places.into_iter().zip(place_names).collect(),
             transitions: transitions.into_iter().zip(transition_names).collect(),
         }
@@ -64,6 +78,16 @@ impl Choices {
                 .map(|(_, name)| trf!("{name}: ended", name)),
         };
         found.unwrap_or_else(|| tr("Choose…").to_owned())
+    }
+
+    /// Whether `what` may be asked of one colour.
+    fn by_colour(&self, what: Quantity) -> bool {
+        !self.colours.is_empty()
+            && match what {
+                Quantity::Tokens(_) => true,
+                Quantity::Ended(t) => self.of_colours.contains(&t),
+                Quantity::Unset | Quantity::Time => false,
+            }
     }
 
     fn pick(&self, ui: &mut egui::Ui, salt: egui::Id, what: &mut Quantity) {
@@ -126,7 +150,7 @@ fn rows(
     salt: egui::Id,
     group: &mut Group,
     choices: &Choices,
-    value: Option<&dyn Fn(Quantity) -> f64>,
+    value: Option<&dyn Fn(&Test) -> f64>,
 ) {
     let mut gone = None;
     for (i, condition) in group.of.iter_mut().enumerate() {
@@ -138,6 +162,12 @@ fn rows(
                     ui.spacing_mut().item_spacing.x = 4.0;
                     lamp(ui, on);
                     choices.pick(ui, salt.with("what"), &mut test.what);
+                    if choices.by_colour(test.what) {
+                        let salt = salt.with("colour");
+                        choose_of_colour(ui, salt, &mut test.colour, &choices.colours);
+                    } else {
+                        test.colour = OfColour::All;
+                    }
                     field(ui, |ui| {
                         dropdown(salt.with("sign"))
                             .width(40.0)
@@ -226,7 +256,7 @@ fn joined(ui: &mut egui::Ui, salt: egui::Id, any: &mut bool) {
 pub(crate) fn editor(
     ui: &mut egui::Ui,
     net: &mut Net,
-    value: Option<&dyn Fn(Quantity) -> f64>,
+    value: Option<&dyn Fn(&Test) -> f64>,
     running: bool,
 ) -> bool {
     section_heading(
@@ -280,7 +310,14 @@ mod tests {
         app.net.add_output(make, done, 1);
         app.set_mode(Mode::Simulate);
         app.sim.end = 10.0;
-        let row = |what, sign, value| Condition::Test(Test { what, sign, value });
+        let row = |what, sign, value| {
+            Condition::Test(Test {
+                what,
+                sign,
+                value,
+                ..Test::default()
+            })
+        };
         app.net.stop_when.of = vec![row(Quantity::Tokens(done), Sign::AtLeast, 3.0)];
         let registry = petri_core::ArcKindRegistry::with_builtins();
         let wind = |app: &mut App| {
@@ -321,6 +358,7 @@ mod tests {
                 what: Quantity::Tokens(PlaceId(0)),
                 sign: Sign::Equal,
                 value: 2.0,
+                ..Test::default()
             }),
             Condition::Group(inner),
         ];

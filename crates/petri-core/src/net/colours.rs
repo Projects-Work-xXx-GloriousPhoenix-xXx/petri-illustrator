@@ -113,6 +113,7 @@ impl Net {
         for arc in &mut self.arcs {
             moved(&mut arc.colours.of, old, new);
         }
+        self.stop_when.colour_renamed(old, new);
         for template in &mut self.templates {
             template.net.rename_colour(old, new);
         }
@@ -136,6 +137,7 @@ impl Net {
                 arc.weight = weight;
             }
         }
+        self.stop_when.colour_removed(name);
         for template in &mut self.templates {
             template.net.remove_colour(name);
         }
