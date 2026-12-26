@@ -20,8 +20,8 @@ pub use condition::{Condition, Group, Quantity, Sign, Test};
 pub use copies::{CopyValues, Element};
 pub use error::Error;
 pub use net::{
-    Arc, ArcBends, Delay, Direction, LabelPosition, Layouts, LinkLine, Marking, Net, ObjectId,
-    Orientation, Parameter, ParameterTarget, ParameterValue, PetriObject, Place, PlaceId, PortSpot,
-    Route, Side, Template, Transition, TransitionId, View,
+    Arc, ArcBends, CrossingLook, CrossingStyle, Delay, Direction, LabelPosition, Layouts, LineId,
+    LinkLine, Marking, Net, ObjectId, Orientation, Parameter, ParameterTarget, ParameterValue,
+    PetriObject, Place, PlaceId, PortSpot, Route, Side, Template, Transition, TransitionId, View,
 };
 pub use symbols::{Symbol, SymbolUses, TransitionSymbols};

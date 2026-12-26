@@ -2,7 +2,7 @@
 //! HEX or HSL), for one arc, or for all arcs into and out of a node.
 
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, StrokeKind, Vec2};
-use petri_core::{Direction, Net, Rgb};
+use petri_core::{Direction, Net, PlaceId, Rgb, View};
 
 use crate::app::App;
 use crate::diagram::{Node, Selection};
@@ -90,12 +90,21 @@ pub(crate) fn arcs_at(net: &Net, node: Node, into: bool) -> Vec<usize> {
         .collect()
 }
 
-/// The colour that all of `arcs` have, or `None` if they differ.
-fn common(net: &Net, arcs: &[usize]) -> Option<Option<Rgb>> {
-    let mut colors = arcs
-        .iter()
-        .filter_map(|&i| net.arcs.get(i))
-        .map(|a| a.color);
+/// The reference places whose links go from place `p` or to it, in the views that draw them.
+fn links_at(net: &Net, p: PlaceId) -> Vec<PlaceId> {
+    if net.view == View::Net {
+        return Vec::new();
+    }
+    (crate::diagram::links(net))
+        .filter(|&(from, to)| {
+            from == p || to == p || (net.places[from.0 as usize].copy_references).contains(&Some(p))
+        })
+        .map(|(from, _)| from)
+        .collect()
+}
+
+/// The colour that all of `colors` are, or `None` if they differ.
+fn common(mut colors: impl Iterator<Item = Option<Rgb>>) -> Option<Option<Rgb>> {
     let first = colors.next()?;
     colors.all(|c| c == first).then_some(first)
 }
@@ -117,15 +126,25 @@ fn swatch(ui: &mut egui::Ui, color: Rgb, chosen: bool) -> egui::Response {
     response.on_hover_text(name)
 }
 
-/// The button of the colour of some arcs (`None`: they differ), and its window. Returns the new
-/// colour if one was chosen; none is the drawing's own.
-fn color_button(ui: &mut egui::Ui, color: Option<Option<Rgb>>) -> Option<Option<Rgb>> {
+/// The colour of lines that have none of their own.
+struct Usual {
+    ink: Color32,
+    hint: &'static str,
+}
+
+/// The button of the colour of some lines (`None`: they differ), and its window. Returns the new
+/// colour if one was chosen; none is the `usual` one.
+fn color_button(
+    ui: &mut egui::Ui,
+    color: Option<Option<Rgb>>,
+    usual: &Usual,
+) -> Option<Option<Rgb>> {
     let text = match color {
         None => tr("Different").to_owned(),
         Some(None) => tr("Default").to_owned(),
         Some(Some(c)) => c.to_string(),
     };
-    let ink = color.map(|c| c.map_or(ui.visuals().text_color(), shown));
+    let ink = color.map(|c| c.map_or(usual.ink, shown));
     let icon = egui::IdSalt::new("arc-color-icon");
     let layout = egui::Button::new((
         egui::Atom::custom(icon, Vec2::splat(12.0)),
@@ -138,12 +157,12 @@ fn color_button(ui: &mut egui::Ui, color: Option<Option<Rgb>>) -> Option<Option<
     let mut new = None;
     egui::Popup::menu(&layout.response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| new = chooser(ui, color));
+        .show(|ui| new = chooser(ui, color, usual.hint));
     new
 }
 
 /// The window of a colour button.
-fn chooser(ui: &mut egui::Ui, color: Option<Option<Rgb>>) -> Option<Option<Rgb>> {
+fn chooser(ui: &mut egui::Ui, color: Option<Option<Rgb>>, usual: &str) -> Option<Option<Rgb>> {
     let mut new = None;
     let is = |c: Rgb| color == Some(Some(c));
     let caption = |ui: &mut egui::Ui, text: &str| {
@@ -153,9 +172,7 @@ fn chooser(ui: &mut egui::Ui, color: Option<Option<Rgb>>) -> Option<Option<Rgb>>
     ui.set_max_width(12.0 * SWATCH + 11.0 * GAP);
     if ui
         .selectable_label(color == Some(None), tr("Default"))
-        .on_hover_text(tr(
-            "The colour of the drawing: black, or light in the dark theme",
-        ))
+        .on_hover_text(usual)
         .clicked()
     {
         new = Some(None);
@@ -271,15 +288,20 @@ fn exact(ui: &mut egui::Ui, color: Rgb) -> Option<Rgb> {
 
 impl App {
     /// Whether the user may colour arc `i`: in a template, not those an instance inside it brings.
-    fn may_color(&self, i: usize) -> bool {
+    pub(crate) fn may_color(&self, i: usize) -> bool {
         self.tab.is_none() || self.locked_instance(Selection::Arc(i)).is_none()
     }
 
     fn color_field(&mut self, ui: &mut egui::Ui, arcs: &[usize]) {
-        let color = common(&self.net, arcs);
+        let color = common(arcs.iter().map(|&i| self.net.arcs[i].color));
+        let usual = Usual {
+            ink: ui.visuals().text_color(),
+            hint: tr("The colour of the drawing: black, or light in the dark theme"),
+        };
         let new = ui
             .add_enabled_ui(!arcs.is_empty(), |ui| {
-                color_button(ui, if arcs.is_empty() { Some(None) } else { color })
+                let color = if arcs.is_empty() { Some(None) } else { color };
+                color_button(ui, color, &usual)
             })
             .inner;
         if let Some(new) = new {
@@ -289,7 +311,78 @@ impl App {
         }
     }
 
-    /// The colour of some arcs, in a group of its own.
+    /// The colour of the links of the reference places `links`, in a group of its own.
+    pub(crate) fn link_color(&mut self, ui: &mut egui::Ui, title: &str, links: &[PlaceId]) {
+        if links.is_empty() {
+            return;
+        }
+        let color = common((links.iter()).map(|p| self.net.places[p.0 as usize].line.color));
+        let usual = Usual {
+            ink: ui.visuals().selection.stroke.color,
+            hint: tr("The usual colour of links: blue"),
+        };
+        let mut new = None;
+        properties_ui::group(ui, "link-color", title, |ui| {
+            ui.label(if links.len() == 1 {
+                tr("Line")
+            } else {
+                tr("All")
+            });
+            new = color_button(ui, color, &usual);
+            ui.end_row();
+        });
+        if let Some(new) = new {
+            for p in links {
+                self.net.places[p.0 as usize].line.color = new;
+            }
+        }
+    }
+
+    /// The colour of the links to other objects from a place or to it.
+    pub(crate) fn node_link_colors(&mut self, ui: &mut egui::Ui, p: PlaceId) {
+        let links = links_at(&self.net, p);
+        self.link_color(ui, tr("Colour of links"), &links);
+    }
+
+    /// The arcs selected whose looks the user may change.
+    pub(crate) fn selected_arcs(&self) -> Vec<usize> {
+        (self.selection.iter())
+            .filter_map(|s| match *s {
+                Selection::Arc(i) if self.may_color(i) => Some(i),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Which arcs `arcs` are drawn over: the number of their layer, and the ways to the ends.
+    fn order_field(&mut self, ui: &mut egui::Ui, arcs: &[usize]) {
+        let first = self.net.arcs[arcs[0]].order;
+        let same = arcs.iter().all(|&i| self.net.arcs[i].order == first);
+        ui.horizontal(|ui| {
+            let mut order = first;
+            let mut field = egui::DragValue::new(&mut order)
+                .speed(0.1)
+                .update_while_editing(false);
+            if !same {
+                field = field.custom_formatter(|_, _| "…".to_owned());
+            }
+            if crate::tools_ui::number(ui, field).changed() {
+                for &i in arcs {
+                    self.net.arcs[i].order = order;
+                }
+            }
+            for (over, name, hint) in [
+                (true, tr("To front"), tr("Over all the other arcs")),
+                (false, tr("To back"), tr("Under all the other arcs")),
+            ] {
+                if ui.small_button(name).on_hover_text(hint).clicked() {
+                    crate::diagram::put_over(&mut self.net.arcs, arcs, over);
+                }
+            }
+        });
+    }
+
+    /// The colour and the layer of some arcs, in a group of its own.
     pub(crate) fn arc_color(&mut self, ui: &mut egui::Ui, arcs: &[usize]) {
         let arcs: Vec<usize> = (arcs.iter().copied())
             .filter(|&i| self.may_color(i))
@@ -300,6 +393,11 @@ impl App {
         properties_ui::group(ui, "arc-color", tr("Colour"), |ui| {
             ui.label(tr("Line"));
             self.color_field(ui, &arcs);
+            ui.end_row();
+            ui.label(tr("Layer")).on_hover_text(tr(
+                "Where lines cross, the arc of the higher layer is drawn over the other",
+            ));
+            self.order_field(ui, &arcs);
             ui.end_row();
         });
     }
@@ -384,9 +482,45 @@ mod tests {
         net.view = petri_core::View::Net;
         assert_eq!(arcs_at(&net, Node::Place(p), false), [0, 2]);
 
-        assert_eq!(common(&net, &[0, 2]), Some(None));
+        assert_eq!(
+            common([0, 2].into_iter().map(|i: usize| net.arcs[i].color)),
+            Some(None)
+        );
         net.arcs[2].color = Some(GREYS[0]);
-        assert_eq!(common(&net, &[0, 2]), None);
-        assert_eq!(common(&net, &[2]), Some(Some(GREYS[0])));
+        assert_eq!(
+            common([0, 2].into_iter().map(|i: usize| net.arcs[i].color)),
+            None
+        );
+        assert_eq!(
+            common(std::iter::once(net.arcs[2].color)),
+            Some(Some(GREYS[0]))
+        );
+    }
+    #[test]
+    fn links_keep_their_colour_when_they_lead_elsewhere() {
+        use crate::diagram;
+        let mut net = Net::new("N");
+        for x in [0.0, 100.0, 200.0] {
+            diagram::add_place(&mut net, egui::Pos2::new(x, 0.0));
+        }
+        let p = [0, 1, 2].map(diagram::place_id);
+        diagram::connect_reference(&mut net, p[0], p[1]);
+        net.view = View::Objects;
+        assert_eq!(links_at(&net, p[0]), [p[0]]);
+        assert_eq!(links_at(&net, p[1]), [p[0]]);
+        assert!(links_at(&net, p[2]).is_empty());
+        net.places[p[0].0 as usize].line.color = Some(GREYS[1]);
+        net.places[p[0].0 as usize].line.objects.bends = vec![[50.0, 50.0]];
+        diagram::connect_reference(&mut net, p[0], p[2]);
+        let line = &net.places[p[0].0 as usize].line;
+        assert_eq!(
+            (line.color, line.objects.is_empty()),
+            (Some(GREYS[1]), true)
+        );
+        // As a copy's link leads there.
+        net.places[p[0].0 as usize].copy_references = vec![None, Some(p[1])];
+        assert_eq!(links_at(&net, p[1]), [p[0]]);
+        net.view = View::Net;
+        assert!(links_at(&net, p[0]).is_empty());
     }
 }

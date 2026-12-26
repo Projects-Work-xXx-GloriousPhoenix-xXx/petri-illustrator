@@ -194,7 +194,7 @@ pub(crate) fn set_target(net: &mut Net, p: PlaceId, k: usize, to: PlaceId) {
         }
         if place.reference != Some(to) {
             place.reference = Some(to);
-            place.line = petri_core::LinkLine::default();
+            place.line = place.line.redrawn(None);
         }
         return;
     }

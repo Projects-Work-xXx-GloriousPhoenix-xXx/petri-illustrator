@@ -50,10 +50,8 @@ fn elided(
     painter.layout_job(job)
 }
 
-/// A group of fields under a small title. `add` fills a two-column grid: a label, then its field,
-/// then `end_row`. `owner` (the kind of element) keeps apart groups of the same title shown at
-/// once, such as the net's and a transition's *General*.
-pub(crate) fn group(ui: &mut egui::Ui, owner: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+/// The small title of a group of fields.
+pub(crate) fn title(ui: &mut egui::Ui, title: &str) {
     ui.add_space(8.0);
     ui.label(
         egui::RichText::new(title.to_uppercase())
@@ -61,6 +59,13 @@ pub(crate) fn group(ui: &mut egui::Ui, owner: &str, title: &str, add: impl FnOnc
             .color(ui.visuals().weak_text_color()),
     );
     ui.add_space(2.0);
+}
+
+/// A group of fields under a small title. `add` fills a two-column grid: a label, then its field,
+/// then `end_row`. `owner` (the kind of element) keeps apart groups of the same title shown at
+/// once, such as the net's and a transition's *General*.
+pub(crate) fn group(ui: &mut egui::Ui, owner: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    self::title(ui, title);
     egui::Grid::new(("properties-group", owner, title))
         .num_columns(2)
         .min_col_width(LABEL_WIDTH)

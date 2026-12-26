@@ -9,6 +9,7 @@ mod canvas;
 mod code;
 mod colors_ui;
 mod copies_ui;
+mod crossings_ui;
 mod diagram;
 mod export;
 mod geometry;
@@ -25,6 +26,7 @@ mod mcp_script;
 mod mcp_tools;
 mod new_ui;
 mod numbers;
+mod positions_ui;
 mod properties_ui;
 mod repeats;
 mod repeats_ui;
@@ -119,10 +121,17 @@ fn main() -> eframe::Result {
             let crossings = |key| {
                 (cc.storage)
                     .and_then(|s| eframe::get_value::<String>(s, key))
-                    .and_then(|id| links::Crossings::from_id(&id))
+                    .and_then(|id| petri_core::CrossingStyle::from_id(&id))
             };
             app.crossings = crossings(app::CROSSINGS_KEY).unwrap_or_default();
             app.export.crossings = crossings(app::EXPORT_CROSSINGS_KEY);
+            let size = |key| cc.storage.and_then(|s| eframe::get_value::<f32>(s, key));
+            app.crossing_size = size(app::CROSSING_SIZE_KEY).unwrap_or(links::MARK_SIZE);
+            // Until chosen apart, links are as arcs.
+            app.link_crossings = crossings(app::LINK_CROSSINGS_KEY).unwrap_or(app.crossings);
+            app.link_crossing_size = size(app::LINK_CROSSING_SIZE_KEY).unwrap_or(app.crossing_size);
+            app.export.link_crossings =
+                crossings(app::EXPORT_LINK_CROSSINGS_KEY).or(app.export.crossings);
             app.sim.exact_moves = cc
                 .storage
                 .and_then(|s| eframe::get_value::<bool>(s, app::EXACT_MOVES_KEY))

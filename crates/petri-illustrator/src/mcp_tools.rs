@@ -9,7 +9,8 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, Pos2, Vec2};
 use petri_core::{
-    Delay, Direction, Net, ObjectId, ParameterTarget, ParameterValue, Template, View,
+    CrossingStyle, Delay, Direction, LineId, Net, ObjectId, ParameterTarget, ParameterValue,
+    Template, View,
 };
 use serde_json::{Map, Value, json};
 
@@ -161,11 +162,12 @@ fn tools() -> Vec<Tool> {
 - add_place {key?, name?, tokens?, shared?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?, color?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, shared?, x?, y?, label?, orientation?, bends?, color?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: shared (true or false) of a place in an object with a count: one place for all its copies (a common buffer or counter) and not one in each; for an instance, set it in the template. count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program)}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
+- update {item, name?, tokens?, shared?, x?, y?, label?, orientation?, bends?, color?, order?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: shared (true or false) of a place in an object with a count: one place for all its copies (a common buffer or counter) and not one in each; for an instance, set it in the template. count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target, at multiples of 10 as the window sets them, so that parts of a line are level and upright and the user can go on by hand; give the first and the last the x or y of the node they are next to ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); order of an arc, a whole number (0 at first): where lines cross, the arc of the higher order is drawn over the other; line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program), color?: \"#rrggbb\" or null (the usual blue), the same in every view}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
 - add_view {view}: adds a view the document does not have, starting from the layout shown, and shows it. The user chooses the views of a document: add one only when they asked for it. A document with only the net view is a plain Petri net: it can have no objects, references or templates until the objects view is added. remove_view {view}: takes a view out with its layout. take_layout {view}: lays a view out anew from another one and shows it: folded from objects (boxes in the same arrangement, in line, close), objects from folded (each object opens where its box is, spread so that frames stay apart), net from objects (each object keeps its shape, without the room between). Lines bent by hand there are straightened; the other views stay. A good start for a view, then look and move what needs it.\n\
+- crossing {lines, at?, style?, size?}: how the crossings of two lines are drawn in the view shown, apart from the others: lines are two arcs, or reference places for their links; at [x, y]: only the crossing nearest to it; style: hops, dots, circles (hollow dots), crosses, plain (nothing), or null for that of the others, which the user chooses in the menu View; size: of the mark, across (2 to 30, at first 8), or null for that of the others.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?, count?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
@@ -352,7 +354,8 @@ fn tools() -> Vec<Tool> {
                         "view": { "type": "string", "enum": ["model", "folded", "net", "links", "template"], "default": "model", "description": "Each in its own layout: model (objects open), folded (objects as boxes), net." },
                         "template": { "type": "string" },
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
-                        "crossings": { "type": "string", "enum": ["hops", "dots", "plain"], "description": "Where lines cross: one hops over the other, a dot, or nothing. As in the window if left out." },
+                        "crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where lines cross: one hops over the other, a dot, a hollow dot, a small cross, or nothing. As in the window if left out." },
+                        "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
                         "scale": { "type": "number", "minimum": 0.25, "maximum": 2, "default": 1 },
                     },
                 })
@@ -371,7 +374,8 @@ fn tools() -> Vec<Tool> {
                         "format": { "type": "string", "enum": ["png", "svg"], "default": "png" },
                         "scale": { "type": "number", "minimum": 1, "maximum": 4, "default": 2 },
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
-                        "crossings": { "type": "string", "enum": ["hops", "dots", "plain"], "description": "Where lines cross: one hops over the other, a dot, or nothing. As in the window if left out." },
+                        "crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where lines cross: one hops over the other, a dot, a hollow dot, a small cross, or nothing. As in the window if left out." },
+                        "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
                         "transparent": { "type": "boolean", "default": false },
                         "language": { "type": "string", "enum": ["en", "uk"], "default": "en", "description": "Of the words added to the pictures (\"an instance of\")." },
                     },
@@ -518,8 +522,13 @@ fn describe(net: &Net) -> Value {
             }
             describe_label(net, Node::Place(diagram::place_id(i)), &mut v);
             let route = p.line.route(net.view);
-            if p.reference.is_some() && net.view != View::Net && !route.is_empty() {
-                v["line"] = json!(route);
+            if p.reference.is_some() && net.view != View::Net {
+                if !route.is_empty() {
+                    v["line"] = json!(route);
+                }
+                if let Some(color) = p.line.color {
+                    v["line"]["color"] = json!(color);
+                }
             }
             v
         })
@@ -570,6 +579,9 @@ fn describe(net: &Net) -> Value {
             if let Some(color) = a.color {
                 v["color"] = json!(color);
             }
+            if a.order != 0 {
+                v["order"] = json!(a.order);
+            }
             v
         })
         .collect();
@@ -608,7 +620,7 @@ fn describe(net: &Net) -> Value {
             v
         })
         .collect();
-    json!({
+    let mut model = json!({
         "name": net.name,
         "stop_when": crate::mcp_analysis::describe_condition(&net.stop_when),
         "parameters": net.symbols,
@@ -616,7 +628,111 @@ fn describe(net: &Net) -> Value {
         "transitions": transitions,
         "arcs": arcs,
         "objects": objects,
-    })
+    });
+    if !net.crossings.is_empty() {
+        model["crossings"] = describe_crossings(net);
+    }
+    model
+}
+
+/// The crossings in the view shown that have a style of their own.
+fn describe_crossings(net: &Net) -> Value {
+    let id = |line: usize, id: LineId| match id {
+        LineId::Arc { .. } => format!("a{line}"),
+        LineId::Link(p) => format!("p{}", p.0),
+    };
+    let all = crate::links::crossings_of(net, |_| true, crate::links::UsualCrossings::default());
+    (all.iter())
+        .filter_map(|c| {
+            let style = net.crossing(c.ids, c.nth);
+            let size = net.crossing_size(c.ids, c.nth);
+            if style.is_none() && size.is_none() {
+                return None;
+            }
+            let mut v = json!({
+                "lines": [id(c.lines[0], c.ids[0]), id(c.lines[1], c.ids[1])],
+                "at": [c.at.x, c.at.y],
+            });
+            if let Some(style) = style {
+                v["style"] = json!(style.id());
+            }
+            if let Some(size) = size {
+                v["size"] = json!(size);
+            }
+            Some(v)
+        })
+        .collect()
+}
+
+/// Gives crossings of two lines a style of their own, or takes it back.
+fn set_crossing(net: &mut Net, lines: [Item; 2], op: &Value) -> Result<(), String> {
+    let mut ids = Vec::new();
+    for item in lines {
+        ids.push(match item {
+            Item::Arc(a) => LineId::from(&net.arcs[a]),
+            Item::Place(p) if net.places[p].reference.is_some() => {
+                LineId::Link(diagram::place_id(p))
+            }
+            _ => {
+                return Err(format!(
+                    "{} has no line: `lines` are two arcs, or reference places for their links",
+                    item.id()
+                ));
+            }
+        });
+    }
+    ids.sort_unstable();
+    // Of those left out nothing changes.
+    let style = match op.get("style") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(style) => Some(Some(
+            (style.as_str().and_then(CrossingStyle::from_id))
+                .ok_or("`style` is hops, dots, circles (hollow dots), crosses, plain, or null for the usual")?,
+        )),
+    };
+    let size = match op.get("size") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(size) => Some(Some(
+            (serde_json::from_value::<f32>(size.clone()).ok())
+                .filter(|s| crate::links::MARK_SIZES.contains(s))
+                .ok_or("`size` is a number from 2 to 30, or null for the usual")?,
+        )),
+    };
+    if style.is_none() && size.is_none() {
+        return Err("a `style` or a `size` is required".to_owned());
+    }
+    let mut found =
+        crate::links::crossings_of(net, |_| true, crate::links::UsualCrossings::default());
+    found.retain(|c| c.ids[..] == ids[..]);
+    if let Some(at) = op.get("at") {
+        let at: [f32; 2] = serde_json::from_value(at.clone())
+            .map_err(|_| "`at` is a point [x, y]: the crossing nearest to it is meant")?;
+        found.sort_by(|a, b| {
+            let far = |c: &crate::links::Crossing| c.at.distance(at.into());
+            far(a).total_cmp(&far(b))
+        });
+        // Bends of both at one point may count twice there.
+        let nearest = found.first().map(|c| c.at);
+        found.retain(|c| nearest.is_some_and(|at| c.at.distance(at) <= 1.0));
+    }
+    if found.is_empty() {
+        return Err(format!(
+            "{} and {} do not cross in the view shown",
+            lines[0].id(),
+            lines[1].id()
+        ));
+    }
+    for c in found {
+        if let Some(style) = style {
+            net.set_crossing(c.ids, c.nth, style);
+        }
+        if let Some(size) = size {
+            net.set_crossing_size(c.ids, c.nth, size);
+        }
+    }
+    Ok(())
 }
 
 fn describe_template(template: &Template, net: &Net) -> Value {
@@ -1106,7 +1222,15 @@ fn color(v: &Value) -> Result<Option<petri_core::Rgb>, String> {
 }
 
 /// The fields of `update` that only change how things are drawn in the view shown.
-const LOOKS: [&str; 6] = ["label", "orientation", "bends", "color", "line", "size"];
+const LOOKS: [&str; 7] = [
+    "label",
+    "orientation",
+    "bends",
+    "color",
+    "order",
+    "line",
+    "size",
+];
 
 /// Changes how `item` is drawn in the view shown, by the [`LOOKS`] of `op`.
 fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
@@ -1115,14 +1239,14 @@ fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
         let fits = match field {
             "label" => item.node().is_some(),
             "orientation" => matches!(item, Item::Transition(_)),
-            "bends" | "color" => matches!(item, Item::Arc(_)),
+            "bends" | "color" | "order" => matches!(item, Item::Arc(_)),
             "line" => matches!(item, Item::Place(p) if net.places[p].reference.is_some()),
             _ => matches!(item, Item::Object(_)),
         };
         if op.get(field).is_some() && !fits {
             return Err(format!(
                 "`{field}` is not for {id}: label is of a node, orientation of a transition, \
-                 bends and color of an arc, line of a reference place, size of an object"
+                 bends, color and order of an arc, line of a reference place, size of an object"
             ));
         }
     }
@@ -1155,6 +1279,11 @@ fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
     if let (Some(v), Item::Arc(a)) = (op.get("color"), item) {
         net.arcs[a].color = color(v)?;
     }
+    if let (Some(v), Item::Arc(a)) = (op.get("order"), item) {
+        net.arcs[a].order = (v.as_i64())
+            .and_then(|v| i32::try_from(v).ok())
+            .ok_or_else(|| "`order` is a whole number".to_owned())?;
+    }
     if let (Some(v), Item::Place(p)) = (op.get("line"), item) {
         update_line(net, p, v)?;
     }
@@ -1181,10 +1310,10 @@ fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
 
 /// Changes the line of the link of reference place `p` in the view shown.
 fn update_line(net: &mut Net, p: usize, v: &Value) -> Result<(), String> {
-    let known = ["bends", "from", "to"];
+    let known = ["bends", "from", "to", "color"];
     let fields = (v.as_object())
         .filter(|m| m.keys().all(|k| known.contains(&k.as_str())))
-        .ok_or("`line` is an object with any of `bends`, `from`, `to`")?;
+        .ok_or("`line` is an object with any of `bends`, `from`, `to`, `color`")?;
     if net.view == View::Net {
         return Err(
             "the net view draws no links: show the objects or the folded view first (show_view)"
@@ -1220,7 +1349,13 @@ fn update_line(net: &mut Net, p: usize, v: &Value) -> Result<(), String> {
         }
     }
     let view = net.view;
-    *net.places[p].line.route_mut(view) = route;
+    let color = match fields.get("color") {
+        Some(v) => color(v)?,
+        None => net.places[p].line.color,
+    };
+    let line = &mut net.places[p].line;
+    line.color = color;
+    *line.route_mut(view) = route;
     Ok(())
 }
 
@@ -1816,6 +1951,14 @@ fn apply(
                     .set_object(net, object);
             }
         }
+        "crossing" => {
+            let names = names(op, "lines")?;
+            let [a, b] = &names[..] else {
+                return Err("`lines` are the two lines that cross".to_owned());
+            };
+            let lines = [batch.item(net, a)?, batch.item(net, b)?];
+            set_crossing(net, lines, op)?;
+        }
         "add_reference" => {
             let place = batch.place(net, required(op, "place")?)?;
             let object = owner(batch, net)?;
@@ -2114,7 +2257,9 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         language: text(args, "language").and_then(i18n::Language::from_code),
-        crossings: text(args, "crossings").and_then(crate::links::Crossings::from_id),
+        crossings: text(args, "crossings").and_then(petri_core::CrossingStyle::from_id),
+        link_crossings: (text(args, "link_crossings").or_else(|| text(args, "crossings")))
+            .and_then(petri_core::CrossingStyle::from_id),
         ..crate::export::Settings::default()
     };
     if let Some(scale) = args.get("scale").and_then(Value::as_f64) {
@@ -4088,13 +4233,15 @@ pub(crate) mod tests {
                 { "op": "add_transition", "key": "t", "x": 100, "y": 0 },
                 { "op": "add_arc", "from": "p", "to": "t", "color": "#10A0ff" },
                 { "op": "add_arc", "key": "$back", "from": "t", "to": "p" },
-                { "op": "update", "item": "$back", "color": "#888" },
+                { "op": "update", "item": "$back", "color": "#888", "order": 2 },
             ]),
         )
         .unwrap();
         let net = call(&mut app, "get_model", json!({})).unwrap();
         assert_eq!(net["arcs"][0]["color"], "#10a0ff");
         assert_eq!(net["arcs"][1]["color"], "#888888");
+        assert_eq!(net["arcs"][1]["order"], 2);
+        assert_eq!(net["arcs"][0].get("order"), None);
         edit(
             &mut app,
             json!([{ "op": "update", "item": "a0", "color": null }]),
@@ -4106,6 +4253,45 @@ pub(crate) mod tests {
             let ops = json!([{ "op": "update", "item": item, "color": color }]);
             assert!(edit(&mut app, ops).unwrap_err().contains(why));
         }
+    }
+
+    #[test]
+    fn a_crossing_gets_a_style_of_its_own() {
+        let mut app = App::default();
+        let edit = |app: &mut App, ops: Value| {
+            let args = json!({ "expected_revision": rev(app), "operations": ops });
+            call(app, "edit_model", args)
+        };
+        let node =
+            |op: &str, key: &str, x: i32, y: i32| json!({ "op": op, "key": key, "x": x, "y": y });
+        let ops = json!([
+            node("add_place", "p", 0, 0),
+            node("add_place", "q", 0, 200),
+            node("add_transition", "t", 300, 200),
+            node("add_transition", "u", 300, 0),
+            { "op": "add_arc", "key": "a", "from": "p", "to": "t" },
+            { "op": "add_arc", "key": "b", "from": "q", "to": "u" },
+            { "op": "add_arc", "from": "t", "to": "q" },
+            { "op": "crossing", "lines": ["a", "b"], "style": "crosses", "size": 12 },
+        ]);
+        edit(&mut app, ops).unwrap();
+        let net = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(net["crossings"][0]["style"], "crosses");
+        assert_eq!(net["crossings"][0]["size"], 12.0);
+        assert_eq!(net["crossings"][0]["at"][1], 100.0);
+        for (lines, style, why) in [
+            (json!(["a1", "a0"]), "star", "hollow dots"),
+            (json!(["a0", "a2"]), "plain", "do not cross"),
+            (json!(["a0", "t0"]), "plain", "no line"),
+        ] {
+            let ops = json!([{ "op": "crossing", "lines": lines, "style": style }]);
+            let error = edit(&mut app, ops).unwrap_err();
+            assert!(error.contains(why), "{error}");
+        }
+        let ops = json!([{ "op": "crossing", "lines": ["a1", "a0"], "at": [150, 90], "style": null, "size": null }]);
+        edit(&mut app, ops).unwrap();
+        let net = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(net.get("crossings"), None);
     }
 
     /// The scheme of links is drawn in every view; without objects the error says why.
@@ -4121,7 +4307,7 @@ pub(crate) mod tests {
             json!([
                 { "op": "update", "item": "t1", "orientation": "horizontal", "label": "east" },
                 { "op": "update", "item": "a2", "bends": [[440, 60], [470, 60]] },
-                { "op": "update", "item": "p3", "line": { "bends": [[300, 80]] } },
+                { "op": "update", "item": "p3", "line": { "bends": [[300, 80]], "color": "#10a0ff" } },
                 { "op": "add_view", "view": "net" },
             ]),
         )
@@ -4158,6 +4344,7 @@ pub(crate) mod tests {
             json!([[440.0, 60.0], [470.0, 60.0]])
         );
         assert_eq!(net["places"][3]["line"]["bends"], json!([[300.0, 80.0]]));
+        assert_eq!(net["places"][3]["line"]["color"], "#10a0ff");
 
         // The transition moves alone: the bends stay where they were put.
         edit(

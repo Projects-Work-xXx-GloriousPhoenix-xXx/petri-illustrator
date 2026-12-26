@@ -1063,6 +1063,7 @@ pub(crate) mod tests {
             weight_symbol: None,
             bends: petri_core::ArcBends::default(),
             color: None,
+            order: 0,
         });
     }
 

@@ -955,6 +955,7 @@ impl App {
         self.describe(ui, selection);
         match selection {
             Selection::Arc(i) => {
+                self.bend_fields(ui);
                 self.arc_color(ui, &[i]);
                 self.arc_line(ui, i);
             }
@@ -963,7 +964,14 @@ impl App {
                     self.instance_shared(ui, o, p);
                 }
                 self.instance_label(ui, o, n);
+                // In the views of the objects it is where its template has it.
+                if self.net.view == petri_core::View::Net {
+                    self.node_position(ui, n);
+                }
                 self.node_arc_colors(ui, n);
+                if let Node::Place(p) = n {
+                    self.node_link_colors(ui, p);
+                }
             }
             Selection::Object(_) | Selection::Link(_) => {}
         }
@@ -1149,7 +1157,7 @@ impl App {
         if chosen != current {
             let place = &mut self.net.places[p.0 as usize];
             place.reference = chosen;
-            place.line = petri_core::LinkLine::default();
+            place.line = place.line.redrawn(None);
             self.expected = true;
         }
     }

@@ -621,10 +621,9 @@ pub(crate) fn connect_reference(net: &mut Net, reference: PlaceId, to: PlaceId) 
     let target = net.resolve(to);
     let place = &mut net.places[reference.0 as usize];
     place.reference = Some(target);
-    place.line = petri_core::LinkLine {
-        to: (to != target && to != reference).then_some(to),
-        ..petri_core::LinkLine::default()
-    };
+    place.line = place
+        .line
+        .redrawn((to != target && to != reference).then_some(to));
 }
 
 /// Copies object `o` with its nodes and the arcs between them, moved by `offset`, as a new
@@ -932,14 +931,57 @@ fn path_between(source: NodeShape, target: NodeShape, shift: Vec2) -> ArcPath {
 }
 
 /// The arc whose line passes within `tolerance` of `p`.
-pub(crate) fn arc_at(paths: &[ArcPath], p: Pos2, tolerance: f32) -> Option<usize> {
-    paths
-        .iter()
+pub(crate) fn arc_at(arcs: &[Arc], paths: &[ArcPath], p: Pos2, tolerance: f32) -> Option<usize> {
+    // Of lines about as near, the one drawn over the others.
+    let rank = |d: f32| (d / tolerance * 3.0).floor();
+    (arcs.iter().zip(paths))
         .enumerate()
-        .map(|(i, path)| (i, geometry::distance_to_polyline(p, &path.points)))
-        .filter(|&(_, d)| d <= tolerance)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
+        .map(|(i, (arc, path))| {
+            let d = geometry::distance_to_polyline(p, &path.points);
+            (i, d, arc.order)
+        })
+        .filter(|&(_, d, _)| d <= tolerance)
+        .min_by(|a, b| {
+            (rank(a.1).total_cmp(&rank(b.1)))
+                .then(b.2.cmp(&a.2))
+                .then(a.1.total_cmp(&b.1))
+        })
+        .map(|(i, ..)| i)
+}
+
+/// The arcs in the order they are drawn in: the later, the more it is over.
+pub(crate) fn drawing_order(arcs: &[Arc]) -> Vec<usize> {
+    let mut all: Vec<usize> = (0..arcs.len()).collect();
+    all.sort_by_key(|&i| arcs[i].order);
+    all
+}
+
+/// Puts `chosen` over all the other arcs, or under them. Returns whether anything changed.
+pub(crate) fn put_over(arcs: &mut [Arc], chosen: &[usize], over: bool) -> bool {
+    let others = (arcs.iter().enumerate())
+        .filter(|(i, _)| !chosen.contains(i))
+        .map(|(_, a)| a.order);
+    let edge = if over {
+        others.max().map(|o| o.saturating_add(1))
+    } else {
+        others.min().map(|o| o.saturating_sub(1))
+    };
+    let Some(edge) = edge else {
+        return false;
+    };
+    let mut changed = false;
+    for &i in chosen {
+        let order = &mut arcs[i].order;
+        // Already there: its number stays.
+        let to = if over {
+            edge.max(*order)
+        } else {
+            edge.min(*order)
+        };
+        changed |= to != *order;
+        *order = to;
+    }
+    changed
 }
 
 /// The first name `prefix1`, `prefix2`, … not used by any of `names`.
@@ -1153,6 +1195,10 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
             });
         }
     }
+    fragment.crossings.clone_from(&net.crossings);
+    fragment.move_crossings(&|p| places.get(&p).copied(), &|t| {
+        transitions.get(&t).copied()
+    });
     for place in &mut fragment.places {
         for own in place.copy_references.iter_mut().flatten() {
             *own = (places.get(own).copied()).unwrap_or(PlaceId(OUTSIDE | own.0));
@@ -1173,10 +1219,10 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
             if let Some(to) = place.line.to {
                 match places.get(&to) {
                     Some(&copy) => place.line.to = Some(copy),
-                    None => place.line = petri_core::LinkLine::default(),
+                    None => place.line = place.line.redrawn(None),
                 }
             } else if !places.contains_key(&target) {
-                place.line = petri_core::LinkLine::default();
+                place.line = place.line.redrawn(None);
             }
         }
     }
@@ -1333,6 +1379,12 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
         });
         added.push(Selection::Arc(net.arcs.len() - 1));
     }
+    net.crossings
+        .extend(fragment.crossings.iter().filter_map(|c| {
+            c.moved(&|p| Some(place_id(place_base + p.0 as usize)), &|t| {
+                Some(transition_id(transition_base + t.0 as usize))
+            })
+        }));
     added
 }
 
@@ -1345,6 +1397,28 @@ mod tests {
         let p = add_place(&mut net, Pos2::new(0.0, 0.0));
         let t = add_transition(&mut net, Pos2::new(100.0, 0.0));
         (net, p, t)
+    }
+
+    #[test]
+    fn an_arc_put_over_the_others_is_drawn_last_and_clicked_first() {
+        let mut net = Net::new("order");
+        for (y, z) in [(0.0, 100.0), (100.0, 0.0), (300.0, 300.0)] {
+            let p = add_place(&mut net, Pos2::new(0.0, y));
+            let t = add_transition(&mut net, Pos2::new(200.0, z));
+            connect(&mut net, p, t, "standard");
+        }
+        let paths = arc_paths(&net);
+        let middle = Pos2::new((paths[0].points[0].x + paths[0].points[1].x) / 2.0, 50.0);
+        assert_eq!(drawing_order(&net.arcs), [0, 1, 2]);
+        assert!(put_over(&mut net.arcs, &[0], true));
+        assert_eq!(drawing_order(&net.arcs), [1, 2, 0]);
+        assert_eq!(arc_at(&net.arcs, &paths, middle, 6.0), Some(0));
+        // It is there already.
+        assert!(!put_over(&mut net.arcs, &[0], true));
+        assert!(put_over(&mut net.arcs, &[0], false));
+        assert_eq!(drawing_order(&net.arcs), [0, 1, 2]);
+        assert_eq!(arc_at(&net.arcs, &paths, middle, 6.0), Some(1));
+        assert!(!put_over(&mut net.arcs, &[0, 1, 2], true));
     }
 
     #[test]
@@ -1403,8 +1477,11 @@ mod tests {
         assert_eq!(node_at(&net, Pos2::new(50.0, 0.0), 0.0), None);
 
         let paths = arc_paths(&net);
-        assert_eq!(arc_at(&paths, Pos2::new(50.0, 2.0), 4.0), Some(0));
-        assert_eq!(arc_at(&paths, Pos2::new(50.0, 30.0), 4.0), None);
+        assert_eq!(
+            arc_at(&net.arcs, &paths, Pos2::new(50.0, 2.0), 4.0),
+            Some(0)
+        );
+        assert_eq!(arc_at(&net.arcs, &paths, Pos2::new(50.0, 30.0), 4.0), None);
     }
 
     #[test]
@@ -2043,6 +2120,7 @@ mod unfinished_tests {
             weight_symbol: None,
             bends: petri_core::ArcBends::default(),
             color: None,
+            order: 0,
         }
     }
 

@@ -140,6 +140,12 @@ pub(crate) struct App {
     pub(crate) moving: Vec<(Node, egui::Pos2)>,
     /// The parts of links\' lines being dragged (see [`crate::canvas::Drag::Link`]).
     pub(crate) link_drag: Vec<(PlaceId, crate::links::Handle)>,
+    /// The bend last chosen, and the arc or link whose line it is of (see `selected_bend`).
+    pub(crate) bend: Option<(Selection, usize)>,
+    /// Whether the bends of other lines at the same point go along with one whose place is typed.
+    pub(crate) bends_together: bool,
+    /// The crossing last chosen (see `selected_crossing`).
+    pub(crate) crossing: Option<crate::crossings_ui::CrossingKey>,
     /// What the canvas showed when last made consistent with the templates.
     pub(crate) synced: Net,
     /// The template shown on the canvas (its index), or `None` for the net.
@@ -201,7 +207,12 @@ pub(crate) struct App {
     /// Always show the links of reference places, not only of the selected or hovered ones.
     pub(crate) show_links: bool,
     /// How crossing lines are drawn.
-    pub(crate) crossings: crate::links::Crossings,
+    pub(crate) crossings: petri_core::CrossingStyle,
+    /// How large the marks where they cross are.
+    pub(crate) crossing_size: f32,
+    /// The same where a link between objects is one of the lines.
+    pub(crate) link_crossings: petri_core::CrossingStyle,
+    pub(crate) link_crossing_size: f32,
     /// The colours of the arcs into and out of a node are chosen each on its own.
     pub(crate) arc_colors_apart: bool,
 
@@ -236,6 +247,9 @@ impl Default for App {
             selection: Vec::new(),
             moving: Vec::new(),
             link_drag: Vec::new(),
+            bend: None,
+            bends_together: true,
+            crossing: None,
             synced: Net::default(),
             tab: None,
             stash: None,
@@ -267,7 +281,10 @@ impl Default for App {
             home_requested: false,
             show_zero_parameters: false,
             show_links: false,
-            crossings: crate::links::Crossings::default(),
+            crossings: petri_core::CrossingStyle::default(),
+            crossing_size: crate::links::MARK_SIZE,
+            link_crossings: petri_core::CrossingStyle::default(),
+            link_crossing_size: crate::links::MARK_SIZE,
             arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
@@ -296,6 +313,11 @@ pub(crate) const RECENT_KEY: &str = "recent-files";
 pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
 pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
 pub(crate) const CROSSINGS_KEY: &str = "crossings";
+/// How large the marks of crossings are.
+pub(crate) const CROSSING_SIZE_KEY: &str = "crossing-size";
+/// The same of crossings with links.
+pub(crate) const LINK_CROSSINGS_KEY: &str = "link-crossings";
+pub(crate) const LINK_CROSSING_SIZE_KEY: &str = "link-crossing-size";
 pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
@@ -307,6 +329,7 @@ const MOST_COPIES: u32 = 10_000;
 pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
 /// How crossing lines are drawn in exported pictures, once chosen.
 pub(crate) const EXPORT_CROSSINGS_KEY: &str = "export-crossings";
+pub(crate) const EXPORT_LINK_CROSSINGS_KEY: &str = "export-link-crossings";
 
 /// What the mark of a place shared by the copies means.
 pub(crate) fn shared_hint() -> &'static str {
@@ -808,6 +831,7 @@ impl App {
             return;
         }
         let expected = std::mem::take(&mut self.expected);
+        self.net.tidy_crossings();
         if let Some(i) = self.tab {
             if let Some(document) = self.stash.as_mut()
                 && let Some(template) = document.templates.get_mut(i)
@@ -964,6 +988,12 @@ impl App {
     /// the view of the objects is added.
     pub(crate) fn allows_objects(&self) -> bool {
         self.tab.is_some() || self.net.has_view(petri_core::View::Objects)
+    }
+
+    /// Whether the tabs of the net and of its templates are over the canvas. The view of the net
+    /// has none, but a template opened from it has, to go back by.
+    fn shows_tabs(&self) -> bool {
+        self.tab.is_some() || self.shows_objects() && !self.net.templates.is_empty()
     }
 
     /// Whether what is shown has Petri objects: the view of the net is one of nodes and arcs only.
@@ -1296,7 +1326,7 @@ impl App {
                     egui::Button::new(tr("Delete")).shortcut_text("Del"),
                 );
                 if delete.clicked() {
-                    self.delete_selection();
+                    self.delete_key();
                 }
                 let allowed = self.allows_objects();
                 let mut group = ui
@@ -1402,10 +1432,7 @@ impl App {
                 ));
                 ui.separator();
                 ui.label(tr("Crossing lines"));
-                for style in crate::links::Crossings::ALL {
-                    ui.radio_value(&mut self.crossings, style, style.name())
-                        .on_hover_text(style.hint());
-                }
+                self.crossing_choices(ui);
                 ui.separator();
                 ui.label(tr("Theme"));
                 for (theme, name) in [
@@ -1577,6 +1604,7 @@ impl App {
         crate::views::follow_references(&mut self.net);
         self.synced = self.net.clone();
         self.selection.clear();
+        self.crossing = None;
         self.fit_requested = true;
     }
 
@@ -1687,6 +1715,9 @@ impl App {
         ui.separator();
 
         let Some(selection) = self.single() else {
+            if self.crossing_panel(ui) {
+                return;
+            }
             if self.selection.is_empty() {
                 ui.label(RichText::new(tr("Nothing selected.")).weak());
                 ui.label(RichText::new(self.tool.hint()).weak());
@@ -1767,7 +1798,9 @@ impl App {
                     view_label_picker(ui, view, &mut place.label, &mut place.layouts);
                     ui.end_row();
                 });
+                self.node_position(ui, Node::Place(id));
                 self.node_arc_colors(ui, Node::Place(id));
+                self.node_link_colors(ui, id);
                 ui.add_space(6.0);
                 if in_objects {
                     self.reference_maker(ui, id);
@@ -1882,6 +1915,7 @@ impl App {
                     }
                     ui.end_row();
                 });
+                self.node_position(ui, Node::Transition(id));
                 self.node_arc_colors(ui, Node::Transition(id));
                 ui.add_space(6.0);
                 ui.button(tr("Delete transition")).clicked()
@@ -1911,6 +1945,8 @@ impl App {
                 properties_ui::header(ui, tr("Arc"), &format!("{from} → {to}"), |p, r, ink| {
                     paint_arc(p, r, ink, &shown_kind, back);
                 });
+                self.bend_fields(ui);
+                let arc = &mut self.net.arcs[index];
                 properties_ui::group(ui, "arc", tr("Ends"), |ui| {
                     ui.label(tr("From"));
                     ui.label(from.as_str());
@@ -2062,6 +2098,13 @@ impl App {
             self.arc_color(ui, &arcs);
             ui.add_space(6.0);
         }
+        let links: Vec<PlaceId> = (self.selection.iter())
+            .filter_map(|s| match *s {
+                Selection::Link(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        self.link_color(ui, tr("Colour of links"), &links);
         ui.horizontal(|ui| {
             if transitions > 0 && ui.button(tr("Turn transitions")).clicked() {
                 self.turn_selection();
@@ -2124,8 +2167,9 @@ impl App {
         let Some(arc) = self.net.arcs.get(index) else {
             return;
         };
-        ui.add_space(6.0);
         let bent = !diagram::bends(&self.net, arc).is_empty();
+        self.bend_list(ui, Selection::Arc(index));
+        ui.add_space(6.0);
         if ui
             .add_enabled(bent, egui::Button::new(tr("Straighten")))
             .on_hover_text(tr("Take out all bends"))
@@ -2135,7 +2179,8 @@ impl App {
         }
         ui.label(
             RichText::new(tr(
-                "Drag the arc to bend it; drag a bend to move it, double-click it to take it out.",
+                "Drag the arc to bend it; drag a bend to move it, click it to type its place, Del \
+                 takes it out.",
             ))
             .weak(),
         );
@@ -2149,6 +2194,7 @@ impl App {
         let target = self.net.resolve(reference);
         let from = self.net.qualified_place_name(reference);
         properties_ui::header(ui, tr("Link"), &from, paint_place);
+        self.bend_fields(ui);
         let mut to = end;
         // Every other place standing for the same one, and that place.
         let choices: Vec<(PlaceId, String)> = (0..self.net.places.len())
@@ -2181,7 +2227,10 @@ impl App {
         let may_unlink = self.may_unlink(reference);
         let mut delete = false;
         let view = self.net.view;
+        self.link_color(ui, tr("Colour"), &[reference]);
+        self.bend_list(ui, Selection::Link(reference));
         let route = self.net.places[reference.0 as usize].line.route_mut(view);
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             if (ui.add_enabled(!route.bends.is_empty(), egui::Button::new(tr("Straighten"))))
                 .on_hover_text(tr("Take out all bends"))
@@ -2257,7 +2306,7 @@ impl App {
                                 && place.reference != Some(*p)
                             {
                                 place.reference = Some(*p);
-                                place.line = petri_core::LinkLine::default();
+                                place.line = place.line.redrawn(None);
                             }
                         }
                     });
@@ -2275,6 +2324,7 @@ impl App {
             ui.end_row();
         });
         self.node_arc_colors(ui, Node::Place(id));
+        self.node_link_colors(ui, id);
         ui.label(
             RichText::new(tr(
                 "Its tokens are those of the place it stands for: change them there.",
@@ -2841,14 +2891,14 @@ impl App {
         }
         // The side panels keep the same margin at the top as at the sides.
         let side = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(8));
-        if self.allows_objects() {
+        if self.shows_objects() {
             egui::Panel::left("templates")
                 .resizable(true)
                 .frame(side)
                 .default_size(180.0)
                 .show(ui, |ui| self.templates_panel(ui));
         }
-        if self.tab.is_some() || !self.net.templates.is_empty() {
+        if self.shows_tabs() {
             egui::Panel::top("tabs").show(ui, |ui| self.tabs(ui));
         }
         egui::Panel::right("properties")
@@ -2900,6 +2950,12 @@ impl eframe::App for App {
             eframe::set_value(storage, EXPORT_CROSSINGS_KEY, &crossings.id());
         }
         eframe::set_value(storage, CROSSINGS_KEY, &self.crossings.id());
+        eframe::set_value(storage, CROSSING_SIZE_KEY, &self.crossing_size);
+        if let Some(crossings) = self.export.link_crossings {
+            eframe::set_value(storage, EXPORT_LINK_CROSSINGS_KEY, &crossings.id());
+        }
+        eframe::set_value(storage, LINK_CROSSINGS_KEY, &self.link_crossings.id());
+        eframe::set_value(storage, LINK_CROSSING_SIZE_KEY, &self.link_crossing_size);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);
@@ -2978,6 +3034,27 @@ impl eframe::App for App {
 #[cfg(test)]
 mod picker_tests {
     use super::*;
+
+    #[test]
+    fn the_view_of_the_net_has_no_tabs_of_templates() {
+        use petri_core::View;
+        let mut app = super::App::default();
+        app.net.views = vec![View::Net, View::Objects];
+        app.net.view = View::Objects;
+        app.net.templates.push(petri_core::Template {
+            name: "T".to_owned(),
+            ..petri_core::Template::default()
+        });
+        assert!(app.shows_objects() && app.shows_tabs());
+        app.show_view(View::Net);
+        assert!(!app.shows_objects() && !app.shows_tabs());
+        // A template opened from there: back by the tab of the net.
+        app.open_tab(Some(0));
+        assert!(app.shows_objects() && app.shows_tabs());
+        app.open_tab(None);
+        assert_eq!(app.net.view, View::Net);
+        assert!(!app.shows_tabs());
+    }
 
     #[test]
     fn every_label_direction_gets_its_arrow_turned_its_way() {

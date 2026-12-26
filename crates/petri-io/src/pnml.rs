@@ -393,6 +393,19 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
     order_objects(&mut net, &order);
     give_missing_roles(&mut net);
     add_missing_symbols(&mut net, &mut warnings);
+    if let Some(crossings) = tool_value(net_node, OURS, "crossings") {
+        match serde_json::from_str(&crossings) {
+            Ok(crossings) => {
+                net.crossings = crossings;
+                // Written with the numbers in the ids of the file.
+                net.move_crossings(
+                    &|p| place_ids.get(format!("p{}", p.0).as_str()).copied(),
+                    &|t| transition_ids.get(format!("t{}", t.0).as_str()).copied(),
+                );
+            }
+            Err(e) => warnings.push(format!("The styles of single crossings are skipped: {e}")),
+        }
+    }
     if let Some(condition) = tool_value(net_node, OURS, "stopWhen") {
         match serde_json::from_str::<petri_core::Group>(&condition) {
             Ok(mut condition) => {
@@ -516,6 +529,9 @@ fn read_arc(
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
     let color = tool_value(node, OURS, "color").and_then(|v| v.parse().ok());
+    let order = (tool_value(node, OURS, "order"))
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or_default();
 
     match (
         places.get(source),
@@ -536,6 +552,7 @@ fn read_arc(
                 arc.weight_symbol = weight_symbol;
                 arc.bends = bends;
                 arc.color = color;
+                arc.order = order;
             }
         }
         (_, _, Some(&transition), Some(&place)) => {
@@ -550,6 +567,7 @@ fn read_arc(
                 arc.weight_symbol = weight_symbol;
                 arc.bends = bends;
                 arc.color = color;
+                arc.order = order;
             }
         }
         _ => {
@@ -636,6 +654,13 @@ pub fn to_pnml(net: &Net) -> String {
     {
         line(2, &ours);
         line(3, &format!("<symbols>{}</symbols>", escape(&json)));
+        line(2, "</toolspecific>");
+    }
+    if !net.crossings.is_empty()
+        && let Ok(json) = serde_json::to_string(&net.crossings)
+    {
+        line(2, &ours);
+        line(3, &format!("<crossings>{}</crossings>", escape(&json)));
         line(2, "</toolspecific>");
     }
     if !net.stop_when.is_empty()
@@ -1034,6 +1059,9 @@ fn write_page(
         }
         if let Some(color) = arc.color {
             own.push(format!("<color>{color}</color>"));
+        }
+        if arc.order != 0 {
+            own.push(format!("<order>{}</order>", arc.order));
         }
         for (header, lines) in [(pobj, paint), (ours, own)] {
             if !lines.is_empty() {
@@ -1711,6 +1739,7 @@ mod tests {
             side: Side::Top,
             along: -30.0,
         });
+        line.color = Some(petri_core::Rgb([16, 160, 255]));
         let back = from_pnml(&to_pnml(&net)).unwrap().net;
         let i = (back.places.iter())
             .position(|p| p.line.to.is_some())
@@ -1718,6 +1747,7 @@ mod tests {
         let end = back.link_end(PlaceId(index(i))).unwrap();
         assert_eq!(back.places[end.0 as usize].object, Some(ObjectId(1)));
         assert_eq!(back.places[i].line.folded, net.places[0].line.folded);
+        assert_eq!(back.places[i].line.color, net.places[0].line.color);
     }
 
     #[test]
@@ -1772,6 +1802,37 @@ mod tests {
     }
 
     #[test]
+    fn the_styles_of_single_crossings_survive() {
+        let mut net = Net::new("crossings");
+        // Places in objects are written after the others: their ids change on the way.
+        let object = net.add_object("O", 0);
+        let (p, q) = (net.add_place("P", 1), net.add_place("Q", 0));
+        let t = net.add_transition("T", 0);
+        net.add_input(p, t, 1, "standard");
+        net.add_output(t, q, 1);
+        net.places[p.0 as usize].object = Some(object);
+        let lines = [
+            petri_core::LineId::from(&net.arcs[0]),
+            petri_core::LineId::from(&net.arcs[1]),
+        ];
+        net.set_crossing(lines, 1, Some(petri_core::CrossingStyle::Plain));
+        net.set_crossing_size(lines, 1, Some(12.5));
+        let back = from_pnml(&to_pnml(&net)).unwrap().net;
+        let mut lines = [
+            petri_core::LineId::from(&back.arcs[0]),
+            petri_core::LineId::from(&back.arcs[1]),
+        ];
+        lines.sort_unstable();
+        assert_eq!(back.crossings.len(), 1);
+        assert_eq!(
+            back.crossing(lines, 1),
+            Some(petri_core::CrossingStyle::Plain)
+        );
+        assert_eq!(back.crossing_size(lines, 1), Some(12.5));
+        assert_eq!(back.crossing(lines, 0), None);
+    }
+
+    #[test]
     fn the_colours_of_arcs_survive() {
         let mut net = Net::new("colours");
         let p = net.add_place("P", 1);
@@ -1779,6 +1840,7 @@ mod tests {
         net.add_input(p, t, 1, "inhibitor");
         net.add_output(t, p, 1);
         net.arcs[0].color = Some(petri_core::Rgb([255, 0, 16]));
+        net.arcs[1].order = -2;
         let text = to_pnml(&net);
         assert!(text.contains("<color>#ff0010</color>"));
         assert_eq!(from_pnml(&text).unwrap().net.arcs, net.arcs);
