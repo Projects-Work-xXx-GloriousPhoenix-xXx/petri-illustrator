@@ -213,6 +213,15 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
                 Err(e) => warnings.push(format!("The parameter values of a page are skipped: {e}")),
             }
         }
+        if let Some(copies) = tool_value(*page, OURS, "copies") {
+            match serde_json::from_str(&copies) {
+                Ok(copies) => o.copies = copies,
+                Err(e) => warnings.push(format!("The values of the copies are skipped: {e}")),
+            }
+        }
+        o.copy_symbols = tool_value(*page, OURS, "copySymbols")
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
         if let Some(model) = info.and_then(|i| i.attribute("modelId")) {
             models.push((object, model.to_owned()));
         }
@@ -265,6 +274,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         p.layouts = layouts_of(*node);
         p.tokens_symbol = symbol_name(*node, "initialMarkingParameter");
+        p.shared = tool_value(*node, OURS, "shared").is_some_and(|v| v.trim() == "true");
         place_ids.insert(id, place);
     }
 
@@ -307,11 +317,17 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         }
         place_ids.insert(reference, place);
     }
-    // The lines of the links, once every place they may go to is known.
+    // The lines of the links and the links of copies, once every place they may go to is known.
     for node in nodes.iter().filter(|n| n.has_tag_name("referencePlace")) {
         let Some(&place) = node.attribute("id").and_then(|id| place_ids.get(id)) else {
             continue;
         };
+        let copies = tool_value(*node, OURS, "copyReferences")
+            .and_then(|v| serde_json::from_str::<Vec<Option<PlaceId>>>(&v).ok())
+            .unwrap_or_default();
+        net.places[place.0 as usize].copy_references = (copies.into_iter())
+            .map(|p| place_ids.get(format!("p{}", p?.0).as_str()).copied())
+            .collect();
         let line = tool_value(*node, OURS, "link")
             .and_then(|v| serde_json::from_str::<petri_core::LinkLine>(&v).ok());
         if let Some(mut line) = line {
@@ -775,6 +791,16 @@ impl Pages<'_> {
                 {
                     line(4, &format!("<values>{}</values>", escape(&json)));
                 }
+                if !object.copies.is_empty()
+                    && let Ok(json) = serde_json::to_string(&object.copies)
+                {
+                    line(4, &format!("<copies>{}</copies>", escape(&json)));
+                }
+                if !object.copy_symbols.is_empty()
+                    && let Ok(json) = serde_json::to_string(&object.copy_symbols)
+                {
+                    line(4, &format!("<copySymbols>{}</copySymbols>", escape(&json)));
+                }
                 if object.rotation != 0.0 {
                     line(4, &format!("<rotation>{}</rotation>", object.rotation));
                 }
@@ -1050,6 +1076,11 @@ fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ou
             .then(|| serde_json::to_string(&place.line).ok())
             .flatten()
             .map(|v| format!("<link>{}</link>", escape(&v))),
+        (place.reference.is_some() && !place.copy_references.is_empty())
+            .then(|| serde_json::to_string(&place.copy_references).ok())
+            .flatten()
+            .map(|v| format!("<copyReferences>{}</copyReferences>", escape(&v))),
+        place.shared.then(|| "<shared>true</shared>".to_owned()),
     ];
     if extras.iter().any(Option::is_some) {
         line(4, ours);
@@ -1701,6 +1732,43 @@ mod tests {
         let back = from_pnml(&to_pnml(&net)).unwrap();
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
         assert_eq!(back.net.arcs, net.arcs);
+    }
+
+    #[test]
+    fn what_the_copies_have_of_their_own_survives() {
+        let mut net = Net::new("copies");
+        let [a, b] = ["A", "B"].map(|n| net.add_place(n, 0));
+        let o = net.add_object("Port", 0);
+        let r = net.add_place("", 0);
+        let out = &mut net.places[r.0 as usize];
+        (out.object, out.reference) = (Some(o), Some(b));
+        out.copy_references = vec![None, Some(a), None, Some(b)];
+        net.places[a.0 as usize].shared = true;
+        let object = &mut net.objects[o.0 as usize];
+        object.count = 4;
+        let value = |n| petri_core::ParameterValue::Number(n);
+        object.copies = vec![
+            [("p".to_owned(), value(1))].into(),
+            std::collections::BTreeMap::new(),
+            [("p".to_owned(), value(3))].into(),
+        ];
+        object.copy_symbols = vec![
+            std::collections::BTreeMap::new(),
+            [("p".to_owned(), "t2".to_owned())].into(),
+        ];
+        object.template = Some("Port".to_owned());
+        let back = from_pnml(&to_pnml(&net)).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert_eq!(back.net.objects[0].copies, net.objects[0].copies);
+        assert!(back.net.places[0].shared && !back.net.places[1].shared);
+        assert_eq!(
+            back.net.objects[0].copy_symbols,
+            net.objects[0].copy_symbols
+        );
+        assert_eq!(
+            back.net.places[2].copy_references,
+            net.places[2].copy_references
+        );
     }
 
     #[test]

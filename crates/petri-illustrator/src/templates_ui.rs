@@ -690,9 +690,16 @@ impl App {
         let old = std::mem::replace(&mut t.parameters[parameter].name, name.clone());
         let template_name = t.name.clone();
         for o in templates::instances(document, &template_name) {
-            let values = &mut document.objects[o.0 as usize].values;
-            if let Some(v) = values.remove(&old) {
-                values.insert(name.clone(), v);
+            let object = &mut document.objects[o.0 as usize];
+            for bound in &mut object.copy_symbols {
+                if let Some(symbol) = bound.remove(&old) {
+                    bound.insert(name.clone(), symbol);
+                }
+            }
+            for values in std::iter::once(&mut object.values).chain(&mut object.copies) {
+                if let Some(v) = values.remove(&old) {
+                    values.insert(name.clone(), v);
+                }
             }
         }
     }
@@ -952,6 +959,9 @@ impl App {
                 self.arc_line(ui, i);
             }
             Selection::Node(n) => {
+                if let Node::Place(p) = n {
+                    self.instance_shared(ui, o, p);
+                }
                 self.instance_label(ui, o, n);
                 self.node_arc_colors(ui, n);
             }
@@ -1011,6 +1021,23 @@ impl App {
         self.template_buttons(ui, o, &template.name);
     }
 
+    /// Whether `p`, a place of instance `o`, is one for all the copies: a mark of its template.
+    fn instance_shared(&mut self, ui: &mut egui::Ui, o: ObjectId, p: petri_core::PlaceId) {
+        let place = &self.net.places[p.0 as usize];
+        // In a template's tab it is that of the template inside, edited in its own tab.
+        if self.tab.is_some() || place.reference.is_some() {
+            return;
+        }
+        let mut shared = place.shared;
+        ui.add_space(6.0);
+        let changed = crate::tools_ui::check(ui, &mut shared, tr("Shared by all the copies"))
+            .on_hover_text(crate::app::shared_hint())
+            .changed();
+        if changed && templates::set_template_shared(&mut self.net, o, p, shared) {
+            self.expected = true;
+        }
+    }
+
     /// Where the name of `n`, a node of instance `o`, is drawn: its own in the view of the net, its
     /// template's in the views of the objects.
     fn instance_label(&mut self, ui: &mut egui::Ui, o: ObjectId, n: Node) {
@@ -1050,10 +1077,15 @@ impl App {
                 if place.reference.is_some() {
                     Vec::new()
                 } else {
-                    vec![trf!(
+                    let mut lines = vec![trf!(
                         "Initial tokens: {initial_tokens}",
                         initial_tokens = place.initial_tokens
-                    )]
+                    )];
+                    // Elsewhere a checkbox says it (see `instance_shared`).
+                    if place.shared && self.tab.is_some() {
+                        lines.push(tr("Shared by all the copies").to_owned());
+                    }
+                    lines
                 }
             }
             Selection::Node(Node::Transition(t)) => {
@@ -1175,6 +1207,10 @@ impl App {
                 && *n == 0
             {
                 *n = 1;
+            }
+            // A value set here no longer follows a model parameter (see the table of copies).
+            if reset || value != own.clone().unwrap_or_else(|| default.clone()) {
+                crate::copies_ui::set_symbol(&mut self.net, o, &parameter.name, 0, None);
             }
             let values = &mut self.net.objects[o.0 as usize].values;
             if reset {

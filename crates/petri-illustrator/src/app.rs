@@ -181,6 +181,8 @@ pub(crate) struct App {
     /// Marking during the token game.
     pub(crate) marking: Marking,
     pub(crate) fired: u64,
+    /// Whether the table of the copies of the selected object is open.
+    pub(crate) copies_open: bool,
     pub(crate) sim: crate::simulate::SimPanel,
     /// The reachability tree, while it takes the window.
     pub(crate) tree: Option<crate::tree_ui::TreeScreen>,
@@ -254,6 +256,7 @@ impl Default for App {
             start_minimized: false,
             mode: Mode::Edit,
             fired: 0,
+            copies_open: false,
             sim: crate::simulate::SimPanel::default(),
             tree: None,
             view: View::default(),
@@ -304,6 +307,12 @@ const MOST_COPIES: u32 = 10_000;
 pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
 /// How crossing lines are drawn in exported pictures, once chosen.
 pub(crate) const EXPORT_CROSSINGS_KEY: &str = "export-crossings";
+
+/// What the mark of a place shared by the copies means.
+pub(crate) fn shared_hint() -> &'static str {
+    tr("One place for all the copies of an object ×N (a common \
+    buffer, a common counter). Without it each copy has such a place of its own")
+}
 
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
@@ -1706,6 +1715,7 @@ impl App {
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
                 let view = self.net.view;
+                let in_template = self.tab.is_some();
                 let place = &mut self.net.places[id.0 as usize];
                 properties_ui::header(ui, tr("Place"), &place.name, paint_place);
                 properties_ui::group(ui, "place", tr("General"), |ui| {
@@ -1742,6 +1752,13 @@ impl App {
                         },
                     );
                     ui.end_row();
+                    if in_template || place.object.is_some() {
+                        let hint = shared_hint();
+                        ui.label(tr("Shared")).on_hover_text(hint);
+                        crate::tools_ui::check(ui, &mut place.shared, tr("by all the copies"))
+                            .on_hover_text(hint);
+                        ui.end_row();
+                    }
                 });
                 properties_ui::group(ui, "place", tr("Look"), |ui| {
                     ui.label(tr("Label")).on_hover_text(tr(
@@ -2345,8 +2362,8 @@ impl App {
             parent_picker(ui, &choices, &mut parent);
             ui.end_row();
             ui.label(tr("Count")).on_hover_text(tr(
-                "How many of this object there are, all alike. A run has as many copies of it, \
-                 each with its own tokens and random delays",
+                "How many of this object there are. A run has as many copies of it, each with \
+                 its own tokens and random delays",
             ));
             crate::tools_ui::number(
                 ui,
@@ -2357,15 +2374,9 @@ impl App {
             ui.end_row();
         });
         if object.count > 1 {
-            ui.label(
-                RichText::new(tr(
-                    "A place shared with other objects is one for all the copies; the tokens and \
-                     parameters shown are of one copy.",
-                ))
-                .weak()
-                .small(),
-            );
+            self.copies_section(ui, o);
         }
+        let object = &mut self.net.objects[o.0 as usize];
         properties_ui::group(ui, "petri-object", tr("Choice"), |ui| {
             ui.label(tr("Priority")).on_hover_text(tr(
                 "When transitions of different objects compete for a token, the object with the \
@@ -2943,6 +2954,7 @@ impl eframe::App for App {
         self.new_window(&ctx);
         self.unsaved_dialog(&ctx);
         self.draft_window(&ctx);
+        self.copies_window(&ctx);
         self.export_window(&ctx);
         self.code_window(&ctx);
         self.mcp_window(&ctx);

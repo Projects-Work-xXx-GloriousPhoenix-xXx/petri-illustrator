@@ -37,6 +37,9 @@ pub(crate) struct Line {
     pub(crate) to: PlaceId,
     /// From the reference's end to the other.
     pub(crate) points: Vec<Pos2>,
+    /// Whether it goes to a place that only some copies of the object use: a straight line the
+    /// program draws, with nothing in it to drag.
+    pub(crate) of_copies: bool,
 }
 
 /// A part of a line that can be dragged.
@@ -88,8 +91,14 @@ fn pos(p: [f32; 2]) -> Pos2 {
     Pos2::new(p[0], p[1])
 }
 
-/// The ends of the lines `drawn` that lie on boxes.
-fn box_ends(net: &Net, drawn: &[(PlaceId, PlaceId)], boxes: &HashMap<ObjectId, Rect>) -> Vec<End> {
+/// The ends of the lines `drawn` that lie on boxes. Those from `usual` on are of copies: they
+/// leave where the line of the reference does, and have no other spots or bends.
+fn box_ends(
+    net: &Net,
+    drawn: &[(PlaceId, PlaceId)],
+    usual: usize,
+    boxes: &HashMap<ObjectId, Rect>,
+) -> Vec<End> {
     let seen = |p: PlaceId| {
         let node = Node::Place(p);
         node.folded_into(net)
@@ -102,7 +111,12 @@ fn box_ends(net: &Net, drawn: &[(PlaceId, PlaceId)], boxes: &HashMap<ObjectId, R
         let sides = [
             (a, b, route.bends.first(), route.from),
             (b, a, route.bends.last(), route.to),
-        ];
+        ]
+        .map(|(place, other, bend, spot)| {
+            let own = line < usual;
+            let spot = spot.filter(|_| own || place == a);
+            (place, other, bend.filter(|_| own), spot)
+        });
         for (place, other, bend, spot) in sides {
             let object = Node::Place(place)
                 .folded_into(net)
@@ -294,8 +308,18 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
         .filter(|f| f.collapsed)
         .map(|f| (f.object, f.rect))
         .collect();
-    let drawn = drawn(net);
-    let ends = box_ends(net, &drawn, &boxes);
+    let mut drawn = drawn(net);
+    // Then the lines to the places only some copies use.
+    let usual = drawn.len();
+    for p in (0..net.places.len()).map(diagram::place_id) {
+        let from = Node::Place(p).folded_into(net);
+        for to in net.other_references(p) {
+            if from.is_none() || from != Node::Place(to).folded_into(net) {
+                drawn.push((p, to));
+            }
+        }
+    }
+    let ends = box_ends(net, &drawn, usual, &boxes);
 
     // The ports: those with a chosen spot, then the others spread along the side they face.
     let mut ports: Vec<Port> = Vec::new();
@@ -371,9 +395,11 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
                 None => (Node::Place(p).position(net), PLACE_RADIUS + 3.0),
             };
             let ((from, from_gap), (to, to_gap)) = (end(a), end(b));
-            let bends = &net.places[a.0 as usize].line.route(net.view).bends;
             let mut points = vec![from];
-            points.extend(bends.iter().copied().map(pos));
+            if i < usual {
+                let bends = &net.places[a.0 as usize].line.route(net.view).bends;
+                points.extend(bends.iter().copied().map(pos));
+            }
             points.push(to);
             let last = points.len() - 1;
             points[0] = from + (points[1] - from).normalized() * from_gap;
@@ -382,6 +408,7 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
                 reference: a,
                 to: b,
                 points,
+                of_copies: i >= usual,
             }
         })
         .collect();
@@ -641,6 +668,7 @@ impl Drawing {
         };
         let here = |end: Pos2| end.distance(port.at) <= PORT_RADIUS + 3.0;
         (self.lines.iter())
+            .filter(|l| !l.of_copies)
             .filter_map(|l| {
                 let (&first, &last) = (l.points.first()?, l.points.last()?);
                 if l.reference == port.place && here(first) {

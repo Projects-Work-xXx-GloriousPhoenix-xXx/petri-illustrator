@@ -578,6 +578,9 @@ pub(crate) fn file_name(parts: &[&str], extension: &str) -> String {
 /// stands for (its arcs moved there), and no objects or templates.
 pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
     let mut net = model.clone();
+    // Where the copies of an object lead to places of their own, an arc to each.
+    let more = crate::diagram::arcs_of_copies(model);
+    net.arcs.extend(more.into_iter().map(|(_, arc)| arc));
     let targets: Vec<petri_core::PlaceId> = net.arcs.iter().map(|a| net.resolve(a.place)).collect();
     for (arc, place) in net.arcs.iter_mut().zip(targets) {
         arc.place = place;
@@ -611,6 +614,7 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
     net.remove_places(&references);
     for place in &mut net.places {
         place.object = None;
+        place.shared = false;
     }
     for transition in &mut net.transitions {
         transition.object = None;

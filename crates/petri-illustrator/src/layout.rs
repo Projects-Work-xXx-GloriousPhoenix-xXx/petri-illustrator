@@ -557,6 +557,7 @@ struct Side {
 /// (its middle: under it).
 fn side_places(net: &Net, index: &HashMap<Node, usize>) -> HashMap<usize, Side> {
     let mut sides = HashMap::new();
+    let stood_for = diagram::stood_for(net);
     for (i, place) in net.places.iter().enumerate() {
         let id = diagram::place_id(i);
         let Some(&p) = index.get(&Node::Place(id)) else {
@@ -572,7 +573,7 @@ fn side_places(net: &Net, index: &HashMap<Node, usize>) -> HashMap<usize, Side> 
         if place.reference.is_some()
             || !both_ways
             || arcs.iter().any(|a| a.transition != t)
-            || net.places.iter().any(|q| q.reference == Some(id))
+            || stood_for.contains(&id)
         {
             continue;
         }

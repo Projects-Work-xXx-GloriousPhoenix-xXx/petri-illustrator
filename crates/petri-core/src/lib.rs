@@ -7,6 +7,7 @@
 mod arc_kind;
 mod color;
 mod condition;
+mod copies;
 mod error;
 mod net;
 mod symbols;
@@ -16,6 +17,7 @@ pub use arc_kind::{
 };
 pub use color::Rgb;
 pub use condition::{Condition, Group, Quantity, Sign, Test};
+pub use copies::{CopyValues, Element};
 pub use error::Error;
 pub use net::{
     Arc, ArcBends, Delay, Direction, LabelPosition, Layouts, LinkLine, Marking, Net, ObjectId,

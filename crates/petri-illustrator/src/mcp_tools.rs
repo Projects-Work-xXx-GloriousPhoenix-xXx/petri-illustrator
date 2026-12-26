@@ -60,8 +60,13 @@ reference place to the object (add_reference) and draw the arc from it.
 Many equal objects (200 cameras, 50 users) are ONE object with a count, never copies drawn one \
 by one: update {item: o1, count: 200}. A run then has 200 copies of it, each with its own \
 tokens and its own random delays; a place it shares with something outside it is one for all \
-the copies, whichever side holds the reference. The copies are always alike; objects that \
-differ (in a parameter or in what they are linked to) are objects of their own.
+the copies, whichever side holds the reference. The copies may differ in values of the \
+template's parameters (update {item: o1, copies: [{t: 2}, {t: 3}, ...]}, the object an instance) \
+and in the outside places their references stand for (link {reference, places: [p1, p2, ...]}), \
+one entry a copy: 4 ports that differ in a delay and an output are one port ×4. A \
+place inside it that all the copies must have in common (a buffer of 4 spaces for all the ports) \
+is marked with update {item: p1, shared: true}, with no need of an object outside to hold it. \
+Objects that differ in anything else are objects of their own.
 
 Templates are patterns of objects. An instance (object with a template) is kept equal to its \
 template: change the template (edit_model with template: <name>), not the instance's nodes. \
@@ -153,10 +158,10 @@ fn tools() -> Vec<Tool> {
             name: "edit_model",
             title: "Edit the net",
             description: "Applies a batch of operations at once, as one undo step; if any fails, nothing changes. Operations (field `op`):\n\
-- add_place {key?, name?, tokens?, x, y, object?}\n\
+- add_place {key?, name?, tokens?, shared?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?, color?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, x?, y?, label?, orientation?, bends?, color?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, rotation?, bind?}: count: how many of an object there are, all alike (see the instructions). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program)}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
+- update {item, name?, tokens?, shared?, x?, y?, label?, orientation?, bends?, color?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: shared (true or false) of a place in an object with a count: one place for all its copies (a common buffer or counter) and not one in each; for an instance, set it in the template. count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program)}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
@@ -164,7 +169,7 @@ fn tools() -> Vec<Tool> {
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?, count?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
-- link {reference, place}: makes a reference place stand for another place. Between two places that are one place already, draws the line of the link from one to the other (get_model: line_to).\n\
+- link {reference, place?, places?}: makes a reference place stand for another place. places: for one in an object with a count, the place each copy uses, in order (null: the same as place); without place the first of them is it, a place alone keeps those of the copies, and [] makes all copies use one. Between two places that are one place already, draws the line of the link from one to the other (get_model: line_to).\n\
 - unlink {reference}: takes a link apart: the reference place becomes a place of its own, without tokens (an input of an instance: not connected).\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
 - rename_model {name}\n\
@@ -236,7 +241,7 @@ fn tools() -> Vec<Tool> {
                         "x": { "type": "number" },
                         "y": { "type": "number" },
                         "name": { "type": "string" },
-                        "count": { "type": "integer", "minimum": 1, "description": "How many of it there are, all alike (as edit_model update count)." },
+                        "count": { "type": "integer", "minimum": 1, "description": "How many of it there are (as edit_model update count)." },
                         "values": { "type": "object", "description": "Parameter values by parameter name." },
                         "rotation": { "type": "number", "description": "Degrees clockwise to turn the template's layout (as edit_model update rotation)." },
                         "into": { "type": "string", "description": "A template of the net to place the instance in, making it a composite template; without it, the net." },
@@ -498,11 +503,18 @@ fn describe(net: &Net) -> Value {
                 if let Some(to) = net.link_end(diagram::place_id(i)).filter(|&to| to != r) {
                     v["line_to"] = json!(format!("p{}", to.0));
                 }
+                if !p.copy_references.is_empty() {
+                    let own = p.copy_references.iter().map(|to| to.unwrap_or(r));
+                    v["copies_to"] = json!(own.map(|to| format!("p{}", to.0)).collect::<Vec<_>>());
+                }
             } else if unconnected_input(net, i) {
                 v["unconnected_input"] = json!(true);
             }
             if let Some(name) = &p.tokens_symbol {
                 v["bind"] = json!({ "tokens": name });
+            }
+            if p.shared {
+                v["shared"] = json!(true);
             }
             describe_label(net, Node::Place(diagram::place_id(i)), &mut v);
             let route = p.line.route(net.view);
@@ -583,6 +595,12 @@ fn describe(net: &Net) -> Value {
                 "parent": o.parent.map(|p| format!("o{}", p.0)),
                 "members": members,
             });
+            if !o.copies.is_empty() {
+                v["copies"] = json!(o.copies);
+            }
+            if !o.copy_symbols.is_empty() {
+                v["copies_bind"] = json!(o.copy_symbols);
+            }
             if let Some(f) = (frames.iter()).find(|f| f.object.0 as usize == i && f.collapsed) {
                 let (at, size) = (f.rect.min, f.rect.size());
                 v["box"] = json!({ "left": at.x, "top": at.y, "width": size.x, "height": size.y });
@@ -929,6 +947,15 @@ fn integer(op: &Value, field: &str) -> Result<Option<i64>, String> {
     }
 }
 
+/// Whether a place is one for all the copies of its object.
+fn shared(op: &Value) -> Result<Option<bool>, String> {
+    match op.get("shared") {
+        None => Ok(None),
+        Some(Value::Bool(shared)) => Ok(Some(*shared)),
+        Some(_) => Err("`shared` is true or false".to_owned()),
+    }
+}
+
 /// The `count` of an object.
 fn count(op: &Value) -> Result<Option<u32>, String> {
     let Some(n) = integer(op, "count")? else {
@@ -1208,6 +1235,127 @@ fn parameter_value(target: ParameterTarget, v: &Value) -> Result<ParameterValue,
     })
 }
 
+/// Gives the copies of object `i` values of their own, as given in a list; those of the first
+/// are the object's.
+fn set_copies(net: &mut Net, whole: &Net, i: usize, copies: &Value) -> Result<(), String> {
+    let o = ObjectId(index(i));
+    let list = copies
+        .as_array()
+        .ok_or("`copies` is a list, an object of values for each copy")?;
+    if list.is_empty() {
+        net.objects[i].copies.clear();
+        net.objects[i].copy_symbols.clear();
+        return Ok(());
+    }
+    let object = &net.objects[i];
+    let name = object.template.as_deref().ok_or_else(|| {
+        format!("o{i} is not a template instance: its copies have no parameters to differ in")
+    })?;
+    if list.len() > object.count as usize {
+        return Err(format!(
+            "`copies` has {} entries, but o{i} has a count of {}",
+            list.len(),
+            object.count
+        ));
+    }
+    let template = (whole.template(name).or_else(|| net.template(name)))
+        .ok_or_else(|| format!("template `{name}` is missing"))?
+        .clone();
+    // A template's own net has neither the templates nor the model parameters at hand.
+    let number = |symbol: &str| {
+        (whole.symbol(symbol).or_else(|| net.symbol(symbol)))
+            .map(|s| s.value)
+            .ok_or_else(|| format!("no model parameter `{symbol}`"))
+    };
+    let mut given = Vec::new();
+    for (k, copy) in list.iter().enumerate() {
+        let values = match copy {
+            Value::Null => continue,
+            Value::Object(values) => values,
+            _ => return Err("`copies` holds an object of values for each copy".to_owned()),
+        };
+        for (key, v) in values.iter().filter(|(_, v)| !v.is_null()) {
+            let parameter = (template.parameters.iter())
+                .find(|p| p.name == *key)
+                .ok_or_else(|| format!("`{}` has no parameter `{key}`", template.name))?;
+            let (value, symbol) = if let Some(symbol) = v.as_str() {
+                let usual = (net.objects[i].values.get(key).cloned())
+                    .or_else(|| crate::templates::template_value(&template, parameter))
+                    .ok_or_else(|| format!("parameter `{key}` sets nothing"))?;
+                let n = number(symbol)?;
+                let value = usual.with_number(n).ok_or_else(|| {
+                    format!("parameter `{key}`: the value {n} of `{symbol}` does not fit")
+                })?;
+                (value, Some(symbol.to_owned()))
+            } else {
+                let value = parameter_value(parameter.target, v)
+                    .map_err(|e| format!("parameter `{key}`: {e}"))?;
+                (value, None)
+            };
+            given.push((k, key.clone(), value, symbol));
+        }
+    }
+    net.objects[i].copies.clear();
+    net.objects[i].copy_symbols.clear();
+    for (k, key, value, symbol) in given {
+        crate::copies_ui::set_value(net, o, &key, k, value);
+        crate::copies_ui::set_symbol(net, o, &key, k, symbol);
+    }
+    Ok(())
+}
+
+/// Makes reference place `reference` stand for the places `own` in the copies of its object.
+fn link_copies(net: &mut Net, reference: usize, own: &[Option<usize>]) -> Result<(), String> {
+    let p = diagram::place_id(reference);
+    if own.is_empty() {
+        net.places[reference].copy_references.clear();
+        return Ok(());
+    }
+    let object = net
+        .counted_around(net.places[reference].object)
+        .ok_or_else(|| format!("p{reference} is in no object with a count above 1"))?;
+    let count = net.objects[object.0 as usize].count as usize;
+    if own.len() > count {
+        return Err(format!(
+            "`places` has {} entries, but o{} has a count of {count}",
+            own.len(),
+            object.0
+        ));
+    }
+    if !crate::templates::may_unlink(net, p) {
+        return Err(format!(
+            "the link of p{reference} is made in its template: change the template"
+        ));
+    }
+    let own = (own.iter())
+        .map(|to| {
+            let Some(to) = to.map(|to| net.resolve(diagram::place_id(to))) else {
+                return Ok(None);
+            };
+            if (Node::Place(to).object(net)).is_some_and(|o| net.within(o, object)) {
+                return Err(format!(
+                    "p{} is in the object itself: its copies are linked to places outside",
+                    to.0
+                ));
+            }
+            Ok(Some(to))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    // The first copy is the object itself, whose link is that of the reference.
+    let usual = net.resolve(p);
+    let first = own.first().copied().flatten().unwrap_or(usual);
+    let rest = own.iter().enumerate().skip(1);
+    let rest: Vec<_> = rest.map(|(k, to)| (k, to.unwrap_or(usual))).collect();
+    net.places[reference].copy_references = vec![None];
+    if first != usual {
+        diagram::connect_reference(net, p, first);
+    }
+    for (k, to) in rest {
+        crate::copies_ui::set_target(net, p, k, to);
+    }
+    Ok(())
+}
+
 /// Applies one operation of a batch to `net` (the document, or with `template`, a template).
 fn apply(
     net: &mut Net,
@@ -1275,6 +1423,9 @@ fn apply(
             }
             for (_, name) in bindings(op, &["tokens"], known)? {
                 place.tokens_symbol = name;
+            }
+            if let Some(shared) = shared(op)? {
+                place.shared = shared;
             }
             place.object = object;
             batch.remember(op, Item::Place(p.0 as usize))?;
@@ -1374,8 +1525,8 @@ fn apply(
             let only_object_fields = op.as_object().is_some_and(|m| {
                 m.keys().all(|k| {
                     [
-                        "op", "item", "name", "priority", "count", "folded", "values", "rotation",
-                        "size",
+                        "op", "item", "name", "priority", "count", "folded", "values", "copies",
+                        "rotation", "size",
                     ]
                     .contains(&k.as_str())
                 })
@@ -1417,6 +1568,15 @@ fn apply(
                             ));
                         }
                         place.tokens_symbol = name;
+                    }
+                    if let Some(shared) = shared(op)? {
+                        if shared && place.reference.is_some() {
+                            return Err(format!(
+                                "{} is a reference place: it is shared as the place it stands for",
+                                item.id()
+                            ));
+                        }
+                        place.shared = shared;
                     }
                     if let Some(x) = number(op, "x")? {
                         #[allow(clippy::cast_possible_truncation)]
@@ -1516,6 +1676,9 @@ fn apply(
                             net.objects[i].parent = Some(parent);
                         }
                         Some(_) => return Err("`parent` is an object id or null".to_owned()),
+                    }
+                    if let Some(copies) = op.get("copies") {
+                        set_copies(net, whole, i, copies)?;
                     }
                     if let Some(values) = op.get("values").and_then(Value::as_object) {
                         let name = net.objects[i].template.clone().ok_or_else(|| {
@@ -1701,7 +1864,31 @@ fn apply(
         }
         "link" => {
             let reference = batch.place(net, required(op, "reference")?)?;
-            let place = batch.place(net, required(op, "place")?)?;
+            let mut own = match op.get("places") {
+                None => None,
+                Some(Value::Array(places)) => Some(
+                    (places.iter())
+                        .map(|p| match p {
+                            Value::Null => Ok(None),
+                            Value::String(p) => batch.place(net, p).map(Some),
+                            _ => Err("`places` holds places or nulls".to_owned()),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?,
+                ),
+                Some(_) => return Err("`places` is a list, a place for each copy".to_owned()),
+            };
+            let first = own.iter().flatten().flatten().next().copied();
+            let place = match text(op, "place") {
+                Some(place) => Some(batch.place(net, place)?),
+                None if net.places[reference].reference.is_none() || first.is_some() => first,
+                None => None,
+            };
+            let Some(place) = place else {
+                if let Some(own) = &mut own {
+                    return link_copies(net, reference, own);
+                }
+                return Err("`place` is required".to_owned());
+            };
             if unconnected_input(net, reference) {
                 // An input of an instance becomes a reference to the place outside.
                 let r = diagram::place_id(reference);
@@ -1712,7 +1899,7 @@ fn apply(
                     ));
                 }
                 diagram::connect_reference(net, r, diagram::place_id(place));
-                return Ok(());
+                return own.map_or(Ok(()), |own| link_copies(net, reference, &own));
             }
             if net.places[reference].reference.is_none() {
                 return Err(format!(
@@ -1728,6 +1915,9 @@ fn apply(
                 | diagram::Link::Joined { .. }
                 | diagram::Link::Redrawn { .. }
                 | diagram::Link::Already => {}
+            }
+            if let Some(own) = own {
+                link_copies(net, reference, &own)?;
             }
         }
         "unlink" => {
@@ -2338,11 +2528,12 @@ impl App {
         let net = self.document();
         let error = net.validate(&self.registry).err().map(|e| e.to_string());
         let mut warnings = Vec::new();
+        let stood_for = diagram::stood_for(&net);
         for node in diagram::nodes(&net) {
             let used = net.arcs.iter().any(|a| match node {
                 Node::Place(p) => net.resolve(a.place) == net.resolve(p),
                 Node::Transition(t) => a.transition == t,
-            }) || matches!(node, Node::Place(p) if net.places.iter().any(|q| q.reference == Some(p)));
+            }) || matches!(node, Node::Place(p) if stood_for.contains(&p));
             if !used {
                 warnings.push(format!(
                     "{} ({}) has no arcs",
@@ -3064,6 +3255,69 @@ pub(crate) mod tests {
         crate::templates::derive_all(&mut net);
         assert!(unconnected_input(&net, r));
         assert_eq!(net.places.len(), model.places.len());
+    }
+
+    /// Four ports as one: each with its delay and its output.
+    #[test]
+    fn copies_may_have_values_and_places_of_their_own() {
+        let (net, port, out) = crate::copies_ui::tests::ports();
+        let mut app = App::default();
+        app.net = net;
+        let edit =
+            |app: &mut App, op: Value| call(app, "edit_model", json!({ "operations": [op] }));
+        let (port, out) = (format!("o{}", port.0), format!("p{}", out.0));
+        let slow = json!({ "op": "set_model_parameter", "name": "slow", "value": 9 });
+        edit(&mut app, slow).unwrap();
+        let law = json!({ "law": "exponential", "mean": 4 });
+        let copies = json!([{ "t": 1 }, { "t": "slow" }, { "t": 3 }, { "t": law }]);
+        edit(
+            &mut app,
+            json!({ "op": "update", "item": port, "copies": copies }),
+        )
+        .unwrap();
+        let places = json!(["p1", "p2", "p3", "p0"]);
+        edit(
+            &mut app,
+            json!({ "op": "link", "reference": out, "places": places }),
+        )
+        .unwrap();
+        let bad = json!({ "op": "update", "item": port, "copies": [{ "speed": 2 }] });
+        assert!(edit(&mut app, bad).unwrap_err().contains("no parameter"));
+        let many =
+            json!({ "op": "link", "reference": out, "places": ["p0", "p0", "p0", "p0", "p0"] });
+        assert!(edit(&mut app, many).unwrap_err().contains("count of 4"));
+
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        let place = &model["places"][out[1..].parse::<usize>().unwrap()];
+        assert_eq!(place["copies_to"], places);
+        // Each output is used by some copy.
+        let warnings = app.tool_validate()["warnings"].to_string();
+        assert!(!warnings.contains("has no arcs"), "{warnings}");
+        assert_eq!(diagram::shared_places(&app.document()).len(), 4);
+        let object = &model["objects"][0];
+        assert_eq!(object["copies"][1]["t"]["delay"]["value"], 9.0, "{object}");
+        assert_eq!(object["copies_bind"][1]["t"], "slow");
+        assert_eq!(object["copies"].as_array().unwrap().len(), 4);
+
+        // The place in the port, one for all of them: set in the template.
+        let common = json!({ "op": "update", "item": "p0", "shared": true });
+        let args = json!({ "template": "Port", "operations": [common] });
+        call(&mut app, "edit_model", args).unwrap();
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        let shared: Vec<_> = (model["places"].as_array().unwrap().iter())
+            .filter(|p| p["shared"] == true)
+            .collect();
+        assert_eq!(shared.len(), 1, "{model}");
+        assert_eq!(shared[0]["object"], "o0");
+
+        let place = json!({ "op": "link", "reference": out, "places": [] });
+        edit(&mut app, place).unwrap();
+        edit(
+            &mut app,
+            json!({ "op": "update", "item": port, "copies": [] }),
+        )
+        .unwrap();
+        assert!(!app.document().copies_differ(ObjectId(0)));
     }
 
     /// 200 generators as one object: drawn so, kept by a copy and a file, and run all.
