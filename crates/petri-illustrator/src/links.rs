@@ -65,6 +65,8 @@ struct End {
     object: ObjectId,
     /// Where the line comes from, to choose the side by.
     toward: Pos2,
+    /// Whether that is a bend of the line.
+    bent: bool,
     spot: Option<PortSpot>,
 }
 
@@ -110,6 +112,7 @@ fn box_ends(net: &Net, drawn: &[(PlaceId, PlaceId)], boxes: &HashMap<ObjectId, R
                     place,
                     object,
                     toward: bend.map_or_else(|| seen(other), |&p| pos(p)),
+                    bent: bend.is_some(),
                     spot,
                 });
             }
@@ -330,28 +333,18 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
             }
         }
     }
-    for ((object, side), mut places) in free {
+    let mut rows: Vec<Row> = (free.into_iter())
+        .map(|((object, side), places)| Row::new(net, object, side, boxes[&object], places))
+        .collect();
+    rows.sort_by_key(|r| (r.object.0, r.side as u8));
+    face(&mut rows, &drawn, &ends, &boxes);
+    for row in rows {
+        let (object, side) = (row.object, row.side);
         let rect = boxes[&object];
-        let along = |ends: &[&End]| {
-            #[allow(clippy::cast_precision_loss)]
-            let n = ends.len() as f32;
-            ends.iter()
-                .map(|e| match side {
-                    Side::Left | Side::Right => e.toward.y,
-                    Side::Top | Side::Bottom => e.toward.x,
-                })
-                .sum::<f32>()
-                / n
-        };
-        places.sort_by(|a, b| along(&a.1).total_cmp(&along(&b.1)).then(a.0.0.cmp(&b.0.0)));
         let used = taken.entry((object, side)).or_default();
         let reach = reach(rect, side);
-        #[allow(clippy::cast_precision_loss)]
-        let n = places.len() as f32;
-        for (k, (place, ends)) in places.into_iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let even = ((k as f32 + 1.0) / (n + 1.0) - 0.5) * 2.0 * (reach + PORT_GAP);
-            let along = clear_spot(even, reach, used);
+        for ((place, ends), at) in row.places.into_iter().zip(row.at) {
+            let along = clear_spot(at - across(side, rect.center()), reach, used);
             used.push(along);
             let at = spot_at(rect, PortSpot { side, along });
             add(object, place, side, at);
@@ -392,6 +385,192 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
         })
         .collect();
     Drawing { ports, lines }
+}
+
+/// The coordinate of `p` that changes along `side`.
+fn across(side: Side, p: Pos2) -> f32 {
+    match side {
+        Side::Left | Side::Right => p.y,
+        Side::Top | Side::Bottom => p.x,
+    }
+}
+
+/// The ports of one side of a box whose spots the program chooses, in their order along it.
+struct Row<'a> {
+    object: ObjectId,
+    side: Side,
+    places: Vec<(PlaceId, Vec<&'a End>)>,
+    /// Where they are along the side, and where they are when spread evenly.
+    at: Vec<f32>,
+    even: Vec<f32>,
+    /// Least distance between two of them, and the part of the side they may take.
+    gap: f32,
+    least: f32,
+    most: f32,
+}
+
+impl<'a> Row<'a> {
+    fn new(
+        net: &Net,
+        object: ObjectId,
+        side: Side,
+        rect: Rect,
+        mut places: Vec<(PlaceId, Vec<&'a End>)>,
+    ) -> Self {
+        // By the way their lines go, so that these do not cross; two to the same box as there.
+        let key = |ends: &[&End]| {
+            let steep = |e: &&End| {
+                let d = e.toward - rect.center();
+                match side {
+                    Side::Left | Side::Right => d.y / d.x.abs().max(1.0),
+                    Side::Top | Side::Bottom => d.x / d.y.abs().max(1.0),
+                }
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let n = ends.len() as f32;
+            let line = ends.iter().map(|e| e.line).min();
+            (ends.iter().map(steep).sum::<f32>() / n, line)
+        };
+        places.sort_by(|a, b| {
+            let (a, b) = (key(&a.1), key(&b.1));
+            a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))
+        });
+        let (middle, reach) = (across(side, rect.center()), reach(rect, side));
+        #[allow(clippy::cast_precision_loss)]
+        let step = 2.0 * (reach + PORT_GAP) / (places.len() as f32 + 1.0);
+        #[allow(clippy::cast_precision_loss)]
+        let even: Vec<f32> = (1..=places.len())
+            .map(|k| middle - reach - PORT_GAP + step * k as f32)
+            .collect();
+        // Away from the corners, for the names to have room.
+        let (gap, corner) = match side {
+            Side::Left | Side::Right => (step.min(FRAME_GRID), PORT_GAP),
+            Side::Top | Side::Bottom => {
+                let widest = (places.iter())
+                    .map(|(p, _)| text_width(net.place_name(*p), SMALL_SIZE))
+                    .fold(0.0, f32::max);
+                (step, widest + LABEL_GAP)
+            }
+        };
+        let far = (reach - corner).max(step * 0.5 * steps_between(places.len()));
+        Self {
+            object,
+            side,
+            places,
+            at: even.clone(),
+            even,
+            gap,
+            least: middle - far,
+            most: middle + far,
+        }
+    }
+}
+
+/// How many steps lie between the first and the last of `n` ports.
+fn steps_between(n: usize) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let steps = n.saturating_sub(1) as f32;
+    steps
+}
+
+/// Moves the ports along their sides so that the lines which can be straight across, or straight
+/// down, are. The others stay about evenly spread.
+fn face(
+    rows: &mut [Row],
+    drawn: &[(PlaceId, PlaceId)],
+    ends: &[End],
+    boxes: &HashMap<ObjectId, Rect>,
+) {
+    let mut found: HashMap<(usize, PlaceId), (usize, usize)> = HashMap::new();
+    for (r, row) in rows.iter().enumerate() {
+        for (k, (place, ends)) in row.places.iter().enumerate() {
+            for end in ends {
+                found.insert((end.line, *place), (r, k));
+            }
+        }
+    }
+    let chosen: HashMap<(usize, PlaceId), (Side, Pos2)> = (ends.iter())
+        .filter_map(|e| {
+            let spot = e.spot?;
+            Some((
+                (e.line, e.place),
+                (spot.side, spot_at(boxes[&e.object], spot)),
+            ))
+        })
+        .collect();
+    // What the end `e` of row `r` is to face: where that is, and the part of a side it may take.
+    let other = |rows: &[Row], r: usize, e: &End| -> Option<(f32, f32, f32)> {
+        let side = rows[r].side;
+        let (a, b) = drawn[e.line];
+        let key = (e.line, if a == e.place { b } else { a });
+        let facing = |s: Side| outward(s) + outward(side) == Vec2::ZERO;
+        let point = |p: Pos2| (across(side, p), across(side, p), across(side, p));
+        if e.bent {
+            return Some(point(e.toward));
+        }
+        if let Some(&(q, k)) = found.get(&key) {
+            let row = &rows[q];
+            return facing(row.side).then_some((row.at[k], row.least, row.most));
+        }
+        if let Some(&(s, p)) = chosen.get(&key) {
+            return facing(s).then_some(point(p));
+        }
+        Some(point(e.toward))
+    };
+    // First both ends come nearer, then each goes to where the other is.
+    for round in 0..8 {
+        for r in 0..rows.len() {
+            let row = &rows[r];
+            let wishes: Vec<(f32, f32)> = (row.places.iter().enumerate())
+                .map(|(k, (_, ends))| {
+                    let (now, even) = (row.at[k], row.even[k]);
+                    (ends.iter())
+                        .filter_map(|e| other(rows, r, e))
+                        .filter_map(|(at, least, most)| {
+                            let (least, most) = (least.max(row.least), most.min(row.most));
+                            let at = if round < 3 {
+                                f32::midpoint(now, at)
+                            } else {
+                                at
+                            };
+                            (least <= most).then(|| at.clamp(least, most))
+                        })
+                        .min_by(|a, b| (a - even).abs().total_cmp(&(b - even).abs()))
+                        .map_or((even, 1.0), |at| (at, 1000.0))
+                })
+                .collect();
+            rows[r].at = in_order(&wishes, row.gap, row.least, row.most);
+        }
+    }
+}
+
+/// The places nearest to those wished for (each with its weight) that keep their order, at least
+/// `gap` apart, from `least` to `most`.
+fn in_order(wishes: &[(f32, f32)], gap: f32, least: f32, most: f32) -> Vec<f32> {
+    #[allow(clippy::cast_precision_loss)]
+    let before = |k: usize| gap * k as f32;
+    // Without the gaps they only must not go back: those that would go together, to their mean.
+    let mut groups: Vec<(f32, f32, usize)> = Vec::new();
+    for (k, &(at, weight)) in wishes.iter().enumerate() {
+        let mut group = (at - before(k), weight, 1);
+        while let Some(&(mean, w, n)) = groups.last()
+            && mean > group.0
+        {
+            groups.pop();
+            group = (
+                (mean * w + group.0 * group.1) / (w + group.1),
+                w + group.1,
+                n + group.2,
+            );
+        }
+        groups.push(group);
+    }
+    let end = (most - before(wishes.len().saturating_sub(1))).max(least);
+    (groups.iter())
+        .flat_map(|&(mean, _, n)| std::iter::repeat_n(mean.clamp(least, end), n))
+        .enumerate()
+        .map(|(k, at)| at + before(k))
+        .collect()
 }
 
 /// `along`, or the nearest spot to it clear of those `used`.
@@ -879,6 +1058,61 @@ mod tests {
         for side in [Vec2::X, -Vec2::X, Vec2::Y] {
             assert!(sides.contains(&side), "{sides:?}");
         }
+    }
+
+    #[test]
+    fn ports_face_each_other_where_the_boxes_let_them() {
+        let (mut net, shared, r) = star();
+        // The box on the right a little lower, that below a little to the side.
+        for (p, by) in [(r[0], Vec2::new(0.0, 20.0)), (r[2], Vec2::new(40.0, 0.0))] {
+            let o = Node::Place(p).object(&net).unwrap();
+            for n in diagram::nodes_within(&net, o) {
+                let at = n.position(&net) + by;
+                n.set_position(&mut net, at);
+            }
+        }
+        let ends = |net: &Net, r: PlaceId| {
+            let line = draw(net).line(r).unwrap().points.clone();
+            (line[0], line[1])
+        };
+        let (a, b) = ends(&net, r[0]);
+        assert!((a.y - b.y).abs() < 0.1, "{a:?} {b:?}");
+        let (a, b) = ends(&net, r[1]);
+        assert!((a.y - b.y).abs() < 0.1, "{a:?} {b:?}");
+        let (a, b) = ends(&net, r[2]);
+        assert!((a.x - b.x).abs() < 0.1, "{a:?} {b:?}");
+        // One end put by hand: the other faces it.
+        let frames = diagram::frames(&net);
+        let rect = frames[0].rect;
+        let low = Pos2::new(rect.max.x, rect.center().y + 10.0);
+        drag(&mut net, &frames, r[0], Handle::To, low);
+        let (a, b) = ends(&net, r[0]);
+        assert!((a.y - b.y).abs() < 0.1 && (b.y - low.y).abs() < 0.1);
+        // Far below, no line across can be straight: the ports are in the middle.
+        let o = Node::Place(r[1]).object(&net).unwrap();
+        for n in diagram::nodes_within(&net, o) {
+            let at = n.position(&net) + Vec2::new(-200.0, 200.0);
+            n.set_position(&mut net, at);
+        }
+        let frames = diagram::frames(&net);
+        let port = |p: PlaceId| {
+            let ports = drawing(&net, &frames).ports;
+            ports.into_iter().find(|q| q.place == p).unwrap()
+        };
+        let rect = frames.iter().find(|f| f.object == o).unwrap().rect;
+        assert_eq!(port(r[1]).at, Pos2::new(rect.max.x, rect.center().y));
+        assert_eq!(net.resolve(r[1]), shared);
+    }
+
+    #[test]
+    fn ports_keep_their_order_and_distance() {
+        let at = in_order(&[(50.0, 1.0), (40.0, 1.0), (90.0, 1.0)], 20.0, 0.0, 100.0);
+        assert_eq!(at, [35.0, 55.0, 90.0]);
+        assert_eq!(
+            in_order(&[(5.0, 1.0), (300.0, 9.0)], 20.0, 10.0, 100.0),
+            [10.0, 100.0]
+        );
+        assert!(in_order(&[], 20.0, 0.0, 1.0).is_empty());
     }
 
     #[test]
