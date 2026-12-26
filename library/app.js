@@ -107,6 +107,10 @@ const FILTERS = [
 ];
 const inOrder = (a, b) => (typeof a === "number" ? a - b : a.localeCompare(b, "uk"));
 
+// What each section's list was left with, to come back from a task to the same: the words of the
+// search, the values chosen in the filters and the place on the page.
+const left = Object.fromEntries(SECTIONS.map((s) => [s.id, { search: "", chosen: {}, scroll: 0 }]));
+
 async function showList(section) {
   document.title = `${section.title} — Бібліотека розв'язків`;
   const all = await loadTasks();
@@ -125,8 +129,10 @@ async function showList(section) {
       </div>`;
     return;
   }
-  const groups = FILTERS.map((f) => ({ ...f, chosen: new Set(), values: [...new Set(tasks.flatMap(f.of))].sort(inOrder) }))
-    .filter((g) => g.values.some((v) => tasks.some((t) => !g.of(t).includes(v))));
+  const was = left[section.id];
+  const groups = FILTERS.map((f) => ({ ...f, values: [...new Set(tasks.flatMap(f.of))].sort(inOrder) }))
+    .filter((g) => g.values.some((v) => tasks.some((t) => !g.of(t).includes(v))))
+    .map((g) => ({ ...g, chosen: new Set(g.values.filter((v) => was.chosen[g.title]?.has(v))) }));
   view.innerHTML = `
     <h1>${escapeHtml(section.title)}</h1>
     <div class="toolbar" id="groups">
@@ -145,7 +151,10 @@ async function showList(section) {
   const search = document.getElementById("filter");
   const bar = document.getElementById("groups");
   const reset = document.getElementById("reset");
+  search.value = was.search;
   const draw = () => {
+    was.search = search.value;
+    was.chosen = Object.fromEntries(groups.map((g) => [g.title, g.chosen]));
     const q = search.value.trim().toLowerCase();
     const shown = tasks.filter((t) =>
       groups.every((g) => !g.chosen.size || g.of(t).some((v) => g.chosen.has(v))) &&
@@ -164,7 +173,7 @@ async function showList(section) {
         </span></a></li>`;
     }).join("");
     document.getElementById("empty").hidden = shown.length > 0;
-    reset.hidden = !groups.some((g) => g.chosen.size);
+    reset.hidden = !q && !groups.some((g) => g.chosen.size);
     bar.querySelectorAll(".chip").forEach((c) => {
       const g = groups[c.dataset.group];
       c.setAttribute("aria-pressed", g.chosen.has(g.values[c.dataset.value]));
@@ -184,10 +193,12 @@ async function showList(section) {
       if (!chosen.delete(value)) chosen.add(value);
     } else if (e.target === reset) {
       groups.forEach((g) => g.chosen.clear());
+      search.value = "";
       search.focus();
     } else return;
     draw();
   });
+  list.addEventListener("click", () => { was.scroll = window.scrollY; });
   draw();
 }
 
@@ -256,7 +267,9 @@ async function route() {
     view.innerHTML = `<p><a class="link back" href="#">До списку</a></p><p class="error">Не вдалося завантажити: ${escapeHtml(e.message)}</p>`;
   }
   showAccount();
-  if (!same) window.scrollTo(0, 0);
+  const list = left[(id ? section : SECTIONS[0])?.id];
+  if (!same) window.scrollTo(0, list ? list.scroll : 0);
+  if (list) list.scroll = 0;
 }
 
 // The editor's links in the header.
