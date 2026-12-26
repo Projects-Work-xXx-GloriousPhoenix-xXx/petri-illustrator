@@ -43,7 +43,14 @@ impl Simulation {
     ) -> Result<(), SimError> {
         self.starts_now += 1;
         if self.starts_now > MAX_STARTS_AT_ONE_MOMENT {
-            return Err(self.zero_delay_loop());
+            return Err(if self.due == 0 {
+                SimError::TooManyFirings {
+                    time: self.time,
+                    transition: self.net.qualified_transition_name(t),
+                }
+            } else {
+                self.zero_delay_loop()
+            });
         }
         let i = t.0 as usize;
         let inputs = Self::arcs(&self.net, &self.locals[i].inputs);

@@ -144,6 +144,22 @@ fn zero_delays_that_make_tokens_stop_the_run_instead_of_running_forever() {
 }
 
 #[test]
+fn too_many_firings_at_once_are_refused_by_the_name_of_the_transition() {
+    let registry = ArcKindRegistry::with_builtins();
+    let mut net = Net::new("crowd");
+    let p0 = net.add_place("P0", u64::MAX);
+    let t0 = net.add_transition("T0", 0);
+    net[t0].delay = Delay::Constant { value: 1.0 };
+    net.add_input(p0, t0, 1, "standard");
+    let mut sim = Simulation::new(&net, &registry, 1).unwrap();
+    let error = sim.run_until(1.0, &registry).unwrap_err();
+    assert!(
+        error.to_string().starts_with("`T0` starts more than"),
+        "{error}"
+    );
+}
+
+#[test]
 fn constant_delays_give_exact_statistics() {
     let registry = ArcKindRegistry::with_builtins();
     let (net, _, _) = cycle();

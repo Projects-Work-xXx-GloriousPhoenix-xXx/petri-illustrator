@@ -1763,6 +1763,10 @@ pub(super) const PROBLEMS: &[(&str, &str)] = &[
         "{} спрацьовують без затримки в момент {}, тому час не може йти далі; задайте затримку одному з них",
     ),
     (
+        "`{}` starts more than {} firings at time {}, too many to run; give it a number of channels, or fewer tokens to take",
+        "`{}` починає понад {} спрацьовувань у момент {}, це забагато для прогону; задайте кількість каналів або зменште кількість маркерів, які він забирає",
+    ),
+    (
         "with all the copies of its objects the net would have more than {} places and transitions",
         "з усіма копіями об’єктів мережа мала б понад {} позицій і переходів",
     ),
