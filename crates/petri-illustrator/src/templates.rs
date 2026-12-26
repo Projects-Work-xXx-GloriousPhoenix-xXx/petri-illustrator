@@ -1063,11 +1063,11 @@ fn turned_bends(arc: &Arc, turn: Turn) -> petri_core::ArcBends {
     }
 }
 
-/// Bends of an instance's arcs changed since `before` go to its template, and from there to all
-/// its instances. Returns whether a template changed.
-pub(crate) fn adopt_bends(net: &mut Net, before: &Net) -> bool {
+/// Bends and colours of an instance's arcs changed since `before` go to its template, and from
+/// there to all its instances; the view of the net has bends of its own. Returns whether a
+/// template changed.
+pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
     if net.view != before.view
-        || net.view == petri_core::View::Net
         || net.arcs.len() != before.arcs.len()
         || net.objects.len() != before.objects.len()
     {
@@ -1076,9 +1076,9 @@ pub(crate) fn adopt_bends(net: &mut Net, before: &Net) -> bool {
     let mut changed = false;
     for i in 0..net.arcs.len() {
         let (arc, old) = (&net.arcs[i], &before.arcs[i]);
-        if arc.bends.objects == old.bends.objects
-            || (arc.place, arc.transition) != (old.place, old.transition)
-        {
+        let bent = net.view != petri_core::View::Net && arc.bends.objects != old.bends.objects;
+        let painted = arc.color != old.color;
+        if !(bent || painted) || (arc.place, arc.transition) != (old.place, old.transition) {
             continue;
         }
         let Some(object) =
@@ -1122,7 +1122,14 @@ pub(crate) fn adopt_bends(net: &mut Net, before: &Net) -> bool {
             [v.x, v.y]
         };
         let bends: Vec<[f32; 2]> = arc.bends.objects.iter().map(back).collect();
-        net.templates[t].net.arcs[s].bends.objects = bends;
+        let color = arc.color;
+        let source = &mut net.templates[t].net.arcs[s];
+        if bent {
+            source.bends.objects = bends;
+        }
+        if painted {
+            source.color = color;
+        }
         changed = true;
         // Every instance at once, as `derive` makes them.
         for j in 0..net.arcs.len() {
@@ -1134,8 +1141,13 @@ pub(crate) fn adopt_bends(net: &mut Net, before: &Net) -> bool {
             };
             if key(net, root, &net.arcs[j]) == wanted {
                 let turn = Turn::new(net.objects[root.0 as usize].rotation);
-                net.arcs[j].bends.objects =
-                    turned_bends(&net.templates[t].net.arcs[s], turn).objects;
+                let source = &net.templates[t].net.arcs[s];
+                if bent {
+                    net.arcs[j].bends.objects = turned_bends(source, turn).objects;
+                }
+                if painted {
+                    net.arcs[j].color = source.color;
+                }
             }
         }
     }
@@ -1193,6 +1205,7 @@ fn derive_arcs(
                     arc.weight = w.weight;
                     arc.weight_symbol = w.weight_symbol;
                     arc.bends.objects = w.bends.objects;
+                    arc.color = w.color;
                 }
                 keep.push(true);
             }
@@ -1974,11 +1987,27 @@ mod tests {
         let (mine, other) = (arc_of(&net, cashier), arc_of(&net, second));
         let before = net.clone();
         net.arcs[mine].bends.objects = vec![[40.0, 30.0]];
-        assert!(adopt_bends(&mut net, &before));
+        assert!(adopt_arcs(&mut net, &before));
         assert_eq!(net.arcs[other].bends.objects, [[-30.0, 40.0]]);
         let bent = net.clone();
         derive_all(&mut net);
         assert_eq!(net, bent);
+
+        // A colour too, from any view.
+        let before = net.clone();
+        net.arcs[other].color = Some(petri_core::Rgb([200, 0, 0]));
+        net.view = petri_core::View::Net;
+        let before = Net {
+            view: net.view,
+            ..before
+        };
+        assert!(adopt_arcs(&mut net, &before));
+        net.view = petri_core::View::Objects;
+        assert_eq!(net.arcs[mine].color, net.arcs[other].color);
+        assert_eq!(net.arcs[mine].bends, bent.arcs[mine].bends);
+        let painted = net.clone();
+        derive_all(&mut net);
+        assert_eq!(net, painted);
 
         // In the view of the net it is that instance's own, and stays.
         net.arcs[mine].bends.net = Some(vec![[0.0, 50.0]]);

@@ -198,6 +198,10 @@ pub(crate) struct App {
     pub(crate) show_zero_parameters: bool,
     /// Always show the links of reference places, not only of the selected or hovered ones.
     pub(crate) show_links: bool,
+    /// How crossing lines are drawn.
+    pub(crate) crossings: crate::links::Crossings,
+    /// The colours of the arcs into and out of a node are chosen each on its own.
+    pub(crate) arc_colors_apart: bool,
 
     pub(crate) status: Option<Status>,
     theme: egui::ThemePreference,
@@ -260,6 +264,8 @@ impl Default for App {
             home_requested: false,
             show_zero_parameters: false,
             show_links: false,
+            crossings: crate::links::Crossings::default(),
+            arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
             pending: None,
@@ -286,6 +292,7 @@ pub(crate) const RECENT_KEY: &str = "recent-files";
 /// Storage keys of view options.
 pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
 pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
+pub(crate) const CROSSINGS_KEY: &str = "crossings";
 pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
@@ -295,6 +302,8 @@ pub(crate) const LANGUAGE_KEY: &str = "language";
 const MOST_COPIES: u32 = 10_000;
 /// The language of the captions in exported pictures, once chosen.
 pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
+/// How crossing lines are drawn in exported pictures, once chosen.
+pub(crate) const EXPORT_CROSSINGS_KEY: &str = "export-crossings";
 
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
@@ -808,7 +817,7 @@ impl App {
         crate::views::follow_references(&mut self.net);
         // A node of an instance dragged apart from the rest moves in its template.
         let adopted = crate::templates::adopt_moves(&mut self.net, &self.synced);
-        let bent = crate::templates::adopt_bends(&mut self.net, &self.synced);
+        let bent = crate::templates::adopt_arcs(&mut self.net, &self.synced);
         let expected = expected || adopted || bent;
         let before = self.net.clone();
         let arcs: Vec<_> = self
@@ -1383,6 +1392,12 @@ impl App {
                          them at once. Off: a plain run, shown as it is at each frame",
                 ));
                 ui.separator();
+                ui.label(tr("Crossing lines"));
+                for style in crate::links::Crossings::ALL {
+                    ui.radio_value(&mut self.crossings, style, style.name())
+                        .on_hover_text(style.hint());
+                }
+                ui.separator();
                 ui.label(tr("Theme"));
                 for (theme, name) in [
                     (egui::ThemePreference::Light, tr("Light")),
@@ -1735,6 +1750,7 @@ impl App {
                     view_label_picker(ui, view, &mut place.label, &mut place.layouts);
                     ui.end_row();
                 });
+                self.node_arc_colors(ui, Node::Place(id));
                 ui.add_space(6.0);
                 if in_objects {
                     self.reference_maker(ui, id);
@@ -1849,6 +1865,7 @@ impl App {
                     }
                     ui.end_row();
                 });
+                self.node_arc_colors(ui, Node::Transition(id));
                 ui.add_space(6.0);
                 ui.button(tr("Delete transition")).clicked()
             }
@@ -1951,6 +1968,7 @@ impl App {
                     }
                     ui.end_row();
                 });
+                self.arc_color(ui, &[index]);
                 ui.add_space(6.0);
                 // A kind that counts tokens needs a positive weight.
                 let arc = &mut self.net.arcs[index];
@@ -2017,6 +2035,16 @@ impl App {
             ))
             .weak(),
         );
+        if arcs > 0 {
+            let arcs: Vec<usize> = (self.selection.iter())
+                .filter_map(|s| match *s {
+                    Selection::Arc(i) => Some(i),
+                    _ => None,
+                })
+                .collect();
+            self.arc_color(ui, &arcs);
+            ui.add_space(6.0);
+        }
         ui.horizontal(|ui| {
             if transitions > 0 && ui.button(tr("Turn transitions")).clicked() {
                 self.turn_selection();
@@ -2229,6 +2257,7 @@ impl App {
             view_label_picker(ui, view, &mut place.label, &mut place.layouts);
             ui.end_row();
         });
+        self.node_arc_colors(ui, Node::Place(id));
         ui.label(
             RichText::new(tr(
                 "Its tokens are those of the place it stands for: change them there.",
@@ -2856,6 +2885,10 @@ impl eframe::App for App {
         if let Some(language) = self.export.language {
             eframe::set_value(storage, EXPORT_LANGUAGE_KEY, &language.code());
         }
+        if let Some(crossings) = self.export.crossings {
+            eframe::set_value(storage, EXPORT_CROSSINGS_KEY, &crossings.id());
+        }
+        eframe::set_value(storage, CROSSINGS_KEY, &self.crossings.id());
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);

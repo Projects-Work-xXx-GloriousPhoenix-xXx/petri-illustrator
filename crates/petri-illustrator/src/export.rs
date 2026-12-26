@@ -4,6 +4,7 @@
 //! leaves there are written as SVG. A PNG is that SVG rasterized.
 
 use crate::i18n::{Language, in_language, language, tr, trf};
+use crate::links::Crossings;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -514,6 +515,8 @@ pub(crate) struct Settings {
     /// The language of the words added to the pictures ("an instance of"); `None`: the
     /// interface's.
     pub(crate) language: Option<Language>,
+    /// How crossing lines are drawn; `None`: as in the window.
+    pub(crate) crossings: Option<Crossings>,
 }
 
 impl Default for Settings {
@@ -531,6 +534,7 @@ impl Default for Settings {
             scale: 2.0,
             transparent: false,
             language: None,
+            crossings: None,
         }
     }
 }
@@ -1207,6 +1211,7 @@ impl crate::app::App {
         let folded = objects > 0 && has(petri_core::View::Folded);
         let mut open = true;
         let mut go = false;
+        let in_window = self.crossings;
         let settings = &mut self.export;
         egui::Window::new(tr("Export picture"))
             .open(&mut open)
@@ -1284,6 +1289,19 @@ impl crate::app::App {
                     ui.label(tr("Background"));
                     ui.selectable_value(&mut settings.transparent, false, tr("White"));
                     ui.selectable_value(&mut settings.transparent, true, tr("Transparent"));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr("Crossing lines"));
+                    let shown = settings.crossings.unwrap_or(in_window);
+                    for style in Crossings::ALL {
+                        if ui
+                            .selectable_label(shown == style, style.name())
+                            .on_hover_text(style.hint())
+                            .clicked()
+                        {
+                            settings.crossings = Some(style);
+                        }
+                    }
                 });
                 ui.horizontal(|ui| {
                     ui.label(tr("Language of captions")).on_hover_text(tr(
@@ -1389,9 +1407,13 @@ impl crate::app::App {
         settings: &Settings,
         only_template: Option<&str>,
     ) -> Vec<Picture> {
-        in_language(settings.language.unwrap_or_else(language), || {
+        let in_window = self.crossings;
+        self.crossings = settings.crossings.unwrap_or(in_window);
+        let pictures = in_language(settings.language.unwrap_or_else(language), || {
             self.draw_in_language(ctx, document, settings, only_template)
-        })
+        });
+        self.crossings = in_window;
+        pictures
     }
 
     fn draw_in_language(
@@ -1606,6 +1628,42 @@ mod tests {
         assert!(svg.contains(">Object1</text>") && svg.contains(">Object2</text>"));
         let png = picture.png(None, 2.0).unwrap();
         assert_eq!(&png[1..4], b"PNG");
+    }
+
+    /// Two arcs that cross, one of them red, in each style of crossings.
+    #[test]
+    fn crossings_and_colours_are_drawn_as_chosen() {
+        let mut document = Net::new("N");
+        document.views = vec![petri_core::View::Objects];
+        for (y, z) in [(0.0, 100.0), (100.0, 0.0)] {
+            let p = add_place(&mut document, Pos2::new(0.0, y));
+            let t = add_transition(&mut document, Pos2::new(200.0, z));
+            connect(&mut document, p, t, "standard");
+        }
+        document.arcs[0].color = Some(petri_core::Rgb([200, 16, 32]));
+        let svg = |window, chosen| {
+            in_frame(|ctx| {
+                let mut app = App::default();
+                app.crossings = window;
+                let settings = Settings {
+                    crossings: chosen,
+                    ..Settings::default()
+                };
+                let pictures = app.draw_pictures(ctx, &document, &settings, None);
+                assert_eq!(app.crossings, window);
+                pictures[0].svg(None)
+            })
+        };
+        let circles = |svg: &str| svg.matches("<circle").count();
+        let hops = svg(Crossings::Hops, None);
+        assert!(hops.contains("#c81020"));
+        assert_eq!(circles(&hops), 2);
+        let dots = svg(Crossings::Hops, Some(Crossings::Dots));
+        assert_eq!(circles(&dots), 3);
+        assert_eq!(svg(Crossings::Dots, None), dots);
+        let plain = svg(Crossings::Dots, Some(Crossings::Plain));
+        assert_eq!(circles(&plain), 2);
+        assert!(plain.len() < hops.len());
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArcKindRegistry, Error, Symbol, TransitionSymbols};
+use crate::{ArcKindRegistry, Error, Rgb, Symbol, TransitionSymbols};
 
 /// Index of a place in its [`Net`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -651,6 +651,9 @@ pub struct Arc {
     /// The points its line bends at.
     #[serde(default, skip_serializing_if = "ArcBends::is_empty")]
     pub bends: ArcBends,
+    /// The colour it is drawn in; the drawing's own if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
 }
 
 /// Number of tokens in each place, indexed by [`PlaceId`].
@@ -1158,6 +1161,7 @@ impl Net {
             kind: kind.to_owned(),
             weight_symbol: None,
             bends: ArcBends::default(),
+            color: None,
         });
     }
 
@@ -1171,6 +1175,7 @@ impl Net {
             kind: "standard".to_owned(),
             weight_symbol: None,
             bends: ArcBends::default(),
+            color: None,
         });
     }
 
@@ -1669,6 +1674,7 @@ mod tests {
             kind: "inhibitor".into(),
             weight_symbol: None,
             bends: ArcBends::default(),
+            color: None,
         });
         assert_eq!(
             net.validate(&registry),

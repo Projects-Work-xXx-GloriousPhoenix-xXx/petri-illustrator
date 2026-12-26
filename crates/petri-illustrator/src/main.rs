@@ -7,6 +7,7 @@ mod app;
 mod arc_wheel;
 mod canvas;
 mod code;
+mod colors_ui;
 mod diagram;
 mod export;
 mod geometry;
@@ -114,6 +115,13 @@ fn main() -> eframe::Result {
             };
             app.show_zero_parameters = flag(app::SHOW_ZERO_KEY);
             app.show_links = flag(app::SHOW_LINKS_KEY);
+            let crossings = |key| {
+                (cc.storage)
+                    .and_then(|s| eframe::get_value::<String>(s, key))
+                    .and_then(|id| links::Crossings::from_id(&id))
+            };
+            app.crossings = crossings(app::CROSSINGS_KEY).unwrap_or_default();
+            app.export.crossings = crossings(app::EXPORT_CROSSINGS_KEY);
             app.sim.exact_moves = cc
                 .storage
                 .and_then(|s| eframe::get_value::<bool>(s, app::EXACT_MOVES_KEY))
