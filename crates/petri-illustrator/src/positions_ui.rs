@@ -135,22 +135,100 @@ impl App {
         }
     }
 
+    /// The bends of all lines at point `p` that may be changed here.
+    pub(crate) fn bends_at(&self, p: Pos2) -> Vec<(Selection, usize)> {
+        let folded = |n: Node| n.folded_into(&self.net).is_some();
+        let arcs = (self.net.arcs.iter().enumerate())
+            .filter(|(i, a)| {
+                self.may_color(*i)
+                    && !folded(Node::Place(a.place))
+                    && !folded(Node::Transition(a.transition))
+            })
+            .map(|(i, _)| Selection::Arc(i));
+        let links = (self.net.places.iter().enumerate())
+            .filter(|(_, p)| p.reference.is_some() && self.net.view != petri_core::View::Net)
+            .map(|(i, _)| Selection::Link(diagram::place_id(i)));
+        (arcs.chain(links))
+            .flat_map(|item| {
+                (self.bends_of(item).into_iter().enumerate())
+                    .filter(move |(_, b)| b.distance(p) <= crate::links::SAME_POINT)
+                    .map(move |(i, _)| (item, i))
+            })
+            .collect()
+    }
+
+    /// Moves bend `i` of `item` to `to`, with those of other lines at the same point if
+    /// `together`.
+    fn move_bend(&mut self, item: Selection, i: usize, to: Pos2, together: bool) {
+        let Some(&at) = self.bends_of(item).get(i) else {
+            return;
+        };
+        let mut all = vec![(item, i)];
+        if together {
+            all.extend(self.bends_at(at).into_iter().filter(|&b| b != (item, i)));
+        }
+        for (item, i) in all {
+            let mut points = self.bends_of(item);
+            points[i] = to;
+            self.set_bends_of(item, points);
+        }
+    }
+
+    /// The place of bend `i` of `item`, under `title`; where other lines bend at the same point,
+    /// they go along if so chosen, and each can be selected.
+    pub(crate) fn bend_position(
+        &mut self,
+        ui: &mut egui::Ui,
+        item: Selection,
+        i: usize,
+        title: &str,
+    ) {
+        let mut at = self.bends_of(item)[i];
+        let others: Vec<(Selection, usize)> = (self.bends_at(at).into_iter())
+            .filter(|&(other, _)| other != item)
+            .collect();
+        let mut changed = false;
+        properties_ui::group(ui, "bend", title, |ui| {
+            ui.label(tr("Position"));
+            ui.horizontal(|ui| changed = point(ui, &mut at));
+            ui.end_row();
+        });
+        if changed {
+            self.move_bend(item, i, at, self.bends_together);
+        }
+        if others.is_empty() {
+            return;
+        }
+        ui.checkbox(&mut self.bends_together, tr("With the other lines"))
+            .on_hover_text(tr(
+                "Other lines bend at the same point: their bends go along. Off: this line's alone",
+            ));
+        ui.label(egui::RichText::new(tr("Bend here too:")).weak());
+        for (other, i) in others {
+            let id = match other {
+                Selection::Arc(a) => (&self.net.arcs[a]).into(),
+                Selection::Link(r) => petri_core::LineId::Link(r),
+                Selection::Node(_) | Selection::Object(_) => continue,
+            };
+            let name = crate::crossings_ui::line_name(&self.net, id);
+            if (ui
+                .link(name)
+                .on_hover_text(tr("Selects this line and its bend here")))
+            .clicked()
+            {
+                self.selection = vec![other];
+                self.select_bend(other, Some(i));
+            }
+        }
+    }
+
     /// The bend selected, first in the panel of its line.
     pub(crate) fn bend_fields(&mut self, ui: &mut egui::Ui) {
         let Some((item, i)) = self.selected_bend() else {
             return;
         };
-        let mut points = self.bends_of(item);
-        let of = trf!("Bend {i} of {n}", i = i + 1, n = points.len());
-        let mut changed = false;
-        properties_ui::group(ui, "bend", &of, |ui| {
-            ui.label(tr("Position"));
-            ui.horizontal(|ui| changed = point(ui, &mut points[i]));
-            ui.end_row();
-        });
-        if changed {
-            self.set_bends_of(item, points);
-        }
+        let of = trf!("Bend {i} of {n}", i = i + 1, n = self.bends_of(item).len());
+        self.bend_position(ui, item, i, &of);
         ui.add_space(4.0);
         if ui
             .button(tr("Delete bend"))
@@ -226,6 +304,27 @@ mod tests {
         frame(vec![egui::Event::PointerMoved(pos)]);
         frame(vec![button(true)]);
         frame(vec![button(false)]).0
+    }
+
+    #[test]
+    fn bends_at_one_point_go_together_or_alone() {
+        let mut app = App::default();
+        for x in [0.0, 200.0] {
+            let p = diagram::add_place(&mut app.net, Pos2::new(x, 0.0));
+            let t = diagram::add_transition(&mut app.net, Pos2::new(100.0, 300.0 + x));
+            diagram::connect(&mut app.net, p, t, "standard");
+        }
+        let at = Pos2::new(100.0, 100.0);
+        let arcs = [Selection::Arc(0), Selection::Arc(1)];
+        for arc in arcs {
+            app.set_bends_of(arc, vec![at]);
+        }
+        assert_eq!(app.bends_at(at), arcs.map(|a| (a, 0)));
+        let to = Pos2::new(110.0, 120.0);
+        app.move_bend(arcs[1], 0, to, true);
+        assert_eq!(arcs.map(|a| app.bends_of(a)[0]), [to, to]);
+        app.move_bend(arcs[1], 0, at, false);
+        assert_eq!(arcs.map(|a| app.bends_of(a)[0]), [to, at]);
     }
 
     #[test]

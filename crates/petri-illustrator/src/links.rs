@@ -980,6 +980,9 @@ pub(crate) struct Track<'a> {
 pub(crate) const MARK_SIZE: f32 = 8.0;
 pub(crate) const MARK_SIZES: std::ops::RangeInclusive<f32> = 2.0..=30.0;
 
+/// Points this near to each other are one to the eye.
+pub(crate) const SAME_POINT: f32 = 1.0;
+
 /// Where two lines cross.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Crossing {
@@ -1072,6 +1075,28 @@ pub(crate) fn crossings_of(
     styled_crossings(net, &tracks(net, &paths, &shown), usual)
 }
 
+/// The ways `points` go from `at`, which is on piece `index` of the line: back and forth, along
+/// the next piece where the line bends there. `None` at an end of the line.
+fn ways(points: &[Pos2], index: usize, at: Pos2) -> Option<[Vec2; 2]> {
+    let near = |p: Pos2| p.distance(at) <= SAME_POINT;
+    let back = points[..=index].iter().rev().find(|&&p| !near(p))?;
+    let forth = points[index + 1..].iter().find(|&&p| !near(p))?;
+    Some([(*back - at).normalized(), (*forth - at).normalized()])
+}
+
+/// Whether two lines that go these ways from a point pass through each other there. They do not
+/// where they only touch, nor where one joins the other to go along with it.
+fn pass_through(a: [Vec2; 2], b: [Vec2; 2]) -> bool {
+    let along = |v: Vec2, w: Vec2| v.dot(w) > 0.9999;
+    if a.iter().any(|&v| b.iter().any(|&w| along(v, w))) {
+        return false;
+    }
+    // Of the two ways of `b` one is within the turn from the one way of `a` to the other.
+    let turn = |v: Vec2| (v.angle() - a[0].angle()).rem_euclid(std::f32::consts::TAU);
+    let within = |v: Vec2| turn(v) < turn(a[1]);
+    within(b[0]) != within(b[1])
+}
+
 /// All the crossings of `tracks`, each drawn as `style` says.
 pub(crate) fn crossings(tracks: &[Track<'_>], style: CrossingStyle) -> Vec<Crossing> {
     struct Piece {
@@ -1110,6 +1135,10 @@ pub(crate) fn crossings(tracks: &[Track<'_>], style: CrossingStyle) -> Vec<Cross
             let Some(at) = geometry::crossing(p.a, p.b, q.a, q.b) else {
                 continue;
             };
+            let ways = |s: &Piece| ways(tracks[s.line].points, s.index, at);
+            if !matches!((ways(p), ways(q)), (Some(p), Some(q)) if pass_through(p, q)) {
+                continue;
+            }
             let key = |s: &Piece| (tracks[s.line].id, s.line);
             let (p, q) = if key(p) <= key(q) { (p, q) } else { (q, p) };
             let before = &tracks[p.line].points[..=p.index];
@@ -1133,6 +1162,8 @@ pub(crate) fn crossings(tracks: &[Track<'_>], style: CrossingStyle) -> Vec<Cross
             .then(a.lines.cmp(&b.lines))
     });
     let mut found: Vec<Crossing> = found.into_iter().map(|(c, _)| c).collect();
+    // At a bend both of its pieces may cross the other line.
+    found.dedup_by(|b, a| a.lines == b.lines && a.at.distance(b.at) <= SAME_POINT);
     for i in 1..found.len() {
         if found[i].ids == found[i - 1].ids {
             found[i].nth = found[i - 1].nth + 1;
@@ -1445,6 +1476,42 @@ mod tests {
         assert_eq!(found[0].marked(&tracks), 1);
         // Nothing rises where the crossings are marked.
         assert!(hopping(&tracks, &found).iter().all(|l| l.arcs.is_empty()));
+    }
+
+    #[test]
+    fn lines_that_join_or_touch_do_not_cross() {
+        let line = |points: &[(f32, f32)]| -> Vec<Pos2> {
+            points.iter().map(|&(x, y)| Pos2::new(x, y)).collect()
+        };
+        let count = |a: &[(f32, f32)], b: &[(f32, f32)]| {
+            let (a, b) = (line(a), line(b));
+            crossings(&in_a_layer(&[&a, &b]), CrossingStyle::Dots).len()
+        };
+        // From three sides into one trunk.
+        let left = [(-100.0, 0.0), (0.0, 0.0), (0.0, 50.0), (10.0, 90.0)];
+        let right = [(100.0, 0.0), (0.0, 0.0), (0.0, 50.0), (10.0, 90.0)];
+        let above = [(-10.0, -90.0), (0.0, 0.0), (0.0, 50.0), (10.0, 90.0)];
+        let straight = [(0.0, -90.0), (0.0, 50.0), (10.0, 90.0)];
+        for (a, b) in [
+            (&left[..], &right[..]),
+            (&left, &above),
+            (&above, &right),
+            (&straight, &left),
+            (&right, &straight),
+        ] {
+            assert_eq!(count(a, b), 0, "{a:?} {b:?}");
+        }
+        // Two corners at one point, back to back.
+        let below = [(-100.0, 80.0), (0.0, 0.0), (100.0, 80.0)];
+        let over = [(-100.0, -80.0), (0.0, 0.0), (100.0, -80.0)];
+        assert_eq!(count(&below, &over), 0);
+        // Through each other, at a bend of one or of both: once.
+        let level = [(-100.0, 0.0), (100.0, 0.0)];
+        let bent = [(-20.0, -90.0), (0.0, 0.0), (10.0, 90.0)];
+        let across = [(-100.0, 10.0), (0.0, 0.0), (100.0, 10.0)];
+        for (a, b) in [(&level[..], &bent[..]), (&across, &bent), (&bent, &level)] {
+            assert_eq!(count(a, b), 1, "{a:?} {b:?}");
+        }
     }
 
     #[test]

@@ -142,6 +142,8 @@ pub(crate) struct App {
     pub(crate) link_drag: Vec<(PlaceId, crate::links::Handle)>,
     /// The bend last chosen, and the arc or link whose line it is of (see `selected_bend`).
     pub(crate) bend: Option<(Selection, usize)>,
+    /// Whether the bends of other lines at the same point go along with one whose place is typed.
+    pub(crate) bends_together: bool,
     /// The crossing last chosen (see `selected_crossing`).
     pub(crate) crossing: Option<crate::crossings_ui::CrossingKey>,
     /// What the canvas showed when last made consistent with the templates.
@@ -243,6 +245,7 @@ impl Default for App {
             moving: Vec::new(),
             link_drag: Vec::new(),
             bend: None,
+            bends_together: true,
             crossing: None,
             synced: Net::default(),
             tab: None,
