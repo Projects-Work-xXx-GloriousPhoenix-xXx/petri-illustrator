@@ -71,10 +71,17 @@ fn rows(
         let on = value.map(|value| condition.holds(value));
         match condition {
             Condition::Test(test) => {
+                // As the row was when it began: a choice made in it shows from the next frame on,
+                // so that no list is drawn twice.
+                let two = test.than.is_some();
+                let mut below = false;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     lamp(ui, on);
-                    choices.pick(ui, salt.with("what"), &mut test.left);
+                    let widths = choices.widths(ui, test);
+                    below = two && widths.is_none();
+                    let [left, right] = widths.map_or([None; 2], |w| w.map(Some));
+                    choices.pick(ui, salt.with("what"), &mut test.left, left);
                     field(ui, |ui| {
                         dropdown(salt.with("sign"))
                             .width(40.0)
@@ -88,22 +95,21 @@ fn rows(
                     if test.left.what == Quantity::Time {
                         test.than = None;
                     }
-                    if test.than.is_none() {
+                    if !two {
                         amount(ui, test);
-                        if test.left.what != Quantity::Time {
-                            choices.pick_other(ui, salt.with("than"), &mut test.than);
-                        }
+                    }
+                    if !below && test.left.what != Quantity::Time {
+                        choices.pick_other(ui, salt.with("than"), &mut test.than, right);
                     }
                     if quiet_icon(ui, paint_cross, tr("Remove")).clicked() {
                         gone = Some(i);
                     }
                 });
-                if test.than.is_some() {
-                    // On a line of its own: names may be long.
+                if below && test.left.what != Quantity::Time {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         ui.add_space(24.0);
-                        choices.pick_other(ui, salt.with("than"), &mut test.than);
+                        choices.pick_other(ui, salt.with("than"), &mut test.than, None);
                     });
                 }
             }
