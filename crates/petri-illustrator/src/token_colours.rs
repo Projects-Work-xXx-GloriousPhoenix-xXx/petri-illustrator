@@ -6,6 +6,7 @@
 
 mod drawing;
 mod fields;
+mod ring;
 mod switch;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,9 @@ const READY: [(&str, Rgb); 8] = [
     ("cyan", Rgb([0x35, 0xb5, 0xc4])),
     ("pink", Rgb([0xd8, 0x6a, 0xa8])),
 ];
+
+/// The width of the field of a name.
+const NAME: f32 = 130.0;
 
 /// A colour the net does not have yet.
 fn next_colour(net: &Net) -> TokenColour {
@@ -90,6 +94,7 @@ pub(crate) fn colours_section(ui: &mut egui::Ui, net: &mut Net) {
             if !net.colours.is_empty() {
                 egui::Grid::new("token-colours")
                     .num_columns(4)
+                    .min_col_width(0.0)
                     .striped(true)
                     .show(ui, |ui| {
                         for i in 0..net.colours.len() {
@@ -125,9 +130,13 @@ fn row(ui: &mut egui::Ui, net: &mut Net, i: usize, remove: &mut Option<String>) 
     };
     let wrong = clash(&name);
     let edit = egui::TextEdit::singleline(&mut name)
-        .desired_width(110.0)
+        .desired_width(f32::INFINITY)
         .text_color_opt(wrong.then(|| ui.visuals().error_fg_color));
-    let response = crate::tools_ui::field(ui, |ui| ui.add(edit)).on_hover_text(if wrong {
+    let response = crate::tools_ui::field(ui, |ui| {
+        // In a grid the field alone would shrink to the width of its column.
+        ui.add_sized([NAME, ui.spacing().interact_size.y], edit)
+    })
+    .on_hover_text(if wrong {
         tr("Give every colour a name of its own")
     } else {
         tr("Renaming keeps the tokens and arcs of it")

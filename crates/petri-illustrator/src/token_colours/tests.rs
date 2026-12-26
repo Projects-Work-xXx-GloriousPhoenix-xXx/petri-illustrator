@@ -151,3 +151,18 @@ fn the_switch_hides_colours_and_makes_the_tokens_plain() {
     assert_eq!(app.net.places, net.places);
     assert!(app.colours_shown());
 }
+
+#[test]
+fn every_colour_of_many_has_a_part_of_the_ring() {
+    let dots = [1, u64::MAX, 40, 0].map(|tokens| Dot {
+        color: None,
+        tokens,
+    });
+    let shares = ring::shares(&dots);
+    assert!((shares.iter().sum::<f32>() - 1.0).abs() < 1e-3);
+    assert!(shares.iter().all(|&s| s >= 0.049));
+    assert!(shares[1] > 0.7);
+    // However many there are, the parts make one ring.
+    let many = [dots[0]; 40];
+    assert!((ring::shares(&many).iter().sum::<f32>() - 1.0).abs() < 1e-3);
+}

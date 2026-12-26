@@ -2,6 +2,7 @@
 
 use crate::canvas::Transform;
 use crate::colors_ui::shown;
+use crate::geometry::PLACE_RADIUS;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Shape, Stroke, Vec2};
 use petri_core::{Arc, Rgb, TokenColour};
 
@@ -29,7 +30,8 @@ pub(super) fn in_order<T: Copy>(
         .collect()
 }
 
-/// One token. A coloured one has a thin outline, so that it is seen on any background.
+/// One token. A coloured one has a thin outline, so that it is seen on any background; with it,
+/// it is as large as a plain one.
 pub(crate) fn paint_dot(
     painter: &egui::Painter,
     at: Pos2,
@@ -40,8 +42,8 @@ pub(crate) fn paint_dot(
     match color {
         None => painter.circle_filled(at, radius, ink),
         Some(color) => {
-            let edge = Stroke::new((radius * 0.25).max(0.5), ink);
-            painter.circle(at, radius, shown(color), edge)
+            let edge = Stroke::new((radius * 0.2).max(0.5), ink);
+            painter.circle(at, radius - edge.width / 2.0, shown(color), edge)
         }
     };
 }
@@ -125,26 +127,20 @@ pub(crate) fn draw_place_tokens(
         painter.text(center, Align2::CENTER_CENTER, text, font, ink);
         return;
     }
-    // A line for each colour, if they fit; else all together under the colours there are.
+    // A line for each colour, if they fit; else all together in a ring of their shares.
     if dots.len() > 3 {
-        #[allow(clippy::cast_precision_loss)]
-        let half = (dots.len() - 1) as f32 / 2.0;
-        let step = (22.0 / dots.len() as f32).min(6.0);
-        for (i, dot) in dots.iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let x = (i as f32 - half) * step;
-            let at = center + Vec2::new(x, 6.5) * tf.view.zoom;
-            paint_dot(painter, at, tf.scale(2.2), dot.color, ink);
-        }
-        let at = center - Vec2::new(0.0, 3.5) * tf.view.zoom;
+        let (radius, width) = (tf.scale(PLACE_RADIUS - 4.0), tf.scale(3.2));
+        super::ring::paint_ring(painter, center, radius, width, &dots, ink);
         let text = crate::numbers::compact(total);
         let size = match text.chars().count() {
-            0..=4 => 11.0,
-            5 => 9.0,
-            _ => 8.0,
+            0..=2 => 12.0,
+            3 => 10.5,
+            4 => 9.0,
+            5 => 7.5,
+            _ => 6.5,
         };
-        let font = FontId::proportional(tf.scale(size).clamp(6.0, 26.0));
-        painter.text(at, Align2::CENTER_CENTER, text, font, ink);
+        let font = FontId::proportional(tf.scale(size).clamp(5.0, 26.0));
+        painter.text(center, Align2::CENTER_CENTER, text, font, ink);
         return;
     }
     let (size, line, room) = match dots.len() {
@@ -320,10 +316,11 @@ pub(super) fn paint_any(
             points.extend((0..=STEPS).map(|k| {
                 #[allow(clippy::cast_precision_loss)]
                 let angle = from + sector * k as f32 / STEPS as f32;
-                at + Vec2::angled(angle) * radius
+                at + Vec2::angled(angle) * (radius * 0.95)
             }));
             painter.add(Shape::convex_polygon(points, fill, Stroke::NONE));
         }
     }
-    painter.circle_stroke(at, radius, Stroke::new((radius * 0.25).max(0.5), ink));
+    let edge = Stroke::new((radius * 0.2).max(0.5), ink);
+    painter.circle_stroke(at, radius - edge.width / 2.0, edge);
 }
