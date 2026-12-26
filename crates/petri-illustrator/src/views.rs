@@ -165,17 +165,11 @@ fn in_order(views: &[View]) -> Vec<View> {
         .collect()
 }
 
-/// Makes `net`, just read or made, say which views it has, and show one of them: the folded one
-/// first, as a model opens with its objects.
+/// Makes `net`, just read or made, say which views it has, and show the most general one:
+/// the folded one, or else that of the objects, or else the net.
 pub(crate) fn settle_views(net: &mut Net) {
     let views = net.views_made();
-    let wanted = if views.contains(&View::Folded) {
-        View::Folded
-    } else if views.contains(&net.view) {
-        net.view
-    } else {
-        views[0]
-    };
+    let wanted = views.last().copied().unwrap_or(net.view);
     let plain = views == [View::Net]
         && diagram::nodes(net).all(|n| layouts(net, n).net.is_none())
         && net.arcs.iter().all(|a| a.bends.net.is_none());
@@ -350,9 +344,9 @@ pub(crate) fn settle(net: &mut Net, fresh: &[ObjectId]) {
     }
 }
 
-/// The frames, titles and all, of the objects at the top level, and the nodes in no object, in the
-/// view of the objects, which `net` shows.
-fn frames_and_nodes(net: &Net) -> Vec<(Option<ObjectId>, Vec<Node>, Rect)> {
+/// The frames, titles and all, or the boxes of the objects at the top level, and the nodes in no
+/// object, in the view shown (the view of the net has only nodes).
+pub(crate) fn frames_and_nodes(net: &Net) -> Vec<(Option<ObjectId>, Vec<Node>, Rect)> {
     let frames = (diagram::frames(net).into_iter())
         .filter(|f| net.objects[f.object.0 as usize].parent.is_none())
         .map(|f| {
@@ -510,6 +504,20 @@ fn nearest_clear(clear: impl Fn(Vec2) -> bool) -> Option<Vec2> {
 pub(crate) fn in_view(net: &Net, view: View) -> Net {
     let mut copy = net.clone();
     show(&mut copy, view);
+    copy
+}
+
+/// `net` with all its layouts kept and its most general view shown: the same whichever view `net`
+/// shows, so two of them tell whether anything but the view shown differs.
+pub(crate) fn whichever_shown(net: &Net) -> Net {
+    let mut copy = net.clone();
+    // What is shown may have moved since it was kept.
+    follow_references(&mut copy);
+    store(&mut copy);
+    for view in net.views_made() {
+        show(&mut copy, view);
+    }
+    store(&mut copy);
     copy
 }
 
@@ -850,5 +858,59 @@ mod tests {
         let again = net.clone();
         settle_views(&mut net);
         assert_eq!(net, again);
+    }
+
+    #[test]
+    fn a_net_opens_in_its_most_general_view() {
+        for (views, shown) in [
+            (vec![View::Net, View::Objects], View::Objects),
+            (vec![View::Objects, View::Folded], View::Folded),
+            (View::ALL.to_vec(), View::Folded),
+            (vec![View::Objects], View::Objects),
+        ] {
+            for left in views.clone() {
+                let (mut net, ..) = model();
+                net.views.clone_from(&views);
+                show(&mut net, left);
+                settle_views(&mut net);
+                assert_eq!(net.view, shown, "{views:?} left in {left:?}");
+            }
+        }
+        let mut plain = Net::new("plain");
+        add_place(&mut plain, Pos2::ZERO);
+        settle_views(&mut plain);
+        assert_eq!(plain.view, View::Net);
+    }
+
+    #[test]
+    fn only_looking_at_the_views_is_no_change() {
+        let (mut net, queue, serve, _, _) = model();
+        // A node in no object has a place of its own in each view.
+        add_place(&mut net, Pos2::new(0.0, 300.0));
+        net.views = View::ALL.to_vec();
+        let mut app = crate::app::App::default();
+        app.load_new(net);
+        assert!(!app.unsaved());
+        for view in [View::Net, View::Objects, View::Folded, View::Net] {
+            app.show_view(view);
+            assert!(!app.unsaved(), "{view:?}");
+        }
+        for (view, node) in [
+            (View::Net, queue),
+            (View::Objects, serve),
+            (View::Folded, Node::Place(petri_core::PlaceId(2))),
+        ] {
+            app.show_view(view);
+            let at = node.position(&app.net);
+            node.set_position(&mut app.net, at + Vec2::new(0.0, 40.0));
+            assert!(app.unsaved(), "{view:?}");
+            app.show_view(View::Objects);
+            assert!(app.unsaved(), "seen from another view too");
+            app.show_view(view);
+            node.set_position(&mut app.net, at);
+            assert!(!app.unsaved(), "{view:?} put back");
+        }
+        app.net.places[0].initial_tokens += 1;
+        assert!(app.unsaved());
     }
 }

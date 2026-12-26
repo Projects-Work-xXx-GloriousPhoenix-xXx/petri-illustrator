@@ -158,7 +158,7 @@ fn tools() -> Vec<Tool> {
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
-- add_view {view}: adds a view the document does not have, starting from the layout shown, and shows it. The user chooses the views of a document: add one only when they asked for it. A document with only the net view is a plain Petri net: it can have no objects, references or templates until the objects view is added. remove_view {view}: takes a view out with its layout.\n\
+- add_view {view}: adds a view the document does not have, starting from the layout shown, and shows it. The user chooses the views of a document: add one only when they asked for it. A document with only the net view is a plain Petri net: it can have no objects, references or templates until the objects view is added. remove_view {view}: takes a view out with its layout. take_layout {view}: lays a view out anew from another one and shows it: folded from objects (boxes in the same arrangement, in line, close), objects from folded (each object opens where its box is, spread so that frames stay apart), net from objects (each object keeps its shape, without the room between). Lines bent by hand there are straightened; the other views stay. A good start for a view, then look and move what needs it.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?, count?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
@@ -1479,7 +1479,7 @@ fn apply(
             }
             batch.remember(op, Item::Place(r.0 as usize))?;
         }
-        what @ ("show_view" | "add_view" | "remove_view") => {
+        what @ ("show_view" | "add_view" | "remove_view" | "take_layout") => {
             let name = required(op, "view")?;
             let view = petri_core::View::named(name)
                 .ok_or_else(|| format!("unknown view `{name}`: net, objects or folded"))?;
@@ -1502,6 +1502,15 @@ fn apply(
                     }
                 }
                 _ if !net.has_view(view) => return Err(missing_view(name)),
+                "take_layout" => {
+                    if !crate::view_layouts::take(net, view) {
+                        return Err(format!(
+                            "the {name} view takes its layout from the {} view of a net with \
+                             Petri objects, and this net has none",
+                            crate::view_layouts::source(view).name()
+                        ));
+                    }
+                }
                 _ => crate::views::show(net, view),
             }
         }
