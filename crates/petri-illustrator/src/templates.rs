@@ -717,6 +717,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
 
     // The view of the net has a layout of its own: the template sets only where new nodes go.
     let keep = net.view == petri_core::View::Net;
+    let made = net.views_made();
     for (&s, &t) in &counterpart {
         let at = if keep && !created.contains(&t) {
             t.position(net)
@@ -764,7 +765,13 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 transition.name.clone_from(&from.name);
                 transition.priority = from.priority;
                 transition.label = from.label;
-                transition.orientation = turn.orientation(from.orientation);
+                let bar = turn.orientation(from.orientation);
+                if created.contains(&Node::Transition(t)) {
+                    transition.orientation = bar;
+                } else {
+                    // The view of the net keeps its own.
+                    transition.set_turn(petri_core::View::Objects, &made, bar);
+                }
                 transition.delay = from.delay.clone();
                 transition.channels = from.channels;
                 transition.probability = from.probability;
@@ -1454,6 +1461,8 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
     }
     for t in &mut pattern.transitions {
         t.position = [t.position[0] - center.x, t.position[1] - center.y];
+        t.layouts.net_turn = None;
+        t.layouts.folded_turn = None;
     }
     for arc in &mut pattern.arcs {
         arc.bends.net = None;

@@ -153,7 +153,7 @@ impl Node {
             Self::Place(_) => NodeShape::place(self.position(net)),
             Self::Transition(id) => NodeShape::transition_with(
                 self.position(net),
-                net.transitions[id.0 as usize].orientation,
+                net.transitions[id.0 as usize].turn(net.view),
             ),
         }
     }
@@ -1236,6 +1236,8 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
             position: shifted(transition.position),
             layouts: petri_core::Layouts {
                 net_label: transition.layouts.net_label,
+                net_turn: transition.layouts.net_turn,
+                folded_turn: transition.layouts.folded_turn,
                 ..petri_core::Layouts::default()
             },
             object,

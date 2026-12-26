@@ -99,6 +99,11 @@ pub(crate) fn add(net: &mut Net, view: View) {
             }
         }
         views.push(view);
+        let shown = net.view;
+        for t in &mut net.transitions {
+            let turn = t.turn(shown);
+            t.set_turn(view, &views, turn);
+        }
     }
     net.views = in_order(&views);
     show(net, view);
@@ -119,6 +124,11 @@ pub(crate) fn remove(net: &mut Net, view: View) -> bool {
             views[0]
         };
         show(net, next);
+    }
+    for t in &mut net.transitions {
+        // Without the view taken out, which goes as one that is left.
+        let turn = t.turn(views[0]);
+        t.set_turn(views[0], &views, turn);
     }
     net.views = views;
     let all: Vec<Node> = diagram::nodes(net).collect();

@@ -238,6 +238,13 @@ pub struct Layouts {
     /// Where its name is drawn in the view of the net, if not as in the others.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net_label: Option<LabelPosition>,
+    /// How a transition's bar is drawn in the view of the net, if not as in that of the objects
+    /// (see [`Transition::turn`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_turn: Option<Orientation>,
+    /// How it is drawn in the folded view, if not as in that of the objects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folded_turn: Option<Orientation>,
 }
 
 impl Layouts {
@@ -504,7 +511,8 @@ pub struct Transition {
     /// Where its name is drawn.
     #[serde(default)]
     pub label: LabelPosition,
-    /// Whether the bar stands or lies.
+    /// Whether the bar stands or lies, in the view of the objects; the others may have it
+    /// otherwise (see [`Transition::turn`]).
     #[serde(default)]
     pub orientation: Orientation,
     /// How long a firing takes.
@@ -529,6 +537,40 @@ pub struct Transition {
     /// Fields bound to symbols (see [`Net::apply_symbols`]).
     #[serde(default, skip_serializing_if = "TransitionSymbols::is_empty")]
     pub symbols: TransitionSymbols,
+}
+
+impl Transition {
+    /// How its bar is drawn in `view`.
+    #[must_use]
+    pub fn turn(&self, view: View) -> Orientation {
+        match view {
+            View::Net => self.layouts.net_turn,
+            View::Objects => None,
+            View::Folded => self.layouts.folded_turn,
+        }
+        .unwrap_or(self.orientation)
+    }
+
+    /// Changes how its bar is drawn in `view` only: in the other views the net has (`made`, see
+    /// [`Net::views_made`]) it stays as it is.
+    pub fn set_turn(&mut self, view: View, made: &[View], orientation: Orientation) {
+        // A view the net does not have goes along with that of the objects, or this one.
+        let now = |v: View, otherwise: Orientation| {
+            if v == view {
+                orientation
+            } else if made.contains(&v) {
+                self.turn(v)
+            } else {
+                otherwise
+            }
+        };
+        let objects = now(View::Objects, orientation);
+        let (net, folded) = (now(View::Net, objects), now(View::Folded, objects));
+        self.orientation = objects;
+        self.layouts.net_turn = (net != objects).then_some(net);
+        // In an object it is not drawn in the folded view.
+        self.layouts.folded_turn = (folded != objects && self.object.is_none()).then_some(folded);
+    }
 }
 
 fn one() -> f64 {
@@ -1766,5 +1808,24 @@ mod tests {
         net.views = vec![View::Net];
         assert_eq!(net.views_made(), [View::Net, View::Objects]);
         assert!(!net.has_view(View::Folded));
+    }
+
+    #[test]
+    fn a_transition_is_turned_in_one_view_only() {
+        let mut net = Net::new("turns");
+        let t = net.add_transition("T", 0);
+        let t = &mut net.transitions[t.0 as usize];
+        let turns = |t: &Transition| View::ALL.map(|v| t.turn(v));
+        let (up, flat) = (Orientation::Vertical, Orientation::Horizontal);
+        t.set_turn(View::Objects, &View::ALL, flat);
+        assert_eq!(turns(t), [up, flat, up]);
+        t.set_turn(View::Net, &View::ALL, flat);
+        assert_eq!(turns(t), [flat, flat, up]);
+        t.set_turn(View::Folded, &View::ALL, flat);
+        assert!(t.layouts.is_empty(), "nothing kept where all are alike");
+        // Views the net does not have go along.
+        t.set_turn(View::Net, &[View::Net], up);
+        assert_eq!(turns(t), [up; 3]);
+        assert!(t.layouts.is_empty());
     }
 }

@@ -999,13 +999,15 @@ impl App {
         if self.mode != Mode::Edit {
             return;
         }
+        let (view, made) = (self.net.view, self.net.views_made());
         for item in &self.selection {
             if let Selection::Node(Node::Transition(id)) = *item {
-                let orientation = &mut self.net.transitions[id.0 as usize].orientation;
-                *orientation = match orientation {
+                let transition = &mut self.net.transitions[id.0 as usize];
+                let turned = match transition.turn(view) {
                     Orientation::Vertical => Orientation::Horizontal,
                     Orientation::Horizontal => Orientation::Vertical,
                 };
+                transition.set_turn(view, &made, turned);
             }
         }
     }
@@ -1749,7 +1751,7 @@ impl App {
             Selection::Node(Node::Transition(id)) => {
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
-                let view = self.net.view;
+                let (view, made) = (self.net.view, self.net.views_made());
                 let transition = &mut self.net.transitions[id.0 as usize];
                 properties_ui::header(ui, tr("Transition"), &transition.name, paint_transition);
                 let symbols = &mut transition.symbols;
@@ -1834,20 +1836,17 @@ impl App {
                     view_label_picker(ui, view, &mut transition.label, &mut transition.layouts);
                     ui.end_row();
                     ui.label(tr("Orientation")).on_hover_text(tr(
-                        "Standing or lying bar (R turns the selected transition)",
+                        "Standing or lying bar in this view (R turns the selected transition)",
                     ));
+                    let was = transition.turn(view);
+                    let mut turn = was;
                     ui.horizontal(|ui| {
-                        ui.selectable_value(
-                            &mut transition.orientation,
-                            Orientation::Vertical,
-                            tr("Vertical"),
-                        );
-                        ui.selectable_value(
-                            &mut transition.orientation,
-                            Orientation::Horizontal,
-                            tr("Horizontal"),
-                        );
+                        ui.selectable_value(&mut turn, Orientation::Vertical, tr("Vertical"));
+                        ui.selectable_value(&mut turn, Orientation::Horizontal, tr("Horizontal"));
                     });
+                    if turn != was {
+                        transition.set_turn(view, &made, turn);
+                    }
                     ui.end_row();
                 });
                 ui.add_space(6.0);

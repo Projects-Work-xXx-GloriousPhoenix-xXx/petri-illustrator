@@ -39,6 +39,14 @@ pub(crate) fn take(net: &mut Net, view: View) -> bool {
     }
     let from = views::in_view(net, source(view));
     views::show(net, view);
+    let made = net.views_made();
+    for t in &mut net.transitions {
+        // Where it is drawn in both.
+        if view == View::Net || t.object.is_none() {
+            let turn = t.turn(from.view);
+            t.set_turn(view, &made, turn);
+        }
+    }
     let apart = |net: &Net, a: &petri_core::Arc| {
         Node::Place(net.resolve(a.place)).position(net)
             - Node::Transition(a.transition).position(net)
@@ -426,5 +434,16 @@ mod tests {
         net.views = vec![View::Objects];
         assert!(!take(&mut net, View::Folded) && !take(&mut net, View::Objects));
         assert_eq!(net.view, View::Objects);
+    }
+
+    #[test]
+    fn a_view_laid_out_from_another_turns_its_transitions_alike() {
+        use petri_core::Orientation;
+        let (mut net, _) = model();
+        let made = net.views_made();
+        net.transitions[0].set_turn(View::Objects, &made, Orientation::Horizontal);
+        assert_eq!(net.transitions[0].turn(View::Net), Orientation::Vertical);
+        assert!(take(&mut net, View::Net));
+        assert_eq!(net.transitions[0].turn(View::Net), Orientation::Horizontal);
     }
 }

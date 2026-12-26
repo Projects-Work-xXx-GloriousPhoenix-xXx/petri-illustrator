@@ -59,7 +59,7 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Move | Drag a selected node: the whole selection moves (snaps to the grid, hold `Alt` to move freely) |
 | Copy, cut, paste, duplicate | `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (pastes under the pointer, also between two windows), `Ctrl+D`; taken names get the next free number |
 | Change names, tokens, priority, weight, arc kind | Panel on the right, for the selected item |
-| Turn a transition (standing / lying bar) | `R`, or *Orientation* in the panel |
+| Turn a transition (standing / lying bar) | `R`, or *Orientation* in the panel; in the view shown, the others keep theirs |
 | Reverse an arc | `R` with only arcs selected, or *Reverse arc* in the panel; the reversed arc is standard |
 | Tokens and weights by keys | `+` and `-`: a token more or less in the selected places; with only arcs selected, one more or less in their weight |
 | Change an output arc into an input arc (to give it a kind) | *Reverse arc* in the panel |

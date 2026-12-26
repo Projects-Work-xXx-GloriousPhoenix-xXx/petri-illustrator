@@ -797,11 +797,26 @@ pub(crate) fn reset_size(net: &mut Net, object: ObjectId) {
 /// After the box of `object` changed from `before` to `after`: moves it to have its top left corner
 /// at `corner`, and its ports with a chosen spot back to where they were.
 fn keep_corner(net: &mut Net, object: ObjectId, before: Rect, after: Rect, corner: Pos2) {
-    let by = corner - after.min;
-    if by != Vec2::ZERO {
+    let shift = |net: &mut Net, by: Vec2| {
         for n in diagram::nodes_within(net, object) {
             let at = n.position(net) + by;
             n.set_position(net, at);
+        }
+    };
+    let by = corner - after.min;
+    if by != Vec2::ZERO {
+        shift(net, by);
+        // Halves of the grid round away from zero, so past it a box may land a square off: then
+        // its middle goes just off the half.
+        let now = (diagram::frames(net).iter())
+            .find(|f| f.object == object && f.collapsed)
+            .map_or(corner, |f| f.rect.min);
+        let off = corner - now;
+        if off != Vec2::ZERO {
+            shift(
+                net,
+                Vec2::new(off.x.clamp(-1.0, 1.0), off.y.clamp(-1.0, 1.0)),
+            );
         }
     }
     let moved = after.center() + by - before.center();
@@ -1223,5 +1238,24 @@ mod tests {
         let from_end = [Pos2::new(100.0, 0.0), Pos2::new(50.0, 80.0)];
         let out = with_hops(&[&flat, &from_end]);
         assert!(out.iter().all(|l| l.arcs.is_empty()));
+    }
+
+    #[test]
+    fn a_stretched_box_keeps_its_corner_on_either_side_of_zero() {
+        for k in -8_i16..8 {
+            let mut net = Net::new("corner");
+            let at = 10.0 * f32::from(k);
+            let t = diagram::add_transition(&mut net, Pos2::new(at, at));
+            let o = diagram::make_object(&mut net, &[t]);
+            net.objects[o.0 as usize].collapsed = true;
+            net.view = View::Folded;
+            let area = |net: &Net| diagram::frames(net)[0].rect;
+            let before = area(&net);
+            let size = Vec2::new(300.0, 160.0);
+            resize(&mut net, o, [1, 1], before.min + size);
+            assert_eq!(area(&net), Rect::from_min_size(before.min, size), "{at}");
+            reset_size(&mut net, o);
+            assert_eq!(area(&net), before, "{at}");
+        }
     }
 }
