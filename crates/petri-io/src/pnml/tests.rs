@@ -89,14 +89,7 @@ fn round_trip_keeps_the_condition_to_wind_to() {
     let t = net.add_transition("serve", 0);
     net.transitions[t.0 as usize].object = Some(o);
     net.add_transition("other", 0);
-    let test = |what, sign, value| {
-        Condition::Test(Test {
-            what,
-            sign,
-            value,
-            ..Test::default()
-        })
-    };
+    let test = |what, sign, value| Condition::Test(Test::new(what, sign, value));
     net.stop_when = Group {
         any: false,
         of: vec![
@@ -115,7 +108,7 @@ fn round_trip_keeps_the_condition_to_wind_to() {
     assert_eq!(back.warnings, Vec::<String>::new());
     let mut seen = Vec::new();
     back.net.stop_when.each(&mut |test| {
-        seen.push(match test.what {
+        seen.push(match test.left.what {
             Quantity::Tokens(p) => back.net.places[p.0 as usize].name.clone(),
             Quantity::Ended(t) => back.net.transitions[t.0 as usize].name.clone(),
             other => format!("{other:?} {} {}", test.sign.symbol(), test.value),
@@ -171,7 +164,7 @@ fn round_trip_keeps_probabilities_and_parameters() {
 
 #[test]
 fn round_trip_keeps_coloured_tokens() {
-    use petri_core::{ColourValues, Condition, Delay, Quantity, Rgb, Test, TokenColour};
+    use petri_core::{ColourValues, Condition, Delay, Measure, Quantity, Rgb, Test, TokenColour};
     let mut net = Net::new("n");
     for name in ["red <&>", "blue"] {
         net.colours.push(TokenColour {
@@ -197,8 +190,11 @@ fn round_trip_keeps_coloured_tokens() {
     net.arcs[1].colours.of = [("blue".into(), -1)].into();
     net.arcs[2].colours.of = [("red <&>".into(), 1)].into();
     net.stop_when.of = vec![Condition::Test(Test {
-        what: Quantity::Tokens(p),
-        colour: petri_core::OfColour::Colour("red <&>".into()),
+        left: Measure {
+            what: Quantity::Tokens(p),
+            colour: petri_core::OfColour::Colour("red <&>".into()),
+        },
+        than: Some(Measure::new(Quantity::Firing(t))),
         ..Test::default()
     })];
     net.validate(&petri_core::ArcKindRegistry::with_builtins())

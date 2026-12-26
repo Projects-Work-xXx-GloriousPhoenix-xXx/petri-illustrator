@@ -368,6 +368,8 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
                         .map_or(Quantity::Unset, |&p| Quantity::Tokens(p)),
                     Quantity::Ended(t) => (transition_ids.get(format!("t{}", t.0).as_str()))
                         .map_or(Quantity::Unset, |&t| Quantity::Ended(t)),
+                    Quantity::Firing(t) => (transition_ids.get(format!("t{}", t.0).as_str()))
+                        .map_or(Quantity::Unset, |&t| Quantity::Firing(t)),
                     other => other,
                 });
                 net.stop_when = condition;

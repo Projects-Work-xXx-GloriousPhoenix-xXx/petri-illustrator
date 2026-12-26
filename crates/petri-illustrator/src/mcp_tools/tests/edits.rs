@@ -400,6 +400,27 @@ fn coloured_tokens_are_built_run_and_read() {
         .unwrap();
         assert_eq!(run["until"]["at"], 3.0, "{run}");
     }
+    // Red ones there are as many as blue ones, while one is served.
+    let until = json!({ "all": [
+        { "what": "tokens", "of": "p1", "colour": "red", "is": ">=",
+          "than": { "what": "tokens", "of": "p1", "colour": "blue" } },
+        { "what": "firing", "of": "t0", "is": "=", "value": 1 },
+        { "what": "time", "is": ">=", "value": 2 },
+    ] });
+    let run = call(
+        &mut app,
+        "simulate_model",
+        json!({ "time": 9, "until": until }),
+    )
+    .unwrap();
+    assert_eq!(run["until"]["at"], 3.0, "{run}");
+    let wrong = json!({ "what": "time", "is": ">=", "than": { "what": "tokens", "of": "p1" } });
+    let wrong = call(
+        &mut app,
+        "simulate_model",
+        json!({ "time": 9, "until": wrong }),
+    );
+    assert!(wrong.unwrap_err().contains("time"));
     let wrong = json!({ "what": "tokens", "of": "p1", "colour": "green", "is": "=", "value": 1 });
     let wrong = call(
         &mut app,

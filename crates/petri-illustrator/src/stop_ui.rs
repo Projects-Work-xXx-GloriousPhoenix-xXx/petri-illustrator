@@ -1,118 +1,16 @@
 //! The condition a run is wound on to: its editor in the panel of the Simulation mode.
 
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 use eframe::egui::{self, Stroke, Vec2};
-use petri_core::{
-    Condition, Direction, Group, Net, OfColour, PlaceId, Quantity, Sign, Test, TokenColour,
-    TransitionId,
-};
+use petri_core::{Condition, Group, Measure, Net, Quantity, Sign, Test};
 
-use crate::token_colours::choose_of_colour;
+mod choices;
+use choices::Choices;
 
 use crate::tools_ui::{
     action_button, dropdown, field, number, paint_cross, paint_step, quiet_button, quiet_icon,
     section_heading,
 };
-use crate::tree_ui::names;
-
-/// What can be chosen in a comparison, with what it is called.
-struct Choices {
-    places: Vec<(PlaceId, String)>,
-    transitions: Vec<(TransitionId, String)>,
-    colours: Vec<TokenColour>,
-    /// The transitions that fire with tokens of one colour or another.
-    of_colours: Vec<TransitionId>,
-}
-
-fn id(i: usize) -> u32 {
-    u32::try_from(i).unwrap_or(u32::MAX)
-}
-
-impl Choices {
-    fn new(net: &Net) -> Self {
-        let places: Vec<PlaceId> = (0..net.places.len())
-            .filter(|&i| net.places[i].reference.is_none())
-            .map(|i| PlaceId(id(i)))
-            .collect();
-        let place_names = names(
-            places
-                .iter()
-                .map(|&p| net.place_name(p).to_owned())
-                .collect(),
-            places
-                .iter()
-                .map(|&p| net.qualified_place_name(p))
-                .collect(),
-        );
-        let transitions: Vec<TransitionId> = (0..net.transitions.len())
-            .map(|i| TransitionId(id(i)))
-            .collect();
-        let transition_names = names(
-            net.transitions.iter().map(|t| t.name.clone()).collect(),
-            transitions
-                .iter()
-                .map(|&t| net.qualified_transition_name(t))
-                .collect(),
-        );
-        let of_colours = (net.arcs.iter())
-            .filter(|a| a.direction == Direction::Input && a.colours.any)
-            .map(|a| a.transition)
-            .collect();
-        Self {
-            colours: net.colours.clone(),
-            of_colours,
-            places: places.into_iter().zip(place_names).collect(),
-            transitions: transitions.into_iter().zip(transition_names).collect(),
-        }
-    }
-
-    fn name(&self, what: Quantity) -> String {
-        let found = match what {
-            Quantity::Unset => None,
-            Quantity::Time => return tr("Time").to_owned(),
-            Quantity::Tokens(p) => (self.places.iter())
-                .find(|(id, _)| *id == p)
-                .map(|(_, name)| name.clone()),
-            Quantity::Ended(t) => (self.transitions.iter())
-                .find(|(id, _)| *id == t)
-                .map(|(_, name)| trf!("{name}: ended", name)),
-        };
-        found.unwrap_or_else(|| tr("Choose…").to_owned())
-    }
-
-    /// Whether `what` may be asked of one colour.
-    fn by_colour(&self, what: Quantity) -> bool {
-        !self.colours.is_empty()
-            && match what {
-                Quantity::Tokens(_) => true,
-                Quantity::Ended(t) => self.of_colours.contains(&t),
-                Quantity::Unset | Quantity::Time => false,
-            }
-    }
-
-    fn pick(&self, ui: &mut egui::Ui, salt: egui::Id, what: &mut Quantity) {
-        field(ui, |ui| {
-            dropdown(salt)
-                .width(112.0)
-                .truncate()
-                .selected_text(self.name(*what))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(what, Quantity::Time, tr("Time"));
-                    ui.weak(tr("Tokens in a place"));
-                    for (p, name) in &self.places {
-                        ui.selectable_value(what, Quantity::Tokens(*p), name);
-                    }
-                    ui.weak(tr("Ended firings of a transition"));
-                    for (t, name) in &self.transitions {
-                        let text = trf!("{name}: ended", name);
-                        ui.selectable_value(what, Quantity::Ended(*t), text);
-                    }
-                })
-                .response
-                .on_hover_text(self.name(*what));
-        });
-    }
-}
 
 /// `condition` with reference places replaced by the places they stand for.
 pub(crate) fn resolved(net: &Net) -> Group {
@@ -144,13 +42,28 @@ fn lamp(ui: &mut egui::Ui, on: Option<bool>) {
     });
 }
 
+/// The number a comparison is with.
+fn amount(ui: &mut egui::Ui, test: &mut Test) {
+    let whole = test.left.what != Quantity::Time;
+    if whole && test.left.what != Quantity::Unset {
+        test.value = test.value.round();
+    }
+    let value = egui::DragValue::new(&mut test.value).range(0.0..=f64::MAX);
+    let value = if whole {
+        (value.speed(0.1).max_decimals(0)).custom_parser(crate::numbers::parse_count)
+    } else {
+        value.speed(1.0)
+    };
+    number(ui, value);
+}
+
 /// The rows of `group`; `value` gives the quantities in a run.
 fn rows(
     ui: &mut egui::Ui,
     salt: egui::Id,
     group: &mut Group,
     choices: &Choices,
-    value: Option<&dyn Fn(&Test) -> f64>,
+    value: Option<&dyn Fn(&Measure) -> f64>,
 ) {
     let mut gone = None;
     for (i, condition) in group.of.iter_mut().enumerate() {
@@ -161,13 +74,7 @@ fn rows(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     lamp(ui, on);
-                    choices.pick(ui, salt.with("what"), &mut test.what);
-                    if choices.by_colour(test.what) {
-                        let salt = salt.with("colour");
-                        choose_of_colour(ui, salt, &mut test.colour, &choices.colours);
-                    } else {
-                        test.colour = OfColour::All;
-                    }
+                    choices.pick(ui, salt.with("what"), &mut test.left);
                     field(ui, |ui| {
                         dropdown(salt.with("sign"))
                             .width(40.0)
@@ -178,21 +85,27 @@ fn rows(
                                 }
                             });
                     });
-                    let whole = test.what != Quantity::Time;
-                    if whole && test.what != Quantity::Unset {
-                        test.value = test.value.round();
+                    if test.left.what == Quantity::Time {
+                        test.than = None;
                     }
-                    let mut value = egui::DragValue::new(&mut test.value).range(0.0..=f64::MAX);
-                    value = if whole {
-                        value.speed(0.1).max_decimals(0)
-                    } else {
-                        value.speed(1.0)
-                    };
-                    number(ui, value);
+                    if test.than.is_none() {
+                        amount(ui, test);
+                        if test.left.what != Quantity::Time {
+                            choices.pick_other(ui, salt.with("than"), &mut test.than);
+                        }
+                    }
                     if quiet_icon(ui, paint_cross, tr("Remove")).clicked() {
                         gone = Some(i);
                     }
                 });
+                if test.than.is_some() {
+                    // On a line of its own: names may be long.
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.add_space(24.0);
+                        choices.pick_other(ui, salt.with("than"), &mut test.than);
+                    });
+                }
             }
             Condition::Group(inner) => {
                 ui.horizontal(|ui| {
@@ -256,7 +169,7 @@ fn joined(ui: &mut egui::Ui, salt: egui::Id, any: &mut bool) {
 pub(crate) fn editor(
     ui: &mut egui::Ui,
     net: &mut Net,
-    value: Option<&dyn Fn(&Test) -> f64>,
+    value: Option<&dyn Fn(&Measure) -> f64>,
     running: bool,
 ) -> bool {
     section_heading(
@@ -264,7 +177,7 @@ pub(crate) fn editor(
         tr("Wind to a condition"),
         tr(
             "Runs at full speed and stops as soon as the condition comes true: tokens in places, \
-             ended firings of transitions, the time. States that last no time count too. Wind \
+             firings of transitions ended or in progress, the time. States that last no time count too. Wind \
              again to go to the next time it comes true",
         ),
     );
@@ -298,6 +211,7 @@ pub(crate) fn editor(
 mod tests {
     use super::*;
     use crate::app::{App, Mode};
+    use petri_core::{PlaceId, TransitionId};
 
     /// A generator with a counter: a token more in `done` every time unit.
     #[test]
@@ -310,14 +224,7 @@ mod tests {
         app.net.add_output(make, done, 1);
         app.set_mode(Mode::Simulate);
         app.sim.end = 10.0;
-        let row = |what, sign, value| {
-            Condition::Test(Test {
-                what,
-                sign,
-                value,
-                ..Test::default()
-            })
-        };
+        let row = |what, sign, value| Condition::Test(Test::new(what, sign, value));
         app.net.stop_when.of = vec![row(Quantity::Tokens(done), Sign::AtLeast, 3.0)];
         let registry = petri_core::ArcKindRegistry::with_builtins();
         let wind = |app: &mut App| {
@@ -349,16 +256,16 @@ mod tests {
         let ctx = egui::Context::default();
         let mut net = Net::new("n");
         net.add_place("P", 0);
+        net.add_transition("T", 0);
         let inner = Group {
             any: true,
             of: vec![Condition::Test(Test::default())],
         };
         net.stop_when.of = vec![
+            Condition::Test(Test::new(Quantity::Tokens(PlaceId(0)), Sign::Equal, 2.0)),
             Condition::Test(Test {
-                what: Quantity::Tokens(PlaceId(0)),
-                sign: Sign::Equal,
-                value: 2.0,
-                ..Test::default()
+                than: Some(Measure::new(Quantity::Firing(TransitionId(0)))),
+                ..Test::new(Quantity::Tokens(PlaceId(0)), Sign::Less, 0.0)
             }),
             Condition::Group(inner),
         ];

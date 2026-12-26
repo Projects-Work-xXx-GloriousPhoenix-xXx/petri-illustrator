@@ -6,19 +6,12 @@ mod copies;
 
 use super::{EventKind, SimError, Simulation, Sought};
 use petri_core::{
-    ArcKindRegistry, Condition, Delay, Error, Group, Net, PlaceId, Quantity, Sign, Test,
+    ArcKindRegistry, Condition, Delay, Error, Group, Measure, Net, PlaceId, Quantity, Sign, Test,
     TransitionId,
 };
 
 fn all(tests: &[(Quantity, Sign, f64)]) -> Group {
-    let test = |&(what, sign, value)| {
-        Condition::Test(Test {
-            what,
-            sign,
-            value,
-            ..Test::default()
-        })
-    };
+    let test = |&(what, sign, value)| Condition::Test(Test::new(what, sign, value));
     Group {
         any: false,
         of: tests.iter().map(test).collect(),
@@ -63,13 +56,7 @@ fn a_run_stops_where_a_condition_comes_true() {
     );
     let never = all(&[(Quantity::Tokens(PlaceId(1)), Sign::AtLeast, 2.0)]);
     assert_eq!(seek(&never, 30.0, false), (Sought::End, 30.0));
-    assert_eq!(
-        run.quantity(&Test {
-            what: Quantity::Ended(t1),
-            ..Test::default()
-        }),
-        6.0
-    );
+    assert_eq!(run.quantity(&Measure::new(Quantity::Ended(t1))), 6.0);
 }
 
 /// Looking for a condition changes nothing in what happens.

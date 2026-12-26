@@ -3,8 +3,8 @@
 use super::close;
 use crate::{Simulation, choices, fire, initial_marking};
 use petri_core::{
-    ArcKindRegistry, ColourValues, Condition, Delay, Error, Group, Net, OfColour, PlaceId,
-    Quantity, Rgb, Sign, Test, TokenColour, TransitionId,
+    ArcKindRegistry, ColourValues, Condition, Delay, Error, Group, Measure, Net, OfColour, PlaceId,
+    Quantity, Rgb, Test, TokenColour, TransitionId,
 };
 
 /// Red and blue orders in one queue, a server that takes them, and what it has served.
@@ -188,20 +188,23 @@ fn a_condition_may_count_one_colour() {
     let registry = ArcKindRegistry::with_builtins();
     let blue = OfColour::Colour("blue".into());
     for what in [Quantity::Tokens(done), Quantity::Ended(serve)] {
-        let test = |colour: &OfColour, value| Test {
+        let measure = |colour: &OfColour| Measure {
             what,
             colour: colour.clone(),
-            sign: Sign::AtLeast,
-            value,
+        };
+        let test = Test {
+            left: measure(&blue),
+            value: 2.0,
+            ..Test::default()
         };
         let condition = Group {
             any: false,
-            of: vec![Condition::Test(test(&blue, 2.0))],
+            of: vec![Condition::Test(test)],
         };
         let mut run = Simulation::new(&net, &registry, 4).unwrap();
         run.run_until_true(&condition, &mut false, 100.0, &registry, u64::MAX)
             .unwrap();
-        let of = |colour| run.quantity(&test(&colour, 0.0));
+        let of = |colour| run.quantity(&measure(&colour));
         assert!(close(of(blue.clone()), 2.0));
         assert!(close(of(OfColour::Plain), 0.0));
         assert!(close(of(OfColour::Colour("green".into())), 0.0));
@@ -214,11 +217,48 @@ fn a_condition_may_count_one_colour() {
     let run = Simulation::new(&plain, &registry, 1).unwrap();
     for (colour, tokens) in [(OfColour::Plain, 4.0), (blue, 0.0)] {
         let what = Quantity::Tokens(queue);
-        let test = Test {
-            what,
-            colour,
-            ..Test::default()
-        };
-        assert!(close(run.quantity(&test), tokens));
+        let measure = Measure { what, colour };
+        assert!(close(run.quantity(&measure), tokens));
     }
+}
+
+#[test]
+fn a_condition_may_compare_colours_and_look_at_firings_in_progress() {
+    let (mut net, [queue, free, _], serve) = shop(5, 2);
+    net[free].initial_tokens = 2;
+    let registry = ArcKindRegistry::with_builtins();
+    let of = |what, colour: &str| Measure {
+        what,
+        colour: OfColour::Colour(colour.into()),
+    };
+    let until = |test: Test| {
+        let condition = Group {
+            any: false,
+            of: vec![Condition::Test(test)],
+        };
+        let mut run = Simulation::new(&net, &registry, 2).unwrap();
+        let found = run
+            .run_until_true(&condition, &mut false, 50.0, &registry, u64::MAX)
+            .unwrap();
+        assert_eq!(found, crate::Sought::Found);
+        run
+    };
+    // No more red in the queue than blue.
+    let tokens = Quantity::Tokens(queue);
+    let run = until(Test {
+        left: of(tokens, "blue"),
+        than: Some(of(tokens, "red")),
+        ..Test::default()
+    });
+    assert!(run.quantity(&of(tokens, "red")) <= run.quantity(&of(tokens, "blue")));
+    assert!(run.time() > 0.0);
+    // Both servers busy with red.
+    let firing = Quantity::Firing(serve);
+    let run = until(Test {
+        left: of(firing, "red"),
+        value: 2.0,
+        ..Test::default()
+    });
+    assert!(close(run.quantity(&Measure::new(firing)), 2.0));
+    assert!(close(run.quantity(&of(firing, "blue")), 0.0));
 }

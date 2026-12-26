@@ -16,7 +16,7 @@ pub use arc_kind::{
     ArcKind, ArcKindRegistry, DynamicPriority, Hold, Information, Inhibitor, Standard,
 };
 pub use color::Rgb;
-pub use condition::{Condition, Group, OfColour, Quantity, Sign, Test};
+pub use condition::{Condition, Group, Measure, OfColour, Quantity, Sign, Test};
 pub use copies::{CopyValues, Element};
 pub use error::Error;
 pub use net::{

@@ -23,8 +23,8 @@ use crate::copies::{Expanded, Origins, expand};
 use crate::id;
 use crate::rng::Rng;
 use petri_core::{
-    ArcKind, ArcKindRegistry, Direction, Group, Marking, Net, ObjectId, OfColour, PlaceId,
-    Quantity, Test, TransitionId, Unfolded,
+    ArcKind, ArcKindRegistry, Direction, Group, Marking, Measure, Net, ObjectId, OfColour, PlaceId,
+    Quantity, TransitionId, Unfolded,
 };
 
 pub use events::{Event, EventKind, SimError, Sought};
@@ -354,10 +354,10 @@ impl Simulation {
         Ok(false)
     }
 
-    /// What `test` looks at is now; as in the statistics, firings are counted from the warm-up on.
+    /// What `measure` is now; as in the statistics, firings are counted from the warm-up on.
     #[must_use]
-    pub fn quantity(&self, test: &Test) -> f64 {
-        let kind = match &test.colour {
+    pub fn quantity(&self, measure: &Measure) -> f64 {
+        let kind = match &measure.colour {
             OfColour::All => None,
             OfColour::Plain => Some(0),
             // Of a colour there is not there are none.
@@ -366,7 +366,7 @@ impl Simulation {
         // Without coloured tokens all are plain.
         let kind = kind.filter(|&k| k > 0 || self.colours.is_coloured());
         #[allow(clippy::cast_precision_loss)]
-        match test.what {
+        match measure.what {
             Quantity::Unset => 0.0,
             Quantity::Time => self.time,
             Quantity::Tokens(p) => {
@@ -379,11 +379,14 @@ impl Simulation {
                 };
                 tokens.unwrap_or(0) as f64
             }
-            Quantity::Ended(t) => {
+            Quantity::Ended(t) | Quantity::Firing(t) => {
                 let written = self.written(t.0 as usize);
-                (written.filter(|&i| kind.is_none() || self.colours.kind(i) == kind))
-                    .map(|i| self.ends[i])
-                    .sum::<u64>() as f64
+                let of_kind = written.filter(|&i| kind.is_none() || self.colours.kind(i) == kind);
+                if matches!(measure.what, Quantity::Ended(_)) {
+                    of_kind.map(|i| self.ends[i]).sum::<u64>() as f64
+                } else {
+                    of_kind.map(|i| self.firings[i].len()).sum::<usize>() as f64
+                }
             }
         }
     }
@@ -391,7 +394,7 @@ impl Simulation {
     /// Whether `condition` is true now.
     #[must_use]
     pub fn meets(&self, condition: &Group) -> bool {
-        condition.holds(&|test| self.quantity(test))
+        condition.holds(&|measure| self.quantity(measure))
     }
 
     /// Runs until `condition` comes true, step by step (see [`Simulation::step`]), so that a
@@ -414,7 +417,7 @@ impl Simulation {
         // The moments at which a comparison with the time may change, and just after them.
         let mut moments = Vec::new();
         condition.each(&mut |test| {
-            if test.what == Quantity::Time {
+            if test.left.what == Quantity::Time && test.than.is_none() {
                 moments.extend([test.value, test.value.next_up()]);
             }
         });

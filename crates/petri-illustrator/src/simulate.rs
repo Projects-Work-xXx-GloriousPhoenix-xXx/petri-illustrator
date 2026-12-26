@@ -8,7 +8,7 @@ mod tests;
 
 use crate::i18n::{tr, trf};
 use eframe::egui;
-use petri_core::{ArcKindRegistry, Marking, Net, ObjectId, Quantity, Test, TransitionId};
+use petri_core::{ArcKindRegistry, Marking, Measure, Net, ObjectId, Quantity, TransitionId};
 use petri_sim::{EventKind, SimError, Simulation, Sought};
 
 pub(crate) use fields::{channels_editor, delay_editor};
@@ -173,18 +173,18 @@ impl SimPanel {
             let real: Vec<_> = (0..net.places.len())
                 .map(|i| net.resolve(petri_core::PlaceId(u32::try_from(i).unwrap_or(u32::MAX))))
                 .collect();
-            move |test: &Test| {
-                let what = match test.what {
+            move |measure: &Measure| {
+                let what = match measure.what {
                     Quantity::Tokens(p) => Quantity::Tokens(real[p.0 as usize]),
                     other => other,
                 };
-                run.quantity(&Test {
+                run.quantity(&Measure {
                     what,
-                    ..test.clone()
+                    colour: measure.colour.clone(),
                 })
             }
         });
-        let value = value.as_ref().map(|f| f as &dyn Fn(&Test) -> f64);
+        let value = value.as_ref().map(|f| f as &dyn Fn(&Measure) -> f64);
         crate::stop_ui::editor(ui, net, value, self.running)
     }
 

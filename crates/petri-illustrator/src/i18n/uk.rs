@@ -1017,8 +1017,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     // Winding to a condition.
     ("Wind to a condition", "Промотати до умови"),
     (
-        "Runs at full speed and stops as soon as the condition comes true: tokens in places, ended firings of transitions, the time. States that last no time count too. Wind again to go to the next time it comes true",
-        "Іде на повній швидкості й зупиняється, щойно умова справдиться: маркери в позиціях, завершені спрацювання переходів, час. Стани, що не тривають у часі, теж ураховуються. Промотайте ще раз, щоб перейти до наступного разу, коли вона справдиться",
+        "Runs at full speed and stops as soon as the condition comes true: tokens in places, firings of transitions ended or in progress, the time. States that last no time count too. Wind again to go to the next time it comes true",
+        "Іде на повній швидкості й зупиняється, щойно умова справдиться: маркери в позиціях, завершені й поточні спрацювання переходів, час. Стани, що не тривають у часі, теж ураховуються. Промотайте ще раз, щоб перейти до наступного разу, коли вона справдиться",
     ),
     ("Time", "Час"),
     ("Stop when", "Зупинити, коли"),
@@ -1027,10 +1027,14 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Choose…", "Виберіть…"),
     ("Tokens in a place", "Маркери в позиції"),
     (
-        "Ended firings of a transition",
-        "Завершені спрацювання переходу",
+        "Compare with another place or transition, not with a number",
+        "Порівняти з іншою позицією чи переходом, а не з числом",
     ),
     ("{name}: ended", "{name}: завершено"),
+    ("{name}: in progress", "{name}: триває"),
+    ("Firings in progress", "Поточні спрацювання"),
+    ("Ended firings", "Завершені спрацювання"),
+    ("A number", "Число"),
     ("True now", "Зараз справджується"),
     ("Not true now", "Зараз не справджується"),
     ("+ Condition", "+ Умова"),
