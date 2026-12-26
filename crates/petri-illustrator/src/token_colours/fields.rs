@@ -183,7 +183,7 @@ pub(crate) fn choose_of_colour(
     let mut wanted = None;
     let shown = crate::tools_ui::field(ui, |ui| {
         crate::tools_ui::dropdown(salt)
-            .width(36.0)
+            .width(42.0)
             .selected_text(" ")
             .show_ui(ui, |ui| {
                 let mut options = vec![OfColour::All, OfColour::Plain];
@@ -199,7 +199,7 @@ pub(crate) fn choose_of_colour(
             })
             .response
     });
-    let at = shown.rect.left_center() + Vec2::new(13.0, 0.0);
+    let at = shown.rect.left_center() + Vec2::new(12.0, 0.0);
     paint(ui.painter(), at, 5.0, now);
     shown.on_hover_text(text(now));
     if let Some(wanted) = wanted {
