@@ -2,9 +2,9 @@
 //! bends at.
 
 use crate::app::App;
-use crate::diagram::{self, Node};
+use crate::diagram::{self, Node, Selection};
 use crate::geometry;
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::{properties_ui, tools_ui};
 use eframe::egui::{self, DragValue, Pos2, Vec2};
 
@@ -24,8 +24,9 @@ fn point(ui: &mut egui::Ui, at: &mut Pos2) -> bool {
 }
 
 /// The points a line bends at, from its beginning: each may be typed, or taken out; or all go to
-/// the grid at once. Returns whether anything changed.
-pub(crate) fn bends(ui: &mut egui::Ui, points: &mut Vec<Pos2>) -> bool {
+/// the grid at once. Its number chooses a bend, which is then `selected`. Returns whether anything
+/// changed.
+fn bends(ui: &mut egui::Ui, points: &mut Vec<Pos2>, selected: &mut Option<usize>) -> bool {
     if points.is_empty() {
         return false;
     }
@@ -33,7 +34,14 @@ pub(crate) fn bends(ui: &mut egui::Ui, points: &mut Vec<Pos2>) -> bool {
     let mut gone = None;
     properties_ui::group(ui, "line", tr("Bends"), |ui| {
         for (i, at) in points.iter_mut().enumerate() {
-            ui.label((i + 1).to_string());
+            let chosen = *selected == Some(i);
+            if ui
+                .selectable_label(chosen, (i + 1).to_string())
+                .on_hover_text(tr("Shows this bend on the canvas"))
+                .clicked()
+            {
+                *selected = (!chosen).then_some(i);
+            }
             ui.horizontal(|ui| {
                 changed |= point(ui, at);
                 if tools_ui::quiet_icon(ui, tools_ui::paint_cross, tr("Remove"))
@@ -48,6 +56,7 @@ pub(crate) fn bends(ui: &mut egui::Ui, points: &mut Vec<Pos2>) -> bool {
     });
     if let Some(i) = gone {
         points.remove(i);
+        *selected = None;
         changed = true;
     }
     let on_grid: Vec<Pos2> = (points.iter())
@@ -76,6 +85,95 @@ fn put(net: &mut petri_core::Net, n: Node, to: Pos2) {
 }
 
 impl App {
+    /// The points that the line of `item`, an arc or a link, bends at in the view shown.
+    fn bends_of(&self, item: Selection) -> Vec<Pos2> {
+        match item {
+            Selection::Arc(i) => {
+                (self.net.arcs.get(i)).map_or_else(Vec::new, |arc| diagram::bends(&self.net, arc))
+            }
+            Selection::Link(r) => (self.net.places.get(r.0 as usize))
+                .map(|p| &p.line.route(self.net.view).bends)
+                .map_or_else(Vec::new, |b| b.iter().map(|&b| b.into()).collect()),
+            Selection::Node(_) | Selection::Object(_) => Vec::new(),
+        }
+    }
+
+    fn set_bends_of(&mut self, item: Selection, points: Vec<Pos2>) {
+        match item {
+            Selection::Arc(i) => diagram::set_bends(&mut self.net, i, &points),
+            Selection::Link(r) => {
+                let view = self.net.view;
+                self.net.places[r.0 as usize].line.route_mut(view).bends =
+                    points.into_iter().map(Into::into).collect();
+            }
+            Selection::Node(_) | Selection::Object(_) => {}
+        }
+    }
+
+    /// Selects bend `bend` of the line of `item`, which is the only thing selected.
+    pub(crate) fn select_bend(&mut self, item: Selection, bend: Option<usize>) {
+        self.bend = bend.map(|bend| (item, bend));
+    }
+
+    /// The bend selected, of the line that alone is.
+    pub(crate) fn selected_bend(&self) -> Option<(Selection, usize)> {
+        self.bend
+            .filter(|&(item, i)| self.single() == Some(item) && i < self.bends_of(item).len())
+    }
+
+    /// What the key Del does: takes out the bend selected, or else deletes the selection.
+    pub(crate) fn delete_key(&mut self) {
+        let Some((item, i)) = self.selected_bend() else {
+            self.delete_selection();
+            return;
+        };
+        if self.mode == crate::app::Mode::Edit {
+            let mut points = self.bends_of(item);
+            points.remove(i);
+            self.set_bends_of(item, points);
+            self.bend = None;
+        }
+    }
+
+    /// The bend selected, first in the panel of its line.
+    pub(crate) fn bend_fields(&mut self, ui: &mut egui::Ui) {
+        let Some((item, i)) = self.selected_bend() else {
+            return;
+        };
+        let mut points = self.bends_of(item);
+        let of = trf!("Bend {i} of {n}", i = i + 1, n = points.len());
+        let mut changed = false;
+        properties_ui::group(ui, "bend", &of, |ui| {
+            ui.label(tr("Position"));
+            ui.horizontal(|ui| changed = point(ui, &mut points[i]));
+            ui.end_row();
+        });
+        if changed {
+            self.set_bends_of(item, points);
+        }
+        ui.add_space(4.0);
+        if ui
+            .button(tr("Delete bend"))
+            .on_hover_text(tr("Or the key Del; the line itself stays"))
+            .clicked()
+        {
+            self.delete_key();
+        }
+    }
+
+    /// The bends of the line of `item`, an arc or a link.
+    pub(crate) fn bend_list(&mut self, ui: &mut egui::Ui, item: Selection) {
+        let mut points = self.bends_of(item);
+        let before = self.selected_bend().map(|(_, i)| i);
+        let mut selected = before;
+        if bends(ui, &mut points, &mut selected) {
+            self.set_bends_of(item, points);
+        }
+        if selected != before {
+            self.select_bend(item, selected);
+        }
+    }
+
     /// Where node `n` is in the view shown.
     pub(crate) fn node_position(&mut self, ui: &mut egui::Ui, n: Node) {
         let mut at = n.position(&self.net);
@@ -107,7 +205,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| changed = bends(ui, points));
+            let mut output = ctx.run_ui(input, |ui| changed = bends(ui, points, &mut None));
             output.textures_delta.clear();
             (changed, output)
         };

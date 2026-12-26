@@ -522,6 +522,16 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Straighten", "Випрямити"),
     ("Bends", "Згини"),
     ("Take out this bend", "Прибрати цей згин"),
+    (
+        "Shows this bend on the canvas",
+        "Показує цей згин на полотні",
+    ),
+    ("Bend {i} of {n}", "Згин {i} з {n}"),
+    ("Delete bend", "Видалити згин"),
+    (
+        "Or the key Del; the line itself stays",
+        "Або клавіша Del; сама лінія залишиться",
+    ),
     ("Align to the grid", "Вирівняти за сіткою"),
     (
         "Moves every bend to the nearest point of the grid",
@@ -571,8 +581,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("The lines just cross", "Лінії просто перетинаються"),
     ("Take out all bends", "Прибрати всі згини"),
     (
-        "Drag the arc to bend it; drag a bend to move it, double-click it to take it out.",
-        "Потягніть дугу, щоб зігнути; тягніть згин, щоб перемістити, двічі клацніть його, щоб прибрати.",
+        "Drag the arc to bend it; drag a bend to move it, click it to type its place, Del takes it out.",
+        "Потягніть дугу, щоб зігнути; тягніть згин, щоб перемістити, клацніть його, щоб вписати положення, Del прибирає його.",
     ),
     ("Link", "Зв’язок"),
     ("Goes to", "Веде до"),

@@ -140,6 +140,8 @@ pub(crate) struct App {
     pub(crate) moving: Vec<(Node, egui::Pos2)>,
     /// The parts of links\' lines being dragged (see [`crate::canvas::Drag::Link`]).
     pub(crate) link_drag: Vec<(PlaceId, crate::links::Handle)>,
+    /// The bend last chosen, and the arc or link whose line it is of (see `selected_bend`).
+    pub(crate) bend: Option<(Selection, usize)>,
     /// What the canvas showed when last made consistent with the templates.
     pub(crate) synced: Net,
     /// The template shown on the canvas (its index), or `None` for the net.
@@ -236,6 +238,7 @@ impl Default for App {
             selection: Vec::new(),
             moving: Vec::new(),
             link_drag: Vec::new(),
+            bend: None,
             synced: Net::default(),
             tab: None,
             stash: None,
@@ -1296,7 +1299,7 @@ impl App {
                     egui::Button::new(tr("Delete")).shortcut_text("Del"),
                 );
                 if delete.clicked() {
-                    self.delete_selection();
+                    self.delete_key();
                 }
                 let allowed = self.allows_objects();
                 let mut group = ui
@@ -1913,6 +1916,8 @@ impl App {
                 properties_ui::header(ui, tr("Arc"), &format!("{from} → {to}"), |p, r, ink| {
                     paint_arc(p, r, ink, &shown_kind, back);
                 });
+                self.bend_fields(ui);
+                let arc = &mut self.net.arcs[index];
                 properties_ui::group(ui, "arc", tr("Ends"), |ui| {
                     ui.label(tr("From"));
                     ui.label(from.as_str());
@@ -2126,11 +2131,8 @@ impl App {
         let Some(arc) = self.net.arcs.get(index) else {
             return;
         };
-        let mut points = diagram::bends(&self.net, arc);
-        let bent = !points.is_empty();
-        if crate::positions_ui::bends(ui, &mut points) {
-            diagram::set_bends(&mut self.net, index, &points);
-        }
+        let bent = !diagram::bends(&self.net, arc).is_empty();
+        self.bend_list(ui, Selection::Arc(index));
         ui.add_space(6.0);
         if ui
             .add_enabled(bent, egui::Button::new(tr("Straighten")))
@@ -2141,7 +2143,8 @@ impl App {
         }
         ui.label(
             RichText::new(tr(
-                "Drag the arc to bend it; drag a bend to move it, double-click it to take it out.",
+                "Drag the arc to bend it; drag a bend to move it, click it to type its place, Del \
+                 takes it out.",
             ))
             .weak(),
         );
@@ -2155,6 +2158,7 @@ impl App {
         let target = self.net.resolve(reference);
         let from = self.net.qualified_place_name(reference);
         properties_ui::header(ui, tr("Link"), &from, paint_place);
+        self.bend_fields(ui);
         let mut to = end;
         // Every other place standing for the same one, and that place.
         let choices: Vec<(PlaceId, String)> = (0..self.net.places.len())
@@ -2187,11 +2191,8 @@ impl App {
         let may_unlink = self.may_unlink(reference);
         let mut delete = false;
         let view = self.net.view;
+        self.bend_list(ui, Selection::Link(reference));
         let route = self.net.places[reference.0 as usize].line.route_mut(view);
-        let mut points: Vec<egui::Pos2> = route.bends.iter().map(|&b| b.into()).collect();
-        if crate::positions_ui::bends(ui, &mut points) {
-            route.bends = points.into_iter().map(Into::into).collect();
-        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if (ui.add_enabled(!route.bends.is_empty(), egui::Button::new(tr("Straighten"))))

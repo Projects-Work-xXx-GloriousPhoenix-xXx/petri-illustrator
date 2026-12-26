@@ -395,7 +395,7 @@ impl App {
             return;
         }
         let pressed = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-        if pressed(Key::Escape) {
+        if pressed(Key::Escape) && !(self.drag.is_none() && self.leave_bend()) {
             self.arc_from = None;
             self.wheel = None;
             self.drag = None;
@@ -423,7 +423,7 @@ impl App {
             }
         }
         if pressed(Key::Delete) || pressed(Key::Backspace) {
-            self.delete_selection();
+            self.delete_key();
         }
         if pressed(Key::R) {
             self.turn_or_reverse();
@@ -663,6 +663,12 @@ impl App {
             } else {
                 None
             };
+            // The bend dragged is the one selected.
+            self.bend = match (bend, self.link_drag.as_slice()) {
+                (Some(Drag::Bend { arc, bend }), _) => Some((Selection::Arc(arc), bend)),
+                (_, &[(r, Handle::Bend(i))]) => Some((Selection::Link(r), i)),
+                _ => None,
+            };
             self.drag = Some(match (self.mode, self.tool, at, grabbed) {
                 _ if bend.is_some() => bend.unwrap_or(Drag::Pan),
                 _ if !self.link_drag.is_empty() => Drag::Link,
@@ -749,7 +755,11 @@ impl App {
         if response.drag_stopped() {
             match (self.drag, response.interact_pointer_pos()) {
                 (Some(Drag::Bend { arc, bend }), _) => {
+                    let before = diagram::bends(&self.net, &self.net.arcs[arc]).len();
                     diagram::tidy_bend(&mut self.net, arc, bend);
+                    if diagram::bends(&self.net, &self.net.arcs[arc]).len() < before {
+                        self.bend = None;
+                    }
                 }
                 (Some(Drag::Link), Some(p)) => self.drop_link(tf.to_diagram(p), tolerance),
                 (Some(Drag::Arc { from }), Some(p)) => {
@@ -782,6 +792,7 @@ impl App {
             && let Some(bend) = self.bend_at(arc, tf.to_diagram(p), tolerance)
         {
             diagram::remove_bend(&mut self.net, arc, bend);
+            self.bend = None;
             return;
         }
 
@@ -793,6 +804,7 @@ impl App {
             && let Some(Handle::Bend(i)) = links.handle_at(r, tf.to_diagram(p), tolerance)
         {
             crate::links::remove_bend(&mut self.net, r, i);
+            self.bend = None;
             return;
         }
 
@@ -811,6 +823,14 @@ impl App {
             let Some(p) = response.interact_pointer_pos() else {
                 return;
             };
+            // A bend of the line selected lies over everything, as it is drawn.
+            let bend = (self.mode == Mode::Edit && self.tool == Tool::Select && !shift)
+                .then(|| self.selected_bend_at(&links, tf.to_diagram(p), tolerance))
+                .flatten();
+            self.bend = bend;
+            if bend.is_some() {
+                return;
+            }
             let at = hit(self, p);
             let spot = geometry::snap(tf.to_diagram(p), SNAP);
             match self.mode {
@@ -846,6 +866,32 @@ impl App {
                 node.set_position(&mut self.net, from + delta);
             }
         }
+    }
+
+    /// Unselects the bend selected, its line staying selected. Returns whether there was one.
+    fn leave_bend(&mut self) -> bool {
+        let selected = self.selected_bend().is_some();
+        self.bend = None;
+        selected
+    }
+
+    /// The bend of the line selected within `tolerance` of `p`.
+    fn selected_bend_at(
+        &self,
+        links: &Drawing,
+        p: Pos2,
+        tolerance: f32,
+    ) -> Option<(Selection, usize)> {
+        let item = self.single()?;
+        let bend = match item {
+            Selection::Arc(arc) => self.bend_at(arc, p, tolerance)?,
+            Selection::Link(r) => match links.handle_at(r, p, tolerance)? {
+                Handle::Bend(i) => i,
+                Handle::From | Handle::To => return None,
+            },
+            Selection::Node(_) | Selection::Object(_) => return None,
+        };
+        Some((item, bend))
     }
 
     /// The bend of arc `arc` within `tolerance` of `p`.
@@ -943,7 +989,15 @@ impl App {
         };
         let frames = diagram::frames(&self.net);
         if let Handle::Bend(i) = handle {
+            let bends = |app: &Self| {
+                let line = &app.net.places[reference.0 as usize].line;
+                line.route(app.net.view).bends.len()
+            };
+            let before = bends(self);
             crate::links::tidy_bend(&mut self.net, &frames, reference, i);
+            if bends(self) < before {
+                self.bend = None;
+            }
             return;
         }
         let over = match diagram::node_at(&self.net, p, tolerance) {
@@ -1334,12 +1388,20 @@ impl App {
         pointer: Option<Pos2>,
         palette: &Palette,
     ) {
-        let handles = |points: &[Pos2]| {
-            for &p in points {
+        let selected = self.selected_bend().map(|(_, i)| i);
+        // `first` of the points is the first bend; the one selected is larger and filled.
+        let handles = |points: &[Pos2], first: usize| {
+            for (i, &p) in points.iter().enumerate() {
+                let chosen = selected.is_some_and(|s| s + first == i);
+                let (side, fill) = if chosen {
+                    (11.0, palette.accent)
+                } else {
+                    (7.0, palette.background)
+                };
                 painter.rect(
-                    Rect::from_center_size(tf.to_screen(p), Vec2::splat(7.0)),
+                    Rect::from_center_size(tf.to_screen(p), Vec2::splat(side)),
                     1.0,
-                    palette.background,
+                    fill,
                     Stroke::new(1.5, palette.accent),
                     StrokeKind::Middle,
                 );
@@ -1348,7 +1410,7 @@ impl App {
         let reference = match self.single() {
             Some(Selection::Link(reference)) => reference,
             Some(Selection::Arc(arc)) if arc < self.net.arcs.len() => {
-                handles(&diagram::bends(&self.net, &self.net.arcs[arc]));
+                handles(&diagram::bends(&self.net, &self.net.arcs[arc]), 0);
                 return;
             }
             _ => return,
@@ -1356,7 +1418,8 @@ impl App {
         let Some(line) = links.line(reference) else {
             return;
         };
-        handles(&line.points);
+        // Before the bends is the end at the reference place.
+        handles(&line.points, 1);
         let dragging = matches!(self.drag, Some(Drag::Link))
             && self.link_drag.as_slice() == [(reference, Handle::To)];
         if !dragging {
@@ -2726,6 +2789,19 @@ mod link_tests {
         frame(app, &ctx, Vec::new());
     }
 
+    fn press(app: &mut App, key: Key) {
+        let event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let ctx = egui::Context::default();
+        frame(app, &ctx, Vec::new());
+        frame(app, &ctx, vec![event(true), event(false)]);
+    }
+
     fn line(app: &App, r: PlaceId) -> Vec<Pos2> {
         let frames = diagram::frames(&app.net);
         let drawing = crate::links::drawing(&app.net, &frames);
@@ -2858,6 +2934,64 @@ mod link_tests {
         app.selection = vec![Selection::Arc(0)];
         drag(&mut app, Pos2::new(390.0, 100.0), Pos2::new(390.0, 230.0));
         assert!(bends(&app).is_empty(), "{:?}", bends(&app));
+    }
+
+    #[test]
+    fn a_bend_clicked_is_selected_and_the_key_takes_out_only_it() {
+        let mut net = Net::new("arc");
+        let p = add_place(&mut net, Pos2::new(200.0, 200.0));
+        let t = diagram::add_transition(&mut net, Pos2::new(500.0, 200.0));
+        diagram::connect(&mut net, p, t, "standard");
+        let bends = [Pos2::new(300.0, 100.0), Pos2::new(400.0, 100.0)];
+        diagram::set_bends(&mut net, 0, &bends);
+        let mut app = App::default();
+        app.net = net;
+        app.view = View {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+        };
+        let arc = Selection::Arc(0);
+        let click = |app: &mut App, at: Pos2| drag(app, at, at);
+        // The first click is on the arc: its bends are not shown yet.
+        click(&mut app, bends[1]);
+        assert_eq!((app.single(), app.selected_bend()), (Some(arc), None));
+        click(&mut app, bends[1]);
+        assert_eq!(app.selected_bend(), Some((arc, 1)));
+        assert_eq!(diagram::bends(&app.net, &app.net.arcs[0]), bends);
+        // Elsewhere on the arc: the arc again. Escape: the same.
+        click(&mut app, Pos2::new(350.0, 100.0));
+        assert_eq!((app.single(), app.selected_bend()), (Some(arc), None));
+        click(&mut app, bends[0]);
+        press(&mut app, Key::Escape);
+        assert_eq!((app.single(), app.selected_bend()), (Some(arc), None));
+
+        click(&mut app, bends[0]);
+        press(&mut app, Key::Delete);
+        assert_eq!(diagram::bends(&app.net, &app.net.arcs[0]), [bends[1]]);
+        assert_eq!((app.single(), app.selected_bend()), (Some(arc), None));
+        // With no bend selected, the arc.
+        press(&mut app, Key::Delete);
+        assert!(app.net.arcs.is_empty());
+    }
+
+    #[test]
+    fn a_bend_of_a_link_is_selected_too() {
+        let (mut app, a, _) = app();
+        let points = line(&app, a);
+        let middle = points[0].lerp(points[1], 0.5);
+        let bend = Pos2::new(middle.x, 40.0);
+        drag(&mut app, middle, bend);
+        // Just dragged, it is the one selected.
+        let link = Selection::Link(a);
+        assert_eq!(app.selected_bend(), Some((link, 0)));
+        press(&mut app, Key::Escape);
+        assert_eq!((app.single(), app.selected_bend()), (Some(link), None));
+        let at = line(&app, a)[1];
+        drag(&mut app, at, at);
+        assert_eq!(app.selected_bend(), Some((link, 0)));
+        press(&mut app, Key::Delete);
+        assert_eq!(line(&app, a).len(), 2);
+        assert_eq!(app.single(), Some(link));
     }
 
     #[test]

@@ -955,6 +955,7 @@ impl App {
         self.describe(ui, selection);
         match selection {
             Selection::Arc(i) => {
+                self.bend_fields(ui);
                 self.arc_color(ui, &[i]);
                 self.arc_line(ui, i);
             }
