@@ -23,7 +23,7 @@ const LIST: f32 = 360.0;
 const NAME: f32 = 112.0;
 
 /// The widest it is with another beside it; a longer name is cut and shown under the pointer.
-const MOST: f32 = 150.0;
+const MOST: f32 = 190.0;
 
 fn id(i: usize) -> u32 {
     u32::try_from(i).unwrap_or(u32::MAX)
