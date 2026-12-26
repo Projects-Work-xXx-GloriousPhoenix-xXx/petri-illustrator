@@ -347,6 +347,7 @@ fn tools() -> Vec<Tool> {
                         "view": { "type": "string", "enum": ["model", "folded", "net", "links", "template"], "default": "model", "description": "Each in its own layout: model (objects open), folded (objects as boxes), net." },
                         "template": { "type": "string" },
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
+                        "crossings": { "type": "string", "enum": ["hops", "dots", "plain"], "description": "Where lines cross: one hops over the other, a dot, or nothing. As in the window if left out." },
                         "scale": { "type": "number", "minimum": 0.25, "maximum": 2, "default": 1 },
                     },
                 })
@@ -365,6 +366,7 @@ fn tools() -> Vec<Tool> {
                         "format": { "type": "string", "enum": ["png", "svg"], "default": "png" },
                         "scale": { "type": "number", "minimum": 1, "maximum": 4, "default": 2 },
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
+                        "crossings": { "type": "string", "enum": ["hops", "dots", "plain"], "description": "Where lines cross: one hops over the other, a dot, or nothing. As in the window if left out." },
                         "transparent": { "type": "boolean", "default": false },
                         "language": { "type": "string", "enum": ["en", "uk"], "default": "en", "description": "Of the words added to the pictures (\"an instance of\")." },
                     },
@@ -1922,6 +1924,7 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         language: text(args, "language").and_then(i18n::Language::from_code),
+        crossings: text(args, "crossings").and_then(crate::links::Crossings::from_id),
         ..crate::export::Settings::default()
     };
     if let Some(scale) = args.get("scale").and_then(Value::as_f64) {

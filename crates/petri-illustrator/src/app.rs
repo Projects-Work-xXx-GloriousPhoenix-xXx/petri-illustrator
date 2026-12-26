@@ -198,6 +198,8 @@ pub(crate) struct App {
     pub(crate) show_zero_parameters: bool,
     /// Always show the links of reference places, not only of the selected or hovered ones.
     pub(crate) show_links: bool,
+    /// How crossing lines are drawn.
+    pub(crate) crossings: crate::links::Crossings,
     /// The colours of the arcs into and out of a node are chosen each on its own.
     pub(crate) arc_colors_apart: bool,
 
@@ -262,6 +264,7 @@ impl Default for App {
             home_requested: false,
             show_zero_parameters: false,
             show_links: false,
+            crossings: crate::links::Crossings::default(),
             arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
@@ -289,6 +292,7 @@ pub(crate) const RECENT_KEY: &str = "recent-files";
 /// Storage keys of view options.
 pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
 pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
+pub(crate) const CROSSINGS_KEY: &str = "crossings";
 pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
@@ -298,6 +302,8 @@ pub(crate) const LANGUAGE_KEY: &str = "language";
 const MOST_COPIES: u32 = 10_000;
 /// The language of the captions in exported pictures, once chosen.
 pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
+/// How crossing lines are drawn in exported pictures, once chosen.
+pub(crate) const EXPORT_CROSSINGS_KEY: &str = "export-crossings";
 
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
@@ -1385,6 +1391,12 @@ impl App {
                          tokens they put out show in the places even when another firing takes \
                          them at once. Off: a plain run, shown as it is at each frame",
                 ));
+                ui.separator();
+                ui.label(tr("Crossing lines"));
+                for style in crate::links::Crossings::ALL {
+                    ui.radio_value(&mut self.crossings, style, style.name())
+                        .on_hover_text(style.hint());
+                }
                 ui.separator();
                 ui.label(tr("Theme"));
                 for (theme, name) in [
@@ -2873,6 +2885,10 @@ impl eframe::App for App {
         if let Some(language) = self.export.language {
             eframe::set_value(storage, EXPORT_LANGUAGE_KEY, &language.code());
         }
+        if let Some(crossings) = self.export.crossings {
+            eframe::set_value(storage, EXPORT_CROSSINGS_KEY, &crossings.id());
+        }
+        eframe::set_value(storage, CROSSINGS_KEY, &self.crossings.id());
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);

@@ -543,6 +543,19 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Six hexadecimal digits: #rrggbb",
         "Шість шістнадцяткових цифр: #rrggbb",
     ),
+    ("Crossing lines", "Перетин ліній"),
+    ("Hop over", "Стрибок"),
+    ("Dot", "Точка"),
+    ("Plain", "Без позначки"),
+    (
+        "One line goes over the other in a small arc",
+        "Одна лінія переходить над іншою малою дужкою",
+    ),
+    (
+        "A dot where the lines cross",
+        "Точка там, де лінії перетинаються",
+    ),
+    ("The lines just cross", "Лінії просто перетинаються"),
     ("Take out all bends", "Прибрати всі згини"),
     (
         "Drag the arc to bend it; drag a bend to move it, double-click it to take it out.",

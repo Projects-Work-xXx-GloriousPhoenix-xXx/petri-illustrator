@@ -15,6 +15,8 @@ use crate::links::{Drawing, Handle, Hopped, Line, Port};
 
 /// Grid line spacing and snapping step, in diagram units.
 const GRID: f32 = 20.0;
+/// The radius of the dot where lines cross, if crossings are drawn so.
+const CROSSING_DOT: f32 = 4.0;
 const SNAP: f32 = 10.0;
 pub(crate) const MIN_ZOOM: f32 = 0.2;
 const MAX_ZOOM: f32 = 5.0;
@@ -1243,7 +1245,7 @@ impl App {
         })
     }
 
-    /// The lines of the arcs and of the links shown, with small arcs where they cross.
+    /// The lines of the arcs and of the links shown, with their crossings.
     fn lines(
         &self,
         paths: &[ArcPath],
@@ -1256,7 +1258,7 @@ impl App {
         let all: Vec<&[Pos2]> = (paths.iter().map(|p| p.points.as_slice()))
             .chain(shown.iter().map(|l| l.points.as_slice()))
             .collect();
-        let mut arcs = crate::links::with_hops(&all);
+        let mut arcs = crate::links::with_crossings(&all, self.crossings);
         let lines = arcs.split_off(paths.len());
         let lines = shown.iter().map(|l| l.reference).zip(lines).collect();
         (arcs, lines)
@@ -1276,7 +1278,7 @@ impl App {
                 Stroke::new(1.5, palette.accent.gamma_multiply(0.8))
             };
             let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
-            draw_hops(painter, line, &points, stroke);
+            draw_crossings(painter, tf, line, &points, stroke);
             painter.extend(Shape::dashed_line(
                 &points,
                 stroke,
@@ -2129,9 +2131,18 @@ fn draw_tokens(painter: &egui::Painter, tf: Transform, center: Pos2, tokens: u64
     }
 }
 
-/// The arcs of `line` over the lines it crosses, solid on a dashed line too; `points` are its
-/// points on the screen.
-fn draw_hops(painter: &egui::Painter, line: &Hopped, points: &[Pos2], stroke: Stroke) {
+/// The arcs of `line` over the lines it crosses, solid on a dashed line too, or its dots there;
+/// `points` are its points on the screen.
+fn draw_crossings(
+    painter: &egui::Painter,
+    tf: Transform,
+    line: &Hopped,
+    points: &[Pos2],
+    stroke: Stroke,
+) {
+    for &dot in &line.dots {
+        painter.circle_filled(tf.to_screen(dot), tf.scale(CROSSING_DOT), stroke.color);
+    }
     for arc in &line.arcs {
         painter.line(points[arc.clone()].to_vec(), stroke);
     }
@@ -2153,7 +2164,7 @@ fn draw_arc(
         Direction::Output => "standard",
     };
     let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
-    draw_hops(painter, line, &points, stroke);
+    draw_crossings(painter, tf, line, &points, stroke);
     let dir = path.end_direction;
     let normal = path.label_direction.rot90();
     let styled = draw_arc_line(
