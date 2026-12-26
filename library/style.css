@@ -70,8 +70,8 @@ h2 { font-size: 1.1rem; line-height: 1.3; margin: 0 0 0.6rem; }
 .sections a:hover { color: var(--text); }
 .sections a[aria-current] { color: var(--text); border-bottom-color: var(--accent); }
 .count { font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--muted); }
-.side { display: flex; align-items: center; gap: 1rem; margin-left: auto; font-size: 0.9rem; white-space: nowrap; }
-.account { display: flex; align-items: center; gap: 1rem; }
+.side { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; font-size: 0.9rem; white-space: nowrap; }
+.account { display: flex; align-items: center; gap: 0.5rem; }
 .quiet { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: none; }
 .quiet:hover { color: var(--text); text-decoration: underline; }
 
@@ -219,7 +219,8 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 @media (max-width: 900px) {
   .top { flex-wrap: wrap; padding: 0 1rem; position: static; }
   .brand, .side { min-height: 52px; }
-  .side > .quiet { display: none; }
+  .program { padding: 0; width: 36px; justify-content: center; }
+  .program span { display: none; }
   .sections { order: 3; flex-basis: 100%; min-height: 42px; margin: 0 -0.7rem; }
   .list, .form-page { padding: 1.25rem 1rem 3rem; }
   /* A filter's menu as wide as the page. */
@@ -240,10 +241,9 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
   .excerpt, .single .excerpt { -webkit-line-clamp: 4; }
 }
 @media (max-width: 480px) {
-  /* Room for the editor's links. */
-  .top:has(.account button) .brand svg, .account .wide { display: none; }
+  /* The buttons stay in the name's line. */
+  .program, .top:has(.account button) .brand svg { display: none; }
   .top { gap: 0 0.75rem; }
-  .side, .account { gap: 0.75rem; }
 }
 @media (max-width: 420px) {
   .sections a { padding: 0 0.6rem; font-size: 0.95rem; }

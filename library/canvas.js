@@ -12,6 +12,9 @@ const drawingName = (p, i) => DRAWINGS[p.file.replace(/\.\w+$/, "")] || `Рис�
 const ICONS = {
   full: "M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5",
   small: "M8 3v5H3M17 8h-5V3M12 17v-5h5M3 12h5v5",
+  add: "M10 4v12M4 10h12",
+  enter: "M11 3h5v14h-5M3 10h9M8.5 6.5 12 10l-3.5 3.5",
+  leave: "M9 3H4v14h5M8 10h9M13.5 6.5 17 10l-3.5 3.5",
 };
 const icon = (path) =>
   `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
