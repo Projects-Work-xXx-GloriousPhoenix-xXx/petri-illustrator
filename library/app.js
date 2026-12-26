@@ -115,6 +115,16 @@ async function showList(section) {
     markOf(a).localeCompare(markOf(b), "uk", { numeric: true }) || a.title.localeCompare(b.title, "uk") || 0);
   view.className = "list";
   showSections(section, all);
+  if (!tasks.length) {
+    view.innerHTML = `
+      <h1>${escapeHtml(section.title)}</h1>
+      <div class="nothing">
+        <svg viewBox="0 0 44 24" width="110" height="60" aria-hidden="true"><path d="M20 12h12m-4-3.5 4 3.5-4 3.5M37 3v18" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/></svg>
+        <p>Тут поки нічого немає.</p>
+        ${session.get() ? `<a class="button" href="#/new">Додати задачу</a>` : ""}
+      </div>`;
+    return;
+  }
   const groups = FILTERS.map((f) => ({ ...f, chosen: new Set(), values: [...new Set(tasks.flatMap(f.of))].sort(inOrder) }))
     .filter((g) => g.values.some((v) => tasks.some((t) => !g.of(t).includes(v))));
   view.innerHTML = `
@@ -129,8 +139,8 @@ async function showList(section) {
       }).join("")}
       <button type="button" class="quiet" id="reset" hidden>Скинути</button>
     </div>
-    <ul class="cards" id="cards"></ul>
-    <p class="muted" id="empty" hidden>${tasks.length ? "Нічого не знайдено." : "Тут поки нічого немає."}</p>`;
+    <ul class="cards${tasks.length === 1 ? " single" : ""}" id="cards"></ul>
+    <p class="muted" id="empty" hidden>Нічого не знайдено.</p>`;
   const list = document.getElementById("cards");
   const search = document.getElementById("filter");
   const bar = document.getElementById("groups");
@@ -149,7 +159,8 @@ async function showList(section) {
           <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
           <span class="card-title">${escapeHtml(t.title)}</span>
           ${t.tickets.length ? `<span class="muted">${ticketsText(t)}</span>` : ""}
-          <span class="muted">${t.tags.map(escapeHtml).join(" · ")}</span>
+          <span class="excerpt">${escapeHtml(plain(t.condition))}</span>
+          <span class="muted tags">${t.tags.map(escapeHtml).join(" · ")}</span>
         </span></a></li>`;
     }).join("");
     document.getElementById("empty").hidden = shown.length > 0;
@@ -179,6 +190,9 @@ async function showList(section) {
   });
   draw();
 }
+
+// The words of a Markdown text, for the few lines of a card.
+const plain = (source) => source.replace(/[*`#|]/g, "").replace(/\s+/g, " ").trim().slice(0, 2000);
 
 // "Білети: 3 (завд. 1), 40 (завд. 2)"
 const ticketsText = (t) => `${t.tickets.length > 1 ? "Білети" : "Білет"}: ` +
