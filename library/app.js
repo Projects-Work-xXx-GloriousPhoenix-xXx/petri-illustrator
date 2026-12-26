@@ -252,12 +252,14 @@ async function showTask(id, chosen) {
 }
 
 let page = "";
+let beforeLogin = "#";
 async function route() {
   const [id, more] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const section = SECTIONS.find((s) => s.id === id);
   // Another solution of the same task: the page stays where it is.
   const same = id === page && more;
   page = id;
+  if (id !== "login") beforeLogin = location.hash || "#";
   leaveCanvas();
   if (["login", "new", "edit"].includes(id)) {
     view.className = "form-page";
