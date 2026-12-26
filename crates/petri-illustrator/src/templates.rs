@@ -975,30 +975,49 @@ pub(crate) fn set_template_label(
     n: Node,
     label: petri_core::LabelPosition,
 ) -> bool {
+    let Some((t, s)) = node_in_template(net, instance, n) else {
+        return false;
+    };
+    s.set_label(&mut net.templates[t].net, label);
+    true
+}
+
+/// Sets whether `p`, a place of `instance`, is one for all the copies of its object: in the
+/// template it comes from. Returns whether there is one.
+pub(crate) fn set_template_shared(
+    net: &mut Net,
+    instance: ObjectId,
+    p: PlaceId,
+    shared: bool,
+) -> bool {
+    let Some((t, Node::Place(s))) = node_in_template(net, instance, Node::Place(p)) else {
+        return false;
+    };
+    net.templates[t].net.places[s.0 as usize].shared = shared;
+    true
+}
+
+/// The template that `n`, a node of `instance`, is drawn in, and the node there it comes from.
+fn node_in_template(net: &Net, instance: ObjectId, n: Node) -> Option<(usize, Node)> {
     let template = |net: &Net, name: &Option<String>| {
         (net.templates.iter()).position(|t| Some(&t.name) == name.as_ref())
     };
-    let Some(mut t) = template(net, &net.objects[instance.0 as usize].template) else {
-        return false;
-    };
+    let mut t = template(net, &net.objects[instance.0 as usize].template)?;
     let mut key = instance_key(net, instance, n);
     // A template may hold instances of others: down to the one the node is drawn in.
     for _ in 0..=net.templates.len() {
         let pattern = &net.templates[t].net;
-        let Some(s) = diagram::nodes(pattern).find(|&s| pattern_node_key(pattern, s) == key) else {
-            return false;
-        };
+        let s = diagram::nodes(pattern).find(|&s| pattern_node_key(pattern, s) == key)?;
         let inner = s.object(pattern).and_then(|o| instance_root(pattern, o));
         let deeper =
             inner.and_then(|o| Some((o, template(net, &pattern.objects[o.0 as usize].template)?)));
         let Some((o, next)) = deeper else {
-            s.set_label(&mut net.templates[t].net, label);
-            return true;
+            return Some((t, s));
         };
         key = instance_key(pattern, o, s);
         t = next;
     }
-    false
+    None
 }
 
 /// The turn of an instance's layout: a rotation by whole degrees, clockwise on the screen.
@@ -2044,6 +2063,31 @@ mod tests {
         derive_all(&mut net);
         assert_eq!(net.arcs[mine].bends.net, Some(vec![[0.0, 50.0]]));
         assert_eq!(net.arcs[other].bends.net, None);
+    }
+
+    #[test]
+    fn a_place_of_an_instance_is_made_shared_in_the_template() {
+        let (mut net, cashier, _, _) = bank();
+        let (index, _) = from_object(&mut net, cashier).unwrap();
+        place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+        let own = |net: &Net| {
+            (0..net.places.len())
+                .map(diagram::place_id)
+                .filter(|p| net.places[p.0 as usize].reference.is_none())
+                .find(|p| net.places[p.0 as usize].object == Some(cashier))
+                .unwrap()
+        };
+        let p = own(&net);
+        for shared in [true, false] {
+            assert!(set_template_shared(&mut net, cashier, p, shared));
+            derive_all(&mut net);
+            // Both instances, and nothing else.
+            let marked = net.places.iter().filter(|p| p.shared).count();
+            assert_eq!(marked, if shared { 2 } else { 0 });
+        }
+        // A place outside is of no template.
+        let outside = net.add_place("Out", 0);
+        assert!(!set_template_shared(&mut net, cashier, outside, true));
     }
 
     #[test]

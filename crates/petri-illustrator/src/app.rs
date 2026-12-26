@@ -308,6 +308,12 @@ pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
 /// How crossing lines are drawn in exported pictures, once chosen.
 pub(crate) const EXPORT_CROSSINGS_KEY: &str = "export-crossings";
 
+/// What the mark of a place shared by the copies means.
+pub(crate) fn shared_hint() -> &'static str {
+    tr("One place for all the copies of an object ×N (a common \
+    buffer, a common counter). Without it each copy has such a place of its own")
+}
+
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
         Self {
@@ -1747,10 +1753,7 @@ impl App {
                     );
                     ui.end_row();
                     if in_template || place.object.is_some() {
-                        let hint = tr(
-                            "One place for all the copies of an object ×N (a common buffer, a \
-                             common counter). Without it each copy has such a place of its own",
-                        );
+                        let hint = shared_hint();
                         ui.label(tr("Shared")).on_hover_text(hint);
                         crate::tools_ui::check(ui, &mut place.shared, tr("by all the copies"))
                             .on_hover_text(hint);

@@ -959,6 +959,9 @@ impl App {
                 self.arc_line(ui, i);
             }
             Selection::Node(n) => {
+                if let Node::Place(p) = n {
+                    self.instance_shared(ui, o, p);
+                }
                 self.instance_label(ui, o, n);
                 self.node_arc_colors(ui, n);
             }
@@ -1018,6 +1021,23 @@ impl App {
         self.template_buttons(ui, o, &template.name);
     }
 
+    /// Whether `p`, a place of instance `o`, is one for all the copies: a mark of its template.
+    fn instance_shared(&mut self, ui: &mut egui::Ui, o: ObjectId, p: petri_core::PlaceId) {
+        let place = &self.net.places[p.0 as usize];
+        // In a template's tab it is that of the template inside, edited in its own tab.
+        if self.tab.is_some() || place.reference.is_some() {
+            return;
+        }
+        let mut shared = place.shared;
+        ui.add_space(6.0);
+        let changed = crate::tools_ui::check(ui, &mut shared, tr("Shared by all the copies"))
+            .on_hover_text(crate::app::shared_hint())
+            .changed();
+        if changed && templates::set_template_shared(&mut self.net, o, p, shared) {
+            self.expected = true;
+        }
+    }
+
     /// Where the name of `n`, a node of instance `o`, is drawn: its own in the view of the net, its
     /// template's in the views of the objects.
     fn instance_label(&mut self, ui: &mut egui::Ui, o: ObjectId, n: Node) {
@@ -1061,7 +1081,8 @@ impl App {
                         "Initial tokens: {initial_tokens}",
                         initial_tokens = place.initial_tokens
                     )];
-                    if place.shared {
+                    // Elsewhere a checkbox says it (see `instance_shared`).
+                    if place.shared && self.tab.is_some() {
                         lines.push(tr("Shared by all the copies").to_owned());
                     }
                     lines
