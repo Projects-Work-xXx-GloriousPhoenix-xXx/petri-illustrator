@@ -990,6 +990,12 @@ impl App {
         self.tab.is_some() || self.net.has_view(petri_core::View::Objects)
     }
 
+    /// Whether the tabs of the net and of its templates are over the canvas. The view of the net
+    /// has none, but a template opened from it has, to go back by.
+    fn shows_tabs(&self) -> bool {
+        self.tab.is_some() || self.shows_objects() && !self.net.templates.is_empty()
+    }
+
     /// Whether what is shown has Petri objects: the view of the net is one of nodes and arcs only.
     pub(crate) fn shows_objects(&self) -> bool {
         self.tab.is_some() || self.net.view != petri_core::View::Net
@@ -2885,14 +2891,14 @@ impl App {
         }
         // The side panels keep the same margin at the top as at the sides.
         let side = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(8));
-        if self.allows_objects() {
+        if self.shows_objects() {
             egui::Panel::left("templates")
                 .resizable(true)
                 .frame(side)
                 .default_size(180.0)
                 .show(ui, |ui| self.templates_panel(ui));
         }
-        if self.tab.is_some() || !self.net.templates.is_empty() {
+        if self.shows_tabs() {
             egui::Panel::top("tabs").show(ui, |ui| self.tabs(ui));
         }
         egui::Panel::right("properties")
@@ -3028,6 +3034,27 @@ impl eframe::App for App {
 #[cfg(test)]
 mod picker_tests {
     use super::*;
+
+    #[test]
+    fn the_view_of_the_net_has_no_tabs_of_templates() {
+        use petri_core::View;
+        let mut app = super::App::default();
+        app.net.views = vec![View::Net, View::Objects];
+        app.net.view = View::Objects;
+        app.net.templates.push(petri_core::Template {
+            name: "T".to_owned(),
+            ..petri_core::Template::default()
+        });
+        assert!(app.shows_objects() && app.shows_tabs());
+        app.show_view(View::Net);
+        assert!(!app.shows_objects() && !app.shows_tabs());
+        // A template opened from there: back by the tab of the net.
+        app.open_tab(Some(0));
+        assert!(app.shows_objects() && app.shows_tabs());
+        app.open_tab(None);
+        assert_eq!(app.net.view, View::Net);
+        assert!(!app.shows_tabs());
+    }
 
     #[test]
     fn every_label_direction_gets_its_arrow_turned_its_way() {
