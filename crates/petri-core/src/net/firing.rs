@@ -1,0 +1,292 @@
+//! Whether a net may run, and the firing of its transitions.
+
+use super::arc::{Arc, Direction};
+use super::marking::Marking;
+use super::node::{PlaceId, TransitionId};
+use super::object::{ObjectId, ParameterValue};
+use super::{Net, index};
+use crate::{ArcKindRegistry, Element, Error};
+
+impl Net {
+    /// Checks that every arc points at existing nodes and names a registered kind, and that
+    /// output arcs are standard.
+    ///
+    /// # Errors
+    /// The first problem found.
+    pub fn validate(&self, registry: &ArcKindRegistry) -> Result<(), Error> {
+        for (i, transition) in self.transitions.iter().enumerate() {
+            if !transition.delay.is_valid() {
+                return Err(Error::InvalidDelay(TransitionId(index(i))));
+            }
+            if transition.channels == Some(0) {
+                return Err(Error::NoChannels(TransitionId(index(i))));
+            }
+            if !(0.0..=1.0).contains(&transition.probability) {
+                return Err(Error::InvalidProbability(TransitionId(index(i))));
+            }
+        }
+        self.validate_symbols()?;
+        for (i, object) in self.objects.iter().enumerate() {
+            if object.count == 0 {
+                return Err(Error::NoObjects(ObjectId(index(i))));
+            }
+            let Some(parent) = object.parent else {
+                continue;
+            };
+            if parent.0 as usize >= self.objects.len() {
+                return Err(Error::UnknownObject(parent));
+            }
+            // Walk up at most as many steps as there are objects: more means a cycle.
+            let id = ObjectId(index(i));
+            let mut at = Some(parent);
+            for _ in 0..=self.objects.len() {
+                match at {
+                    Some(o) if o == id => return Err(Error::ObjectCycle(id)),
+                    Some(o) => at = self.objects.get(o.0 as usize).and_then(|o| o.parent),
+                    None => break,
+                }
+            }
+        }
+        for (i, place) in self.places.iter().enumerate() {
+            let id = PlaceId(index(i));
+            if let Some(o) = place.object
+                && o.0 as usize >= self.objects.len()
+            {
+                return Err(Error::UnknownObject(o));
+            }
+            if let Some(target) = place.reference {
+                let real = self
+                    .places
+                    .get(target.0 as usize)
+                    .is_some_and(|t| t.reference.is_none());
+                if target == id || !real {
+                    return Err(Error::BadReference(id));
+                }
+            }
+            if (place.copy_references.iter().flatten()).any(|r| r.0 as usize >= self.places.len()) {
+                return Err(Error::BadReference(id));
+            }
+        }
+        self.validate_copies(registry)?;
+        for t in &self.transitions {
+            if let Some(o) = t.object
+                && o.0 as usize >= self.objects.len()
+            {
+                return Err(Error::UnknownObject(o));
+            }
+        }
+        for arc in &self.arcs {
+            if arc.place.0 as usize >= self.places.len() {
+                return Err(Error::UnknownPlace(arc.place));
+            }
+            self.transition(arc.transition)?;
+            let Some(kind) = registry.get(&arc.kind) else {
+                return Err(Error::UnknownArcKind(arc.kind.clone()));
+            };
+            if arc.direction == Direction::Output && arc.kind != "standard" {
+                return Err(Error::NonStandardOutputArc(arc.kind.clone()));
+            }
+            let signed = arc.direction == Direction::Input && kind.signed_weight();
+            if arc.weight == 0 || (arc.weight < 0 && !signed) {
+                return Err(Error::InvalidWeight {
+                    kind: arc.kind.clone(),
+                    weight: arc.weight,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks the values that copies have of their own.
+    fn validate_copies(&self, registry: &ArcKindRegistry) -> Result<(), Error> {
+        for i in 0..self.objects.len() {
+            for (_, own) in self.copy_values(ObjectId(index(i))) {
+                for value in own.values.into_iter().flatten() {
+                    match (own.element, value) {
+                        (Element::Transition(t), ParameterValue::Delay(d)) if !d.is_valid() => {
+                            return Err(Error::InvalidDelay(t));
+                        }
+                        (Element::Transition(t), ParameterValue::Channels(Some(0))) => {
+                            return Err(Error::NoChannels(t));
+                        }
+                        (Element::Arc(a), &ParameterValue::Number(weight)) => {
+                            let arc = &self.arcs[a];
+                            let signed = arc.direction == Direction::Input
+                                && (registry.get(&arc.kind)).is_some_and(|k| k.signed_weight());
+                            if weight == 0 || (weight < 0 && !signed) {
+                                return Err(Error::InvalidWeight {
+                                    kind: arc.kind.clone(),
+                                    weight,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `t` may fire in `marking`.
+    ///
+    /// # Errors
+    /// An unknown transition, place or arc kind.
+    pub fn is_enabled(
+        &self,
+        t: TransitionId,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<bool, Error> {
+        self.transition(t)?;
+        self.allow(self.inputs(t), marking, registry)
+    }
+
+    /// Whether all these input arcs of a transition allow it to fire in `marking`. For a caller
+    /// that keeps the arcs of each transition: finding them goes through all arcs of the net.
+    ///
+    /// # Errors
+    /// An unknown place or arc kind.
+    pub fn allow<'a>(
+        &self,
+        inputs: impl Iterator<Item = &'a Arc>,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<bool, Error> {
+        for arc in inputs {
+            let kind = kind_of(registry, arc)?;
+            let place = self.resolve(arc.place);
+            let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
+            if !kind.enables(arc.weight, tokens) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Sum of the priority bonuses of the input arcs of `t` in `marking`. Conflicts are resolved
+    /// by this first, then by the static [`Transition::priority`](crate::Transition::priority), then at random.
+    ///
+    /// # Errors
+    /// An unknown transition, place or arc kind.
+    pub fn dynamic_priority(
+        &self,
+        t: TransitionId,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<i64, Error> {
+        self.bonus(self.inputs(t), marking, registry)
+    }
+
+    /// Like [`Net::dynamic_priority`], of a transition with these input arcs.
+    ///
+    /// # Errors
+    /// An unknown place or arc kind.
+    pub fn bonus<'a>(
+        &self,
+        inputs: impl Iterator<Item = &'a Arc>,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<i64, Error> {
+        let mut bonus: i64 = 0;
+        for arc in inputs {
+            let kind = kind_of(registry, arc)?;
+            let place = self.resolve(arc.place);
+            let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
+            bonus = bonus.saturating_add(kind.priority_bonus(arc.weight, tokens));
+        }
+        Ok(bonus)
+    }
+
+    /// Fires `t`: takes tokens through its input arcs and puts tokens through its output arcs.
+    ///
+    /// # Errors
+    /// [`Error::NotEnabled`] if `t` may not fire, or an unknown transition, place or arc kind.
+    pub fn fire(
+        &self,
+        t: TransitionId,
+        marking: &mut Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<(), Error> {
+        if !self.is_enabled(t, marking, registry)? {
+            return Err(Error::NotEnabled(t));
+        }
+        self.take(self.inputs(t), marking, registry)?;
+        self.put(self.outputs(t), marking)
+    }
+
+    /// The first half of a timed firing: takes the tokens of the input arcs of a transition that
+    /// they allow to fire. Returns what was taken from which place, to give it back if the firing
+    /// is interrupted.
+    ///
+    /// # Errors
+    /// An unknown place or arc kind.
+    pub fn take<'a>(
+        &self,
+        inputs: impl Iterator<Item = &'a Arc>,
+        marking: &mut Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<Vec<(PlaceId, u64)>, Error> {
+        let mut taken = Vec::new();
+        for arc in inputs {
+            let kind = kind_of(registry, arc)?;
+            let place = self.resolve(arc.place);
+            let slot = marking.slot(place)?;
+            let n = kind.consumes(arc.weight, *slot).min(*slot);
+            if n > 0 {
+                *slot -= n;
+                taken.push((place, n));
+            }
+        }
+        Ok(taken)
+    }
+
+    /// The second half of a timed firing: puts the tokens of the output arcs.
+    ///
+    /// # Errors
+    /// An unknown place.
+    pub fn put<'a>(
+        &self,
+        outputs: impl Iterator<Item = &'a Arc>,
+        marking: &mut Marking,
+    ) -> Result<(), Error> {
+        for arc in outputs {
+            marking.give(
+                self.resolve(arc.place),
+                u64::try_from(arc.weight).unwrap_or(0),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Whether a firing in progress of a transition with these input arcs has to stop: one whose
+    /// condition must hold during the whole firing (a hold arc) no longer allows it in `marking`.
+    ///
+    /// # Errors
+    /// An unknown place or arc kind.
+    pub fn interrupt<'a>(
+        &self,
+        inputs: impl Iterator<Item = &'a Arc>,
+        marking: &Marking,
+        registry: &ArcKindRegistry,
+    ) -> Result<bool, Error> {
+        for arc in inputs {
+            let kind = kind_of(registry, arc)?;
+            if !kind.holds() {
+                continue;
+            }
+            let place = self.resolve(arc.place);
+            let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
+            if !kind.enables(arc.weight, tokens) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+fn kind_of<'r>(registry: &'r ArcKindRegistry, arc: &Arc) -> Result<&'r dyn crate::ArcKind, Error> {
+    registry
+        .get(&arc.kind)
+        .ok_or_else(|| Error::UnknownArcKind(arc.kind.clone()))
+}
