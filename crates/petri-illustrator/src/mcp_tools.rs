@@ -8,7 +8,9 @@ use crate::i18n::{self, tr, trf};
 use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, Pos2, Vec2};
-use petri_core::{Delay, Direction, Net, ObjectId, ParameterTarget, ParameterValue, Template};
+use petri_core::{
+    Delay, Direction, Net, ObjectId, ParameterTarget, ParameterValue, Template, View,
+};
 use serde_json::{Map, Value, json};
 
 use crate::app::{App, Mode};
@@ -154,7 +156,7 @@ fn tools() -> Vec<Tool> {
 - add_place {key?, name?, tokens?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, x?, y?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, rotation?, bind?}: count: how many of an object there are, all alike (see the instructions). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too.\n\
+- update {item, name?, tokens?, x?, y?, label?, orientation?, bends?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, rotation?, bind?}: count: how many of an object there are, all alike (see the instructions). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target ([]: straight; the net view has its own); line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program)}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
@@ -464,6 +466,14 @@ fn object_id(o: Option<ObjectId>) -> Value {
 }
 
 /// `net` as the assistant reads it.
+/// Where the name of `node` is drawn, unless the program chooses.
+fn describe_label(net: &Net, node: Node, v: &mut Value) {
+    let label = node.label(net);
+    if label != petri_core::LabelPosition::Auto {
+        v["label"] = json!(label);
+    }
+}
+
 fn describe(net: &Net) -> Value {
     let places: Vec<Value> = net
         .places
@@ -492,6 +502,11 @@ fn describe(net: &Net) -> Value {
             if let Some(name) = &p.tokens_symbol {
                 v["bind"] = json!({ "tokens": name });
             }
+            describe_label(net, Node::Place(diagram::place_id(i)), &mut v);
+            let route = p.line.route(net.view);
+            if p.reference.is_some() && net.view != View::Net && !route.is_empty() {
+                v["line"] = json!(route);
+            }
             v
         })
         .collect();
@@ -511,7 +526,9 @@ fn describe(net: &Net) -> Value {
                 "probability": t.probability,
                 "channels": t.channels,
                 "object": object_id(t.object),
+                "orientation": t.turn(net.view),
             });
+            describe_label(net, Node::Transition(diagram::transition_id(i)), &mut v);
             if !t.symbols.is_empty() {
                 v["bind"] = json!(t.symbols);
             }
@@ -532,9 +549,14 @@ fn describe(net: &Net) -> Value {
             if let Some(name) = &a.weight_symbol {
                 v["bind"] = json!({ "weight": name });
             }
+            let bends = diagram::bends(net, a);
+            if !bends.is_empty() {
+                v["bends"] = json!(bends.iter().map(|b| [b.x, b.y]).collect::<Vec<_>>());
+            }
             v
         })
         .collect();
+    let frames = diagram::frames(net);
     let objects: Vec<Value> = net
         .objects
         .iter()
@@ -544,7 +566,7 @@ fn describe(net: &Net) -> Value {
                 .into_iter()
                 .map(node_id)
                 .collect();
-            json!({
+            let mut v = json!({
                 "id": format!("o{i}"),
                 "name": o.name,
                 "priority": o.priority,
@@ -555,7 +577,12 @@ fn describe(net: &Net) -> Value {
                 "rotation": o.rotation,
                 "parent": o.parent.map(|p| format!("o{}", p.0)),
                 "members": members,
-            })
+            });
+            if let Some(f) = (frames.iter()).find(|f| f.object.0 as usize == i && f.collapsed) {
+                let (at, size) = (f.rect.min, f.rect.size());
+                v["box"] = json!({ "left": at.x, "top": at.y, "width": size.x, "height": size.y });
+            }
+            v
         })
         .collect();
     json!({
@@ -1033,6 +1060,130 @@ fn at(op: &Value) -> Result<Pos2, String> {
 }
 
 /// The value of a parameter aimed at `target`, from JSON.
+/// Points `[[x, y], ...]` of a line.
+fn points(v: &Value) -> Result<Vec<[f32; 2]>, String> {
+    serde_json::from_value::<Vec<[f32; 2]>>(v.clone())
+        .ok()
+        .filter(|all| all.iter().flatten().all(|x| x.is_finite()))
+        .ok_or_else(|| "`bends` is a list of points [[x, y], ...], empty for none".to_owned())
+}
+
+/// The fields of `update` that only change how things are drawn in the view shown.
+const LOOKS: [&str; 5] = ["label", "orientation", "bends", "line", "size"];
+
+/// Changes how `item` is drawn in the view shown, by the [`LOOKS`] of `op`.
+fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
+    let id = item.id();
+    for field in LOOKS {
+        let fits = match field {
+            "label" => item.node().is_some(),
+            "orientation" => matches!(item, Item::Transition(_)),
+            "bends" => matches!(item, Item::Arc(_)),
+            "line" => matches!(item, Item::Place(p) if net.places[p].reference.is_some()),
+            _ => matches!(item, Item::Object(_)),
+        };
+        if op.get(field).is_some() && !fits {
+            return Err(format!(
+                "`{field}` is not for {id}: label is of a node, orientation of a transition, \
+                 bends of an arc, line of a reference place, size of an object"
+            ));
+        }
+    }
+    if let (Some(v), Some(node)) = (op.get("label"), item.node()) {
+        let label = serde_json::from_value(v.clone()).map_err(|_| {
+            "`label` is auto, north, north-east, east, south-east, south, south-west, west or \
+             north-west"
+                .to_owned()
+        })?;
+        node.set_label(net, label);
+    }
+    if let (Some(v), Item::Transition(t)) = (op.get("orientation"), item) {
+        let orientation = serde_json::from_value(v.clone())
+            .map_err(|_| "`orientation` is vertical or horizontal".to_owned())?;
+        let (view, made) = (net.view, net.views_made());
+        net.transitions[t].set_turn(view, &made, orientation);
+    }
+    if let (Some(v), Item::Arc(a)) = (op.get("bends"), item) {
+        let arc = &net.arcs[a];
+        let ends = [Node::Place(arc.place), Node::Transition(arc.transition)];
+        if ends.iter().any(|n| n.folded_into(net).is_some()) {
+            return Err(format!(
+                "{id} is inside a folded object, where it is not drawn: bend it in the objects \
+                 view (show_view)"
+            ));
+        }
+        let bends: Vec<Pos2> = points(v)?.into_iter().map(Pos2::from).collect();
+        diagram::set_bends(net, a, &bends);
+    }
+    if let (Some(v), Item::Place(p)) = (op.get("line"), item) {
+        update_line(net, p, v)?;
+    }
+    if let (Some(v), Item::Object(o)) = (op.get("size"), item) {
+        let object = ObjectId(index(o));
+        let frame = (diagram::frames(net).into_iter()).find(|f| f.object == object && f.collapsed);
+        let Some(frame) = frame else {
+            return Err(format!(
+                "{id} is not drawn as a box here: its size is set in the folded view (show_view)"
+            ));
+        };
+        if v.is_null() {
+            crate::links::reset_size(net, object);
+        } else {
+            let size = serde_json::from_value::<[f32; 2]>(v.clone())
+                .ok()
+                .filter(|s| s.iter().all(|x| x.is_finite() && *x > 0.0))
+                .ok_or("`size` is [width, height], or null")?;
+            crate::links::resize(net, object, [1, 1], frame.rect.min + Vec2::from(size));
+        }
+    }
+    Ok(())
+}
+
+/// Changes the line of the link of reference place `p` in the view shown.
+fn update_line(net: &mut Net, p: usize, v: &Value) -> Result<(), String> {
+    let known = ["bends", "from", "to"];
+    let fields = (v.as_object())
+        .filter(|m| m.keys().all(|k| known.contains(&k.as_str())))
+        .ok_or("`line` is an object with any of `bends`, `from`, `to`")?;
+    if net.view == View::Net {
+        return Err(
+            "the net view draws no links: show the objects or the folded view first (show_view)"
+                .to_owned(),
+        );
+    }
+    let reference = diagram::place_id(p);
+    let ends = [Some(reference), net.link_end(reference)];
+    let mut route = net.places[p].line.route(net.view).clone();
+    if let Some(bends) = fields.get("bends") {
+        route.bends = points(bends)?;
+    }
+    for (field, end) in ["from", "to"].into_iter().zip(ends) {
+        let Some(v) = fields.get(field) else {
+            continue;
+        };
+        let spot: Option<petri_core::PortSpot> = serde_json::from_value(v.clone())
+            .ok()
+            .filter(|s: &Option<petri_core::PortSpot>| s.is_none_or(|s| s.along.is_finite()))
+            .ok_or_else(|| {
+                format!("`{field}` is {{side: left, right, top or bottom, along: number}} or null")
+            })?;
+        let boxed = end.is_some_and(|p| Node::Place(p).folded_into(net).is_some());
+        if spot.is_some() && !boxed {
+            return Err(format!(
+                "`{field}`: that end of the line is at a place, not at the box of a folded object"
+            ));
+        }
+        if field == "from" {
+            route.from = spot;
+        } else {
+            route.to = spot;
+        }
+    }
+    let view = net.view;
+    *net.places[p].line.route_mut(view) = route;
+    Ok(())
+}
+
 fn parameter_value(target: ParameterTarget, v: &Value) -> Result<ParameterValue, String> {
     Ok(match target {
         ParameterTarget::Delay { .. } => ParameterValue::Delay(parse_delay(v)?),
@@ -1209,13 +1360,24 @@ fn apply(
                 m.keys().all(|k| {
                     [
                         "op", "item", "name", "priority", "count", "folded", "values", "rotation",
+                        "size",
                     ]
                     .contains(&k.as_str())
                 })
             });
-            if !(matches!(item, Item::Object(_)) && only_object_fields) {
+            // The view of the net draws instances its own way, and a link is drawn as the model
+            // has it.
+            let only_looks = op.as_object().is_some_and(|m| {
+                m.keys().all(|k| match k.as_str() {
+                    "op" | "item" | "line" => true,
+                    "x" | "y" | "label" | "orientation" | "bends" => net.view == View::Net,
+                    _ => false,
+                })
+            });
+            if !(matches!(item, Item::Object(_)) && only_object_fields) && !only_looks {
                 guard(net, item)?;
             }
+            let was = item.node().map(|n| n.position(net));
             match item {
                 Item::Place(i) => {
                     let place = &mut net.places[i];
@@ -1377,6 +1539,13 @@ fn apply(
                     }
                 }
             }
+            if let (Some(was), Some(node)) = (was, item.node()) {
+                let by = node.position(net) - was;
+                if by != Vec2::ZERO {
+                    diagram::hold_bends(net, &[node], by);
+                }
+            }
+            update_look(net, item, op)?;
         }
         "move" => {
             #[allow(clippy::cast_possible_truncation)]
@@ -1392,7 +1561,7 @@ fn apply(
                     }
                     item => {
                         // The view of the net has a layout of its own, instances included.
-                        if net.view != petri_core::View::Net {
+                        if net.view != View::Net {
                             guard(net, item)?;
                         }
                         nodes.extend(item.node());
@@ -1401,6 +1570,8 @@ fn apply(
             }
             nodes.sort_by_key(|n| node_id(*n));
             nodes.dedup();
+            crate::links::move_bends(net, &nodes, d);
+            diagram::hold_bends(net, &nodes, d);
             for node in nodes {
                 let p = node.position(net);
                 node.set_position(net, p + d);
@@ -1481,12 +1652,11 @@ fn apply(
         }
         what @ ("show_view" | "add_view" | "remove_view" | "take_layout") => {
             let name = required(op, "view")?;
-            let view = petri_core::View::named(name)
+            let view = View::named(name)
                 .ok_or_else(|| format!("unknown view `{name}`: net, objects or folded"))?;
             match what {
                 "add_view" => {
-                    if view == petri_core::View::Folded && !net.has_view(petri_core::View::Objects)
-                    {
+                    if view == View::Folded && !net.has_view(View::Objects) {
                         return Err("add the objects view first: the folded view is of its \
                                     objects"
                             .to_owned());
@@ -2233,7 +2403,7 @@ impl App {
         self.check_revision(args)?;
         let name = required(args, "template")?;
         let mut document = self.document();
-        if !document.has_view(petri_core::View::Objects) {
+        if !document.has_view(View::Objects) {
             return Err(PLAIN_NET.to_owned());
         }
         if document.template(name).is_none() {
@@ -2567,15 +2737,15 @@ impl App {
                     .ok_or_else(|| format!("the net has no template `{name}`"))?;
                 ("templates", Some(name.to_owned()))
             }
-            "net" if !has(petri_core::View::Net) => return Err(missing_view("net")),
+            "net" if !has(View::Net) => return Err(missing_view("net")),
             "net" => ("net", None),
-            "folded" if !has(petri_core::View::Folded) => return Err(missing_view("folded")),
+            "folded" if !has(View::Folded) => return Err(missing_view("folded")),
             "folded" if !document.objects.is_empty() => ("folded", None),
             "links" if document.objects.is_empty() => {
                 return Err("the net has no Petri objects: no links to draw".to_owned());
             }
             "links" => ("links", None),
-            _ if !has(petri_core::View::Objects) => return Err(missing_view("objects")),
+            _ if !has(View::Objects) => return Err(missing_view("objects")),
             _ => ("model", None),
         };
         let mut settings = picture_settings(args, &[item]);
@@ -2610,9 +2780,9 @@ impl App {
         }
         let document = self.document();
         let made = |item: &str| match item {
-            "net" => document.has_view(petri_core::View::Net),
-            "model" => document.has_view(petri_core::View::Objects),
-            "folded" => document.has_view(petri_core::View::Folded),
+            "net" => document.has_view(View::Net),
+            "model" => document.has_view(View::Objects),
+            "folded" => document.has_view(View::Folded),
             _ => true,
         };
         let items: Vec<String> = match args.get("items") {
@@ -2656,9 +2826,9 @@ pub(crate) fn export_files(model: &str, folder: &str) -> Result<Vec<String>, Str
     // The views the document has.
     let items: Vec<&str> = (app.document().views_made().into_iter())
         .map(|v| match v {
-            petri_core::View::Net => "net",
-            petri_core::View::Objects => "model",
-            petri_core::View::Folded => "folded",
+            View::Net => "net",
+            View::Objects => "model",
+            View::Folded => "folded",
         })
         .collect();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -2839,19 +3009,17 @@ pub(crate) mod tests {
         let queue = model.resolve(p);
 
         // In the window: Delete with the line selected.
-        app.net.places[r]
-            .layouts
-            .set(petri_core::View::Net, Some([0.0, 0.0]));
+        app.net.places[r].layouts.set(View::Net, Some([0.0, 0.0]));
         app.net.places[queue.0 as usize]
             .layouts
-            .set(petri_core::View::Net, Some([0.0, 0.0]));
+            .set(View::Net, Some([0.0, 0.0]));
         app.selection = vec![crate::diagram::Selection::Link(p)];
         app.delete_selection();
         assert_eq!(app.net.places.len(), model.places.len());
         let place = &app.net.places[r];
         assert_eq!((place.reference, place.name.as_str()), (None, "Queue"));
         // It does not hide its former place in the view of the net.
-        assert_eq!(place.layouts.get(petri_core::View::Net), Some([0.0, 100.0]));
+        assert_eq!(place.layouts.get(View::Net), Some([0.0, 100.0]));
         app.net.validate(&app.registry).unwrap();
 
         // By an assistant, and a second one whose line goes to the first: they stay together.
@@ -3638,9 +3806,149 @@ pub(crate) mod tests {
 
     /// The scheme of links is drawn in every view; without objects the error says why.
     #[test]
+    fn how_things_are_drawn_is_set_view_by_view() {
+        let mut app = built();
+        let edit = |app: &mut App, ops: Value| {
+            let args = json!({ "expected_revision": rev(app), "operations": ops });
+            call(app, "edit_model", args)
+        };
+        edit(
+            &mut app,
+            json!([
+                { "op": "update", "item": "t1", "orientation": "horizontal", "label": "east" },
+                { "op": "update", "item": "a2", "bends": [[440, 60], [470, 60]] },
+                { "op": "update", "item": "p3", "line": { "bends": [[300, 80]] } },
+                { "op": "add_view", "view": "net" },
+            ]),
+        )
+        .unwrap();
+        // The view of the net starts alike, then goes its own way.
+        let net = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(net["transitions"][1]["orientation"], "horizontal");
+        assert_eq!(
+            net["arcs"][2]["bends"],
+            json!([[440.0, 60.0], [470.0, 60.0]])
+        );
+        edit(
+            &mut app,
+            json!([
+                { "op": "update", "item": "t1", "orientation": "vertical", "label": "south" },
+                { "op": "update", "item": "a2", "bends": [] },
+            ]),
+        )
+        .unwrap();
+        assert!(
+            edit(
+                &mut app,
+                json!([{ "op": "update", "item": "p3", "line": { "bends": [] } }])
+            )
+            .unwrap_err()
+            .contains("no links")
+        );
+        edit(&mut app, json!([{ "op": "show_view", "view": "objects" }])).unwrap();
+        let net = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(net["transitions"][1]["orientation"], "horizontal");
+        assert_eq!(net["transitions"][1]["label"], "east");
+        assert_eq!(
+            net["arcs"][2]["bends"],
+            json!([[440.0, 60.0], [470.0, 60.0]])
+        );
+        assert_eq!(net["places"][3]["line"]["bends"], json!([[300.0, 80.0]]));
+
+        // The transition moves alone: the bends stay where they were put.
+        edit(
+            &mut app,
+            json!([{ "op": "move", "items": ["t1"], "dx": 20, "dy": 40 }]),
+        )
+        .unwrap();
+        let net = call(&mut app, "get_model", json!({})).unwrap();
+        assert_eq!(
+            net["arcs"][2]["bends"],
+            json!([[440.0, 60.0], [470.0, 60.0]])
+        );
+
+        for (op, why) in [
+            (
+                json!({ "op": "update", "item": "p0", "orientation": "vertical" }),
+                "not for p0",
+            ),
+            (
+                json!({ "op": "update", "item": "t0", "label": "up" }),
+                "north-east",
+            ),
+            (
+                json!({ "op": "update", "item": "p0", "line": {} }),
+                "not for p0",
+            ),
+            (
+                json!({ "op": "update", "item": "o0", "size": [200, 100] }),
+                "folded view",
+            ),
+            (
+                json!({ "op": "update", "item": "a2", "bends": [[1]] }),
+                "list of points",
+            ),
+            (
+                json!({ "op": "update", "item": "p3", "line": { "from": { "side": "top", "along": 0 } } }),
+                "at a place",
+            ),
+        ] {
+            let e = edit(&mut app, json!([op])).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
+    #[test]
+    fn boxes_and_the_ends_of_their_lines_are_set_in_the_folded_view() {
+        let mut app = built();
+        let edit = |app: &mut App, ops: Value| {
+            let args = json!({ "expected_revision": rev(app), "operations": ops });
+            call(app, "edit_model", args)
+        };
+        let shown = |app: &mut App| call(app, "get_model", json!({})).unwrap();
+        edit(&mut app, json!([{ "op": "add_view", "view": "folded" }])).unwrap();
+        let before = shown(&mut app)["objects"][0]["box"].clone();
+        let from = json!({ "side": "bottom", "along": 20.0 });
+        edit(
+            &mut app,
+            json!([
+                { "op": "update", "item": "o0", "size": [300, 160] },
+                { "op": "update", "item": "p3", "line": { "from": from, "bends": [[200, 300]] } },
+            ]),
+        )
+        .unwrap();
+        let net = shown(&mut app);
+        let after = &net["objects"][0]["box"];
+        assert_eq!(after["left"], before["left"]);
+        assert_eq!(after["top"], before["top"]);
+        assert_eq!(
+            (&after["width"], &after["height"]),
+            (&json!(300.0), &json!(160.0))
+        );
+        assert_eq!(
+            net["places"][3]["line"],
+            json!({ "from": from, "bends": [[200.0, 300.0]] })
+        );
+        // Fields left out stay.
+        edit(
+            &mut app,
+            json!([
+                { "op": "update", "item": "p3", "line": { "bends": [] } },
+                { "op": "update", "item": "o0", "size": null },
+            ]),
+        )
+        .unwrap();
+        let net = shown(&mut app);
+        assert!(net["places"][3]["line"]["from"].is_object());
+        assert_eq!(net["objects"][0]["box"], before);
+        let hidden = json!([{ "op": "update", "item": "a0", "bends": [[1, 1]] }]);
+        assert!(edit(&mut app, hidden).unwrap_err().contains("folded"));
+    }
+
+    #[test]
     fn links_are_drawn_whatever_view_is_shown() {
         let mut app = built();
-        for view in petri_core::View::ALL {
+        for view in View::ALL {
             crate::views::show(&mut app.net, view);
             let drawn = call(&mut app, "render_model", json!({ "view": "links" }));
             assert!(drawn.is_ok(), "{view:?}: {drawn:?}");
@@ -3664,7 +3972,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let frame = {
-            let open = crate::views::in_view(&app.document(), petri_core::View::Objects);
+            let open = crate::views::in_view(&app.document(), View::Objects);
             crate::diagram::frames(&open)[1].rect
         };
         let below = json!({
