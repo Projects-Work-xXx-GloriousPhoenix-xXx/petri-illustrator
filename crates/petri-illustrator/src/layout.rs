@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{Pos2, Rect, Vec2};
-use petri_core::{Direction, Net, ObjectId, PlaceId};
+use petri_core::{Direction, Net, ObjectId, PlaceId, View};
 
 use crate::diagram::{self, Node};
 
@@ -31,12 +31,14 @@ const SWEEPS: usize = 12;
 /// A layered layout of a graph of `n` nodes: for each node its column and its row (rows may be
 /// fractional; neighbours in a column are at least 1 apart). `edges` set the columns; `soft`
 /// ones (arcs that only read a place) do not, but keep their ends near each other. `roots`
-/// start the flow: a cycle through one is cut just before it.
+/// start the flow: a cycle through one is cut just before it. `room`: how many rows each node
+/// needs free under it (none for those past its end).
 fn layered(
     n: usize,
     edges: &[(usize, usize)],
     soft: &[(usize, usize)],
     roots: &[usize],
+    room: &[f32],
 ) -> Vec<(usize, f32)> {
     if n == 0 {
         return Vec::new();
@@ -176,11 +178,10 @@ fn layered(
                 })
                 .collect();
             let mut placed = Vec::with_capacity(wanted.len());
-            for &w in &wanted {
-                let y = match placed.last() {
-                    Some(&last) => f32::max(w, last + 1.0),
-                    None => w,
-                };
+            let mut free = f32::NEG_INFINITY;
+            for (&w, v) in wanted.iter().zip(&order[c]) {
+                let y = f32::max(w, free);
+                free = y + 1.0 + room.get(*v).copied().unwrap_or(0.0);
                 placed.push(y);
             }
             // Pushed down by those above, the column comes back up by the mean push.
@@ -433,7 +434,7 @@ fn snap(x: f32) -> f32 {
 /// not joined by arcs are stacked one under another.
 fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
     let index: HashMap<Node, usize> = nodes.iter().enumerate().map(|(i, &n)| (n, i)).collect();
-    let sides = side_places(net, &index);
+    let mut sides = side_places(net, &index);
     // Arcs that move tokens set the flow; the others only read a place.
     let mut edges = Vec::new();
     let mut soft = Vec::new();
@@ -461,6 +462,17 @@ fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
         .map(|(i, _)| i)
         .collect();
 
+    // Resources of transitions in the middle of the flow go under them.
+    let mut under: Vec<(usize, Vec<usize>)> = Vec::new();
+    let mut room = vec![0.0_f32; nodes.len()];
+    for (&p, side) in sides.iter().filter(|(_, side)| side.dx == 0) {
+        room[side.transition] += 1.0;
+        match under.iter_mut().find(|(t, _)| *t == side.transition) {
+            Some((_, own)) => own.push(p),
+            None => under.push((side.transition, vec![p])),
+        }
+    }
+
     let mut out = HashMap::new();
     let mut top = 0.0_f32;
     let joined: Vec<(usize, usize)> = edges.iter().chain(&soft).copied().collect();
@@ -475,9 +487,18 @@ fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
                 .collect()
         };
         let part_roots: Vec<usize> = roots.iter().filter_map(|r| local.get(r).copied()).collect();
-        let placed = layered(part.len(), &within(&edges), &within(&soft), &part_roots);
+        let part_room: Vec<f32> = part.iter().map(|&v| room[v]).collect();
+        let placed = layered(
+            part.len(),
+            &within(&edges),
+            &within(&soft),
+            &part_roots,
+            &part_room,
+        );
         let lowest = placed.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
-        let highest = placed.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
+        let highest = (placed.iter().zip(&part_room))
+            .map(|(p, room)| p.1 + room)
+            .fold(f32::NEG_INFINITY, f32::max);
         for (&v, &(column, row)) in part.iter().zip(&placed) {
             #[allow(clippy::cast_precision_loss)]
             let x = column as f32 * COLUMN;
@@ -485,6 +506,18 @@ fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
         }
         top = snap(top + (highest - lowest) * ROW + ROW);
     }
+    for (t, mut own) in under {
+        own.sort_unstable();
+        let Some(&at) = out.get(&nodes[t]) else {
+            continue;
+        };
+        for (k, p) in own.into_iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let down = ROW * (k + 1) as f32;
+            out.insert(nodes[p], at + Vec2::new(0.0, down));
+        }
+    }
+    sides.retain(|_, side| side.dx != 0);
     // Side places beside their transitions; a second one on the same side goes below the first,
     // a third above, and so on.
     let mut taken: HashMap<(Node, i8), usize> = HashMap::new();
@@ -513,13 +546,15 @@ fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
 struct Side {
     /// The transition, as an index into the nodes laid out.
     transition: usize,
-    /// Right of it (1), where the flow ends there, or left (-1), where it starts there.
+    /// Right of it (1), where the flow ends there, left (-1), where it starts there, or under it
+    /// (0), in the middle of the flow.
     dx: i8,
 }
 
 /// The side places among the nodes laid out (by index): a place whose arcs all join one
 /// transition, at least one each way, where that transition takes nothing else (the place is
-/// the start of the flow: left of it) or gives nothing else (its end: right of it).
+/// the start of the flow: left of it), gives nothing else (its end: right of it), or does both
+/// (its middle: under it).
 fn side_places(net: &Net, index: &HashMap<Node, usize>) -> HashMap<usize, Side> {
     let mut sides = HashMap::new();
     for (i, place) in net.places.iter().enumerate() {
@@ -549,6 +584,8 @@ fn side_places(net: &Net, index: &HashMap<Node, usize>) -> HashMap<usize, Side> 
                 a.transition == t
                     && a.place != id
                     && a.direction == direction
+                    // Reading a place is not of the flow.
+                    && (direction == Direction::Output || a.kind == "standard")
                     && index.contains_key(&Node::Place(a.place))
             })
         };
@@ -557,8 +594,7 @@ fn side_places(net: &Net, index: &HashMap<Node, usize>) -> HashMap<usize, Side> 
             (false, false) => continue,
             (true, false) => 1,
             (false, true) => -1,
-            // In the middle of the flow: it stays in the flow.
-            (true, true) => continue,
+            (true, true) => 0,
         };
         sides.insert(p, Side { transition, dx });
     }
@@ -690,21 +726,27 @@ fn outermost(net: &Net, o: ObjectId) -> ObjectId {
 /// Arranges `nodes` (all of the net when empty), and returns whether anything moved. Objects
 /// with a member among them are arranged whole.
 pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
-    let all: Vec<Node> = diagram::nodes(net).collect();
+    if net.view == View::Folded {
+        return arrange_folded(net, nodes);
+    }
+    // The view of the net shows no objects: there it is laid out as a net without them.
+    let plain = (net.view == View::Net).then(|| without_objects(net));
+    let source = plain.as_ref().unwrap_or(net);
+    let all: Vec<Node> = diagram::nodes(net).filter(|n| n.visible(net)).collect();
     let chosen: HashSet<Node> = if nodes.is_empty() {
         all.iter().copied().collect()
     } else {
         let objects: HashSet<ObjectId> = nodes
             .iter()
-            .filter_map(|n| n.object(net))
-            .map(|o| outermost(net, o))
+            .filter_map(|n| n.object(source))
+            .map(|o| outermost(source, o))
             .collect();
         all.iter()
             .copied()
             .filter(|n| {
                 nodes.contains(n)
-                    || n.object(net)
-                        .is_some_and(|o| objects.contains(&outermost(net, o)))
+                    || n.object(source)
+                        .is_some_and(|o| objects.contains(&outermost(source, o)))
             })
             .collect()
     };
@@ -716,7 +758,7 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
         before.extend_with(n.position(net));
     }
 
-    let Some(block) = level(net, None, &chosen) else {
+    let Some(block) = level(source, None, &chosen) else {
         return false;
     };
     let mut after = Rect::NOTHING;
@@ -742,6 +784,7 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
             moved = true;
         }
     }
+    crate::views::follow_references(net);
     if moved {
         // Bends made for the old places of the ends.
         crate::links::straighten(net, &block.nodes);
@@ -757,11 +800,171 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
     moved
 }
 
-/// Offsets of the blocks: laid out in columns along the flow through shared places.
-fn arrange_blocks(net: &Net, blocks: &[Block]) -> Vec<Vec2> {
-    if blocks.len() == 1 {
-        return vec![Vec2::ZERO];
+/// `net` as its view of the net draws it: arcs of reference places at the places these stand for,
+/// and no objects.
+fn without_objects(net: &Net) -> Net {
+    let mut plain = net.clone();
+    for (arc, own) in plain.arcs.iter_mut().zip(&net.arcs) {
+        arc.place = net.resolve(own.place);
     }
+    for p in &mut plain.places {
+        p.object = None;
+        p.reference = None;
+    }
+    for t in &mut plain.transitions {
+        t.object = None;
+    }
+    plain.objects.clear();
+    plain
+}
+
+/// Arranges the boxes of the folded view, and the nodes in no object, along the flow: in columns,
+/// boxes side by side in line. What is inside the objects stays as it is.
+fn arrange_folded(net: &mut Net, nodes: &[Node]) -> bool {
+    let whole = nodes.is_empty();
+    let chosen = |n: &Node, o: Option<ObjectId>| {
+        whole
+            || nodes
+                .iter()
+                .any(|m| m == n || (o.is_some() && m.object(net).map(|x| outermost(net, x)) == o))
+    };
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut loose: Vec<Node> = Vec::new();
+    for (o, nodes, rect) in crate::views::frames_and_nodes(net) {
+        if !nodes.iter().any(|n| chosen(n, o)) {
+            continue;
+        }
+        if o.is_some() {
+            let at = nodes.iter().map(|&n| (n, n.position(net))).collect();
+            blocks.push(Block { nodes, at, rect });
+        } else {
+            loose.extend(nodes);
+        }
+    }
+    let index: HashMap<Node, usize> = loose.iter().enumerate().map(|(i, &n)| (n, i)).collect();
+    let joined: Vec<(usize, usize)> = (net.arcs.iter())
+        .filter_map(|a| {
+            let p = index.get(&Node::Place(a.place))?;
+            Some((*p, *index.get(&Node::Transition(a.transition))?))
+        })
+        .collect();
+    for part in components(loose.len(), &joined) {
+        let part: Vec<Node> = part.into_iter().map(|i| loose[i]).collect();
+        let at = arrange_nodes(net, &part);
+        let mut rect = Rect::NOTHING;
+        for (n, &p) in &at {
+            rect = rect.union(n.shape(net).bounds().translate(p - n.position(net)));
+        }
+        blocks.push(Block {
+            nodes: part,
+            at,
+            rect,
+        });
+    }
+    if blocks.is_empty() {
+        return false;
+    }
+
+    let edges = block_edges(net, &blocks);
+    let roots = block_roots(net, &blocks);
+    let mut middles = vec![Pos2::ZERO; blocks.len()];
+    let mut top = 0.0_f32;
+    for part in components(blocks.len(), &edges) {
+        let local: HashMap<usize, usize> = part.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+        let part_edges: Vec<(usize, usize)> = (edges.iter())
+            .filter_map(|(u, v)| Some((*local.get(u)?, *local.get(v)?)))
+            .collect();
+        let part_roots: Vec<usize> = roots.iter().filter_map(|r| local.get(r).copied()).collect();
+        let placed = layered(part.len(), &part_edges, &[], &part_roots, &[]);
+        let sizes: Vec<Vec2> = part.iter().map(|&b| blocks[b].rect.size()).collect();
+        let at = crate::view_layouts::in_columns(&placed, &sizes);
+        let highest = (at.iter().zip(&sizes))
+            .map(|(p, s)| p.y - s.y / 2.0)
+            .fold(f32::INFINITY, f32::min);
+        let lowest = (at.iter().zip(&sizes))
+            .map(|(p, s)| p.y + s.y / 2.0)
+            .fold(f32::NEG_INFINITY, f32::max);
+        for (&b, p) in part.iter().zip(at) {
+            middles[b] = p + Vec2::new(0.0, snap(top - highest));
+        }
+        top = snap(top + lowest - highest + BLOCK_GAP);
+    }
+
+    // The top-left corner stays where it was; of the whole drawing it goes right and below of the
+    // origin, where boxes round to the grid all one way (see [`diagram::frames`]).
+    let mut now = Rect::NOTHING;
+    let mut then = Rect::NOTHING;
+    for ((block, &middle), rect) in blocks.iter().zip(&middles).zip(block_rects(net, &blocks)) {
+        now = now.union(rect);
+        then = then.union(Rect::from_center_size(middle, block.rect.size()));
+    }
+    let grid = Vec2::splat(diagram::FRAME_GRID);
+    let start = if whole {
+        now.min.to_vec2().max(grid)
+    } else {
+        now.min.to_vec2()
+    };
+    let shift = start - then.min.to_vec2();
+    // Down to the grid: a box lies up to half a square further on than its middle was put, and
+    // must not go on by that every time.
+    let shift = (shift / grid).floor() * grid;
+
+    let before = net.clone();
+    let apart = |net: &Net, a: &petri_core::Arc| {
+        Node::Place(a.place).position(net) - Node::Transition(a.transition).position(net)
+    };
+    for block in &blocks {
+        for &n in &block.nodes {
+            n.set_position(net, block.at[&n]);
+        }
+    }
+    let moved: HashSet<Node> = blocks
+        .iter()
+        .flat_map(|b| b.nodes.iter().copied())
+        .collect();
+    // Ways made by hand for the old places.
+    for (a, b) in diagram::links(&before) {
+        if moved.contains(&Node::Place(a)) || moved.contains(&Node::Place(b)) {
+            net.places[a.0 as usize].line.folded = petri_core::Route::default();
+        }
+    }
+    for i in 0..net.arcs.len() {
+        if (apart(net, &net.arcs[i]) - apart(&before, &before.arcs[i])).length() > 0.01 {
+            net.arcs[i].bends.objects.clear();
+        }
+    }
+    // Boxes change size as their ports change sides, and round to the grid.
+    for _ in 0..3 {
+        let rects = block_rects(net, &blocks);
+        for ((block, rect), &middle) in blocks.iter().zip(rects).zip(&middles) {
+            let by = (middle + shift - rect.center()) / grid;
+            let by = (by + Vec2::splat(0.5)).floor() * grid;
+            for &n in &block.nodes {
+                let at = n.position(net) + by;
+                n.set_position(net, at);
+            }
+        }
+    }
+    *net != before
+}
+
+/// What each of the blocks takes in the view shown.
+fn block_rects(net: &Net, blocks: &[Block]) -> Vec<Rect> {
+    let mut of: HashMap<Node, Rect> = HashMap::new();
+    for (_, nodes, rect) in crate::views::frames_and_nodes(net) {
+        of.extend(nodes.into_iter().map(|n| (n, rect)));
+    }
+    (blocks.iter())
+        .map(|b| {
+            (b.nodes.iter())
+                .filter_map(|n| of.get(n))
+                .fold(Rect::NOTHING, |all, rect| all.union(*rect))
+        })
+        .collect()
+}
+
+/// The flow between the blocks through shared places: (from, to).
+fn block_edges(net: &Net, blocks: &[Block]) -> Vec<(usize, usize)> {
     let block_of: HashMap<Node, usize> = blocks
         .iter()
         .enumerate()
@@ -807,16 +1010,30 @@ fn arrange_blocks(net: &Net, blocks: &[Block]) -> Vec<Vec2> {
     }
     edges.sort_unstable();
     edges.dedup();
+    edges
+}
 
-    // Columns and their order from the layered layout of the blocks; then packed by size.
-    let roots: Vec<usize> = (0..blocks.len())
+/// The blocks with tokens, where the flow starts.
+fn block_roots(net: &Net, blocks: &[Block]) -> Vec<usize> {
+    (0..blocks.len())
         .filter(|&b| {
             blocks[b].nodes.iter().any(|n| match n {
                 Node::Place(p) => net.places[p.0 as usize].initial_tokens > 0,
                 Node::Transition(_) => false,
             })
         })
-        .collect();
+        .collect()
+}
+
+/// Offsets of the blocks: laid out in columns along the flow through shared places.
+fn arrange_blocks(net: &Net, blocks: &[Block]) -> Vec<Vec2> {
+    if blocks.len() == 1 {
+        return vec![Vec2::ZERO];
+    }
+    let edges = block_edges(net, blocks);
+
+    // Columns and their order from the layered layout of the blocks; then packed by size.
+    let roots = block_roots(net, blocks);
     let mut offsets = vec![Vec2::ZERO; blocks.len()];
     let mut top = 0.0_f32;
     for part in components(blocks.len(), &edges) {
@@ -826,7 +1043,7 @@ fn arrange_blocks(net: &Net, blocks: &[Block]) -> Vec<Vec2> {
             .filter_map(|(u, v)| Some((*local.get(u)?, *local.get(v)?)))
             .collect();
         let part_roots: Vec<usize> = roots.iter().filter_map(|r| local.get(r).copied()).collect();
-        let placed = layered(part.len(), &part_edges, &[], &part_roots);
+        let placed = layered(part.len(), &part_edges, &[], &part_roots, &[]);
         let width = placed.iter().map(|p| p.0).max().unwrap_or(0) + 1;
         let mut x = vec![0.0_f32; width + 1];
         for c in 0..width {
@@ -960,7 +1177,7 @@ mod tests {
     }
 
     #[test]
-    fn a_middle_place_looping_with_its_transition_stays_in_the_flow() {
+    fn a_middle_place_looping_with_its_transition_goes_under_it() {
         // P0 → T → P1, and R ⇄ T: T takes and gives other places, so R is not set aside.
         let (mut net, nodes) = chain();
         let r = add_place(&mut net, Pos2::new(900.0, 900.0));
@@ -972,7 +1189,8 @@ mod tests {
             .enumerate()
             .map(|(i, &n)| (n, i))
             .collect();
-        assert!(side_places(&net, &index).is_empty());
+        let sides = side_places(&net, &index);
+        assert_eq!(sides.values().map(|s| s.dx).collect::<Vec<_>>(), [0]);
         assert!(arrange(&mut net, &[]));
     }
 
@@ -1042,12 +1260,12 @@ mod tests {
     fn crossings_are_undone() {
         // Two parallel lines A0→A1→A2 and B0→B1→B2 whose middle nodes start swapped.
         let edges = [(0, 1), (1, 2), (3, 4), (4, 5)];
-        let placed = layered(6, &edges, &[], &[]);
+        let placed = layered(6, &edges, &[], &[], &[]);
         let row = |v: usize| placed[v].1;
         assert_eq!(row(0) < row(3), row(1) < row(4));
         assert_eq!(row(1) < row(4), row(2) < row(5));
         // An arc over two columns keeps nodes out of its way.
-        let placed = layered(4, &[(0, 1), (1, 2), (0, 2), (3, 1)], &[], &[]);
+        let placed = layered(4, &[(0, 1), (1, 2), (0, 2), (3, 1)], &[], &[], &[]);
         assert!(placed.iter().all(|p| p.1.is_finite()));
     }
 
@@ -1144,5 +1362,130 @@ mod tests {
         arrange(&mut net, &nodes[..3]);
         assert_eq!(at(&net, other), Pos2::new(999.0, 999.0));
         assert_eq!(at(&net, nodes[3]), Pos2::new(400.0, 4.0));
+    }
+
+    #[test]
+    fn folded_boxes_go_along_the_flow_in_line_and_keep_what_is_inside() {
+        use crate::diagram::add_reference;
+        let mut net = Net::new("boxes");
+        // A source, three servers fed by it, and a sink they feed: drawn in a heap.
+        let node = |net: &mut Net, k: u8| {
+            let at = Pos2::new(37.0 * f32::from(k), 23.0 * f32::from(k));
+            (
+                add_transition(net, at),
+                add_place(net, at + Vec2::new(0.0, 100.0)),
+            )
+        };
+        let mut parts = Vec::new();
+        for k in 0..5 {
+            let (t, p) = node(&mut net, k);
+            let o = make_object(&mut net, &[t, p]);
+            connect(&mut net, t, p, "standard");
+            parts.push((o, t, p));
+        }
+        let link = |net: &mut Net, from: usize, to: usize| {
+            let (Node::Place(p), (o, t, _)) = (parts[from].2, parts[to]) else {
+                unreachable!()
+            };
+            let r = add_reference(net, p, Some(o));
+            connect(net, Node::Place(r), t, "standard");
+            r
+        };
+        for k in 1..4 {
+            link(&mut net, 0, k);
+            link(&mut net, k, 4);
+        }
+        crate::views::show(&mut net, View::Objects);
+        let open: Vec<Pos2> = diagram::nodes(&net).map(|n| at(&net, n)).collect();
+        crate::views::show(&mut net, View::Folded);
+        assert!(arrange(&mut net, &[]));
+        let boxes: Vec<Rect> = diagram::frames(&net).iter().map(|f| f.rect).collect();
+        assert!(boxes[0].max.x < boxes[1].min.x && boxes[1].max.x < boxes[4].min.x);
+        for k in [1, 3] {
+            assert_eq!(boxes[k].center().x, boxes[2].center().x);
+            assert!(!boxes[k].expand(20.0).intersects(boxes[2]));
+        }
+        let middle = |r: Rect| r.center().y;
+        assert!((middle(boxes[0]) - middle(boxes[4])).abs() <= 10.0);
+        let mut rows = [middle(boxes[1]), middle(boxes[2]), middle(boxes[3])];
+        rows.sort_by(f32::total_cmp);
+        // A box an odd number of grid squares high is half a square off one of an even number.
+        assert!((rows[1] - middle(boxes[0])).abs() <= 10.0);
+        assert_eq!(rows[2] - rows[1], rows[1] - rows[0]);
+        assert!(!arrange(&mut net, &[]), "once more changes nothing");
+        crate::views::show(&mut net, View::Objects);
+        let back: Vec<Pos2> = diagram::nodes(&net).map(|n| at(&net, n)).collect();
+        assert_eq!(back, open);
+    }
+
+    /// P1 ⇄ T1 → P4 → T3 → P7 → T4 → P9, T3 and T4 each with a resource, in three objects.
+    #[test]
+    fn a_net_is_laid_out_as_if_it_had_no_objects_and_resources_go_under() {
+        use crate::diagram::add_reference;
+        let mut net = Net::new("line");
+        let p = |net: &mut Net| add_place(net, Pos2::ZERO);
+        let [p1, p4, p6, p7, p8, p9] = [0; 6].map(|_| p(&mut net));
+        let [t1, t3, t4] = [0; 3].map(|_| add_transition(&mut net, Pos2::ZERO));
+        make_object(&mut net, &[p1, t1, p4]);
+        let two = make_object(&mut net, &[t3, p6, p7]);
+        let three = make_object(&mut net, &[t4, p8, p9]);
+        let reference = |net: &mut Net, p: Node, o| {
+            let Node::Place(p) = p else { unreachable!() };
+            Node::Place(add_reference(net, p, Some(o)))
+        };
+        let r4 = reference(&mut net, p4, two);
+        let r7 = reference(&mut net, p7, three);
+        for (a, b) in [
+            (p1, t1),
+            (t1, p1),
+            (t1, p4),
+            (r4, t3),
+            (p6, t3),
+            (t3, p6),
+            (t3, p7),
+            (r7, t4),
+            (p8, t4),
+            (t4, p8),
+            (t4, p9),
+        ] {
+            connect(&mut net, a, b, "standard");
+        }
+        net.places[0].initial_tokens = 1;
+        net.views = View::ALL.to_vec();
+        crate::views::show(&mut net, View::Net);
+        assert!(arrange(&mut net, &[]));
+        let start = at(&net, p1);
+        for (k, n) in (0_u8..).zip([p1, t1, p4, t3, p7, t4, p9]) {
+            assert_eq!(at(&net, n), start + Vec2::new(COLUMN * f32::from(k), 0.0));
+        }
+        assert_eq!(at(&net, p6), at(&net, t3) + Vec2::new(0.0, ROW));
+        assert_eq!(at(&net, p8), at(&net, t4) + Vec2::new(0.0, ROW));
+        assert_eq!(at(&net, r4), at(&net, p4));
+        assert!(!arrange(&mut net, &[]), "once more changes nothing");
+    }
+
+    #[test]
+    fn parallel_transitions_get_room_for_their_resources() {
+        let mut net = Net::new("servers");
+        let queue = add_place(&mut net, Pos2::ZERO);
+        let done = add_place(&mut net, Pos2::ZERO);
+        let mut servers = Vec::new();
+        for _ in 0..3 {
+            let t = add_transition(&mut net, Pos2::ZERO);
+            let free = add_place(&mut net, Pos2::ZERO);
+            for (a, b) in [(queue, t), (t, done), (free, t), (t, free)] {
+                connect(&mut net, a, b, "standard");
+            }
+            servers.push((t, free));
+        }
+        net.places[0].initial_tokens = 1;
+        arrange(&mut net, &[]);
+        let all: Vec<Pos2> = diagram::nodes(&net).map(|n| at(&net, n)).collect();
+        for (i, a) in all.iter().enumerate() {
+            assert!(all[i + 1..].iter().all(|b| (*a - *b).length() >= 60.0));
+        }
+        for (t, free) in servers {
+            assert_eq!(at(&net, free), at(&net, t) + Vec2::new(0.0, ROW));
+        }
     }
 }
