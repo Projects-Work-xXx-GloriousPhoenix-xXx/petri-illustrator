@@ -5,13 +5,13 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
-use petri_core::{Arc, CrossingStyle, Delay, Direction, LineId, PlaceId, TransitionId};
+use petri_core::{Arc, CrossingStyle, Delay, Direction, PlaceId, TransitionId};
 
 use crate::app::{App, Mode, Tool};
 use crate::diagram::{self, ArcPath, Connect, Frame, Link, Node, Selection};
 use crate::geometry::{self, PLACE_RADIUS};
 use crate::labels;
-use crate::links::{Crossing, Drawing, Handle, Hopped, Line, Port, Track};
+use crate::links::{Crossing, Drawing, Handle, Hopped, Line, Port};
 
 /// Grid line spacing and snapping step, in diagram units.
 const GRID: f32 = 20.0;
@@ -234,6 +234,8 @@ impl App {
         self.draw_frames(&painter, tf, &frames, &palette, true, &links.ports, None);
         self.draw_links(&painter, tf, &lines.links, &palette);
         self.draw_crossings(&painter, tf, &lines, &palette);
+        let free = pointer.filter(|_| hovered.is_none());
+        self.draw_crossing_rings(&painter, tf, &lines, free, &palette);
         self.draw_ports(&painter, tf, &links.ports, &palette, None);
         self.draw_link_ends(&painter, tf, &links, pointer, &palette);
         self.draw_box_corners(&painter, tf, &frames, &palette);
@@ -413,6 +415,7 @@ impl App {
             self.wheel = None;
             self.drag = None;
             self.selection.clear();
+            self.crossing = None;
             self.repeats = None;
         }
         if pressed(Key::F) {
@@ -484,6 +487,9 @@ impl App {
             return;
         }
         egui::Popup::context_menu(response).show(|ui| {
+            if self.crossing_menu(ui) {
+                return;
+            }
             let any = !self.selection.is_empty();
             let item = |ui: &mut egui::Ui, enabled: bool, text: &str, keys: &str| {
                 ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(keys))
@@ -652,6 +658,7 @@ impl App {
         if response.secondary_clicked()
             && self.mode == Mode::Edit
             && let Some(at) = response.interact_pointer_pos()
+            && !self.pick_crossing(tf.to_diagram(at), tolerance)
             && let Some(item) = hit(self, at)
             && !self.selection.contains(&item)
         {
@@ -853,7 +860,15 @@ impl App {
                 .then(|| self.selected_bend_at(&links, tf.to_diagram(p), tolerance))
                 .flatten();
             self.bend = bend;
+            self.crossing = None;
             if bend.is_some() {
+                return;
+            }
+            if self.mode == Mode::Edit
+                && self.tool == Tool::Select
+                && !shift
+                && self.pick_crossing(tf.to_diagram(p), tolerance)
+            {
                 return;
             }
             let at = hit(self, p);
@@ -1313,7 +1328,7 @@ impl App {
 
     /// Whether the line of a link is drawn: always between boxes in the folded view, else with
     /// "Show links", or if it or one of the things it joins is selected or hovered.
-    fn link_shown(&self, line: &Line, hovered: Option<Node>) -> bool {
+    pub(crate) fn link_shown(&self, line: &Line, hovered: Option<Node>) -> bool {
         if self.show_links
             || self.net.view == petri_core::View::Folded
             || self.is_selected(Selection::Link(line.reference))
@@ -1333,19 +1348,8 @@ impl App {
         let shown: Vec<&Line> = (links.lines.iter())
             .filter(|l| self.link_shown(l, hovered))
             .collect();
-        let tracks: Vec<Track<'_>> = (self.net.arcs.iter().zip(paths))
-            .map(|(arc, path)| Track {
-                id: arc.into(),
-                points: &path.points,
-                order: arc.order,
-            })
-            .chain(shown.iter().map(|l| Track {
-                id: LineId::Link(l.reference),
-                points: &l.points,
-                order: 0,
-            }))
-            .collect();
-        let crossings = crate::links::crossings(&tracks, self.crossings);
+        let tracks = crate::links::tracks(&self.net, paths, &shown);
+        let crossings = crate::links::styled_crossings(&self.net, &tracks, self.crossings);
         let mut arcs = crate::links::hopping(&tracks, &crossings);
         let lines = arcs.split_off(paths.len());
         let marks = (crossings.into_iter())
@@ -1396,6 +1400,32 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    /// Rings round the crossing selected and the one under the pointer, which a click selects.
+    fn draw_crossing_rings(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        lines: &Lines,
+        pointer: Option<Pos2>,
+        palette: &Palette,
+    ) {
+        let all = || lines.crossings.iter().map(|(c, _)| c);
+        let ring = |c: &Crossing, stroke: Stroke| {
+            painter.circle_stroke(tf.to_screen(c.at), tf.scale(CROSSING_DOT) + 5.0, stroke);
+        };
+        let selected = self.selected_crossing();
+        if let Some(c) = all().find(|c| selected == Some((c.ids, c.nth))) {
+            ring(c, Stroke::new(2.0, palette.accent));
+        }
+        let picks = self.mode == Mode::Edit && self.tool == Tool::Select && self.drag.is_none();
+        if let Some(p) = pointer.filter(|_| picks)
+            && let Some(c) =
+                crate::crossings_ui::crossing_at(all(), p, PICK_DISTANCE / self.view.zoom)
+        {
+            ring(c, Stroke::new(1.0, palette.accent));
         }
     }
 
@@ -2973,6 +3003,54 @@ mod link_tests {
         assert_eq!(rect(&app).max, after.max);
         assert_eq!(size(&app), None);
         assert!(app.drag.is_none());
+    }
+
+    #[test]
+    fn a_click_on_a_crossing_selects_it_for_a_style_of_its_own() {
+        let mut app = App::default();
+        app.crossings = CrossingStyle::Dots;
+        for (y, z) in [(200.0, 400.0), (400.0, 200.0)] {
+            let p = add_place(&mut app.net, Pos2::new(200.0, y));
+            let t = diagram::add_transition(&mut app.net, Pos2::new(500.0, z));
+            diagram::connect(&mut app.net, p, t, "standard");
+        }
+        app.view = View {
+            pan: Vec2::ZERO,
+            zoom: 1.0,
+        };
+        let at = app.crossings_shown()[0].at;
+        // One arc selected first: the crossing takes its place.
+        app.selection = vec![Selection::Arc(1)];
+        drag(&mut app, at, at);
+        let (lines, nth) = app.selected_crossing().unwrap();
+        assert!(app.selection.is_empty());
+        let style = |app: &App| app.crossings_shown()[0].style;
+        assert_eq!(style(&app), CrossingStyle::Dots);
+        app.net.set_crossing(lines, nth, Some(CrossingStyle::Plain));
+        assert_eq!(style(&app), CrossingStyle::Plain);
+        // In that view only.
+        app.net.view = NetView::Net;
+        assert_eq!(style(&app), CrossingStyle::Dots);
+        app.net.view = NetView::Objects;
+
+        // It goes along with a copy of its arcs, and stays theirs when others are deleted.
+        let all = diagram::select_all(&app.net);
+        let copy = diagram::extract(&app.net, &all);
+        diagram::merge(&mut app.net, &copy, Vec2::new(0.0, 500.0));
+        assert_eq!(app.net.crossings.len(), 2);
+        let first = [
+            Selection::Node(Node::Place(PlaceId(0))),
+            Selection::Node(Node::Transition(TransitionId(0))),
+        ];
+        diagram::delete_all(&mut app.net, &first);
+        assert_eq!(app.net.crossings.len(), 1);
+        let left = app.crossings_shown();
+        assert_eq!((left.len(), left[0].style), (1, CrossingStyle::Plain));
+        press(&mut app, Key::Escape);
+        assert_eq!(app.selected_crossing(), None);
+        app.net.arcs.clear();
+        app.net.tidy_crossings();
+        assert!(app.net.crossings.is_empty());
     }
 
     #[test]

@@ -393,6 +393,19 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
     order_objects(&mut net, &order);
     give_missing_roles(&mut net);
     add_missing_symbols(&mut net, &mut warnings);
+    if let Some(crossings) = tool_value(net_node, OURS, "crossings") {
+        match serde_json::from_str(&crossings) {
+            Ok(crossings) => {
+                net.crossings = crossings;
+                // Written with the numbers in the ids of the file.
+                net.move_crossings(
+                    &|p| place_ids.get(format!("p{}", p.0).as_str()).copied(),
+                    &|t| transition_ids.get(format!("t{}", t.0).as_str()).copied(),
+                );
+            }
+            Err(e) => warnings.push(format!("The styles of single crossings are skipped: {e}")),
+        }
+    }
     if let Some(condition) = tool_value(net_node, OURS, "stopWhen") {
         match serde_json::from_str::<petri_core::Group>(&condition) {
             Ok(mut condition) => {
@@ -641,6 +654,13 @@ pub fn to_pnml(net: &Net) -> String {
     {
         line(2, &ours);
         line(3, &format!("<symbols>{}</symbols>", escape(&json)));
+        line(2, "</toolspecific>");
+    }
+    if !net.crossings.is_empty()
+        && let Ok(json) = serde_json::to_string(&net.crossings)
+    {
+        line(2, &ours);
+        line(3, &format!("<crossings>{}</crossings>", escape(&json)));
         line(2, "</toolspecific>");
     }
     if !net.stop_when.is_empty()
@@ -1777,6 +1797,35 @@ mod tests {
             back.net.places[2].copy_references,
             net.places[2].copy_references
         );
+    }
+
+    #[test]
+    fn the_styles_of_single_crossings_survive() {
+        let mut net = Net::new("crossings");
+        // Places in objects are written after the others: their ids change on the way.
+        let object = net.add_object("O", 0);
+        let (p, q) = (net.add_place("P", 1), net.add_place("Q", 0));
+        let t = net.add_transition("T", 0);
+        net.add_input(p, t, 1, "standard");
+        net.add_output(t, q, 1);
+        net.places[p.0 as usize].object = Some(object);
+        let lines = [
+            petri_core::LineId::from(&net.arcs[0]),
+            petri_core::LineId::from(&net.arcs[1]),
+        ];
+        net.set_crossing(lines, 1, Some(petri_core::CrossingStyle::Plain));
+        let back = from_pnml(&to_pnml(&net)).unwrap().net;
+        let mut lines = [
+            petri_core::LineId::from(&back.arcs[0]),
+            petri_core::LineId::from(&back.arcs[1]),
+        ];
+        lines.sort_unstable();
+        assert_eq!(back.crossings.len(), 1);
+        assert_eq!(
+            back.crossing(lines, 1),
+            Some(petri_core::CrossingStyle::Plain)
+        );
+        assert_eq!(back.crossing(lines, 0), None);
     }
 
     #[test]

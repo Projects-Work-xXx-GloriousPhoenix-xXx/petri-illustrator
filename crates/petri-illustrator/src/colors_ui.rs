@@ -271,7 +271,7 @@ fn exact(ui: &mut egui::Ui, color: Rgb) -> Option<Rgb> {
 
 impl App {
     /// Whether the user may colour arc `i`: in a template, not those an instance inside it brings.
-    fn may_color(&self, i: usize) -> bool {
+    pub(crate) fn may_color(&self, i: usize) -> bool {
         self.tab.is_none() || self.locked_instance(Selection::Arc(i)).is_none()
     }
 

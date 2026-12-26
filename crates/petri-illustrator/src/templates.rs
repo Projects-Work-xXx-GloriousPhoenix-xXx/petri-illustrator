@@ -1099,6 +1099,49 @@ fn turned_bends(arc: &Arc, turn: Turn) -> petri_core::ArcBends {
     }
 }
 
+/// The style that the template of an instance gives a crossing of two of the instance's arcs.
+pub(crate) fn crossing_style(
+    net: &Net,
+    lines: [petri_core::LineId; 2],
+    nth: u32,
+) -> Option<petri_core::CrossingStyle> {
+    use petri_core::LineId;
+    if net.view == petri_core::View::Net || net.templates.iter().all(|t| t.net.crossings.is_empty())
+    {
+        return None;
+    }
+    let root = |line: LineId| match line {
+        LineId::Arc { transition, .. } => {
+            (Node::Transition(transition).object(net)).and_then(|object| instance_root(net, object))
+        }
+        LineId::Link(_) => None,
+    };
+    let instance = root(lines[0]).filter(|_| root(lines[0]) == root(lines[1]))?;
+    let name = net.objects[instance.0 as usize].template.as_ref()?;
+    let pattern = &net.templates.iter().find(|t| t.name == *name)?.net;
+    // An arc by the keys of its ends and its direction.
+    let keys = |line: LineId, key: &dyn Fn(Node) -> NodeKey| match line {
+        LineId::Arc {
+            place,
+            transition,
+            direction,
+        } => Some((
+            key(Node::Place(place)),
+            key(Node::Transition(transition)),
+            direction,
+        )),
+        LineId::Link(_) => None,
+    };
+    let wanted = lines.map(|l| keys(l, &|n| instance_key(net, instance, n)));
+    (pattern.crossings.iter())
+        .filter(|c| c.nth == nth && c.view == pattern.view)
+        .find(|c| {
+            let [a, b] = c.lines.map(|l| keys(l, &|n| pattern_node_key(pattern, n)));
+            a.is_some() && b.is_some() && (wanted == [a, b] || wanted == [b, a])
+        })
+        .map(|c| c.style)
+}
+
 /// Bends, colours and orders of an instance's arcs changed since `before` go to its template, and from
 /// there to all its instances; the view of the net has bends of its own. Returns whether a
 /// template changed.
@@ -2068,6 +2111,34 @@ mod tests {
         derive_all(&mut net);
         assert_eq!(net.arcs[mine].bends.net, Some(vec![[0.0, 50.0]]));
         assert_eq!(net.arcs[other].bends.net, None);
+    }
+
+    #[test]
+    fn a_crossing_in_a_template_looks_alike_in_every_instance() {
+        use petri_core::{CrossingStyle, LineId};
+        let (mut net, cashier, _, _) = bank();
+        let (index, _) = from_object(&mut net, cashier).unwrap();
+        let second = place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+        let pattern = &mut net.templates[index].net;
+        let lines = [0, 1].map(|i| LineId::from(&pattern.arcs[i]));
+        pattern.set_crossing(lines, 0, Some(CrossingStyle::Plain));
+        derive_all(&mut net);
+        for instance in [cashier, second] {
+            let serve = serve_of(&net, instance);
+            let mut arcs: Vec<LineId> = (net.arcs.iter())
+                .filter(|a| a.transition == serve)
+                .map(LineId::from)
+                .collect();
+            arcs.sort_unstable();
+            let mut found = Vec::new();
+            for (i, &a) in arcs.iter().enumerate() {
+                for &b in &arcs[i + 1..] {
+                    found.extend(crossing_style(&net, [a, b], 0));
+                    assert_eq!(crossing_style(&net, [a, b], 1), None);
+                }
+            }
+            assert_eq!(found, [CrossingStyle::Plain]);
+        }
     }
 
     #[test]

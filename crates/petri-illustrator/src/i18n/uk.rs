@@ -581,6 +581,16 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Hop over", "Стрибок"),
     ("Dot", "Точка"),
     ("Hollow dot", "Порожня точка"),
+    ("Crossing", "Перетин"),
+    ("Of {n} lines", "Ліній: {n}"),
+    ("How it is drawn", "Як малюється"),
+    ("As the others ({name})", "Як інші ({name})"),
+    (
+        "As chosen for all crossings in the menu View",
+        "Як вибрано для всіх перетинів у меню «Вигляд»",
+    ),
+    ("Drawn over", "Малюється поверх"),
+    ("link {name}", "зв'язок {name}"),
     ("Cross", "Хрестик"),
     (
         "A hollow dot where the lines cross",

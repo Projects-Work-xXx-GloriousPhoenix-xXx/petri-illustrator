@@ -750,6 +750,59 @@ impl From<&Arc> for LineId {
     }
 }
 
+impl LineId {
+    /// The same line where its places and transitions have other ids; `None` if one is gone.
+    #[must_use]
+    pub fn moved(
+        self,
+        place: &impl Fn(PlaceId) -> Option<PlaceId>,
+        transition: &impl Fn(TransitionId) -> Option<TransitionId>,
+    ) -> Option<Self> {
+        Some(match self {
+            Self::Arc {
+                place: p,
+                transition: t,
+                direction,
+            } => Self::Arc {
+                place: place(p)?,
+                transition: transition(t)?,
+                direction,
+            },
+            Self::Link(p) => Self::Link(place(p)?),
+        })
+    }
+}
+
+/// The style chosen for one crossing of two lines. The firing rules do not use it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrossingLook {
+    /// The two lines, the lesser first.
+    pub lines: [LineId; 2],
+    /// Which it is of the crossings of the two, along the first of them.
+    #[serde(default)]
+    pub nth: u32,
+    /// The view it is in: in another the lines go another way.
+    #[serde(default)]
+    pub view: View,
+    pub style: CrossingStyle,
+}
+
+impl CrossingLook {
+    /// The same crossing where the places and transitions have other ids (see
+    /// [`LineId::moved`]).
+    #[must_use]
+    pub fn moved(
+        self,
+        place: &impl Fn(PlaceId) -> Option<PlaceId>,
+        transition: &impl Fn(TransitionId) -> Option<TransitionId>,
+    ) -> Option<Self> {
+        let [a, b] = self.lines;
+        let mut lines = [a.moved(place, transition)?, b.moved(place, transition)?];
+        lines.sort_unstable();
+        Some(Self { lines, ..self })
+    }
+}
+
 /// Number of tokens in each place, indexed by [`PlaceId`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Marking(Vec<u64>);
@@ -826,6 +879,9 @@ pub struct Net {
     /// (a file of an older version or another program): see [`Net::views_made`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<View>,
+    /// The crossings of lines that have a style of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crossings: Vec<CrossingLook>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
@@ -1008,6 +1064,14 @@ impl Net {
             }
         }
         self.stop_when.place_removed(id);
+        self.move_crossings(
+            &|p| match p.cmp(&id) {
+                std::cmp::Ordering::Less => Some(p),
+                std::cmp::Ordering::Equal => None,
+                std::cmp::Ordering::Greater => Some(PlaceId(p.0 - 1)),
+            },
+            &Some,
+        );
         self.places.remove(id.0 as usize)
     }
 
@@ -1253,7 +1317,60 @@ impl Net {
             }
         }
         self.stop_when.transition_removed(id);
+        self.move_crossings(&Some, &|t| match t.cmp(&id) {
+            std::cmp::Ordering::Less => Some(t),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(TransitionId(t.0 - 1)),
+        });
         Ok(self.transitions.remove(id.0 as usize))
+    }
+
+    /// Gives the lines of the crossings with a style of their own the new ids of their places and
+    /// transitions; crossings of lines that are gone go too.
+    pub fn move_crossings(
+        &mut self,
+        place: &impl Fn(PlaceId) -> Option<PlaceId>,
+        transition: &impl Fn(TransitionId) -> Option<TransitionId>,
+    ) {
+        self.crossings = (self.crossings.iter())
+            .filter_map(|c| c.moved(place, transition))
+            .collect();
+    }
+
+    /// The style chosen for crossing number `nth` of two lines in the view shown, if any.
+    #[must_use]
+    pub fn crossing(&self, lines: [LineId; 2], nth: u32) -> Option<CrossingStyle> {
+        (self.crossings.iter())
+            .find(|c| (c.lines, c.nth, c.view) == (lines, nth, self.view))
+            .map(|c| c.style)
+    }
+
+    /// Chooses the style of a crossing in the view shown; `None` for that of the others.
+    pub fn set_crossing(&mut self, mut lines: [LineId; 2], nth: u32, style: Option<CrossingStyle>) {
+        lines.sort_unstable();
+        let view = self.view;
+        self.crossings
+            .retain(|c| (c.lines, c.nth, c.view) != (lines, nth, view));
+        self.crossings.extend(style.map(|style| CrossingLook {
+            lines,
+            nth,
+            view,
+            style,
+        }));
+    }
+
+    /// Forgets the styles of crossings whose lines are no longer there.
+    pub fn tidy_crossings(&mut self) {
+        if self.crossings.is_empty() {
+            return;
+        }
+        let arcs: std::collections::HashSet<LineId> = self.arcs.iter().map(LineId::from).collect();
+        let places = &self.places;
+        let there = |line: &LineId| match line {
+            LineId::Arc { .. } => arcs.contains(line),
+            LineId::Link(p) => (places.get(p.0 as usize)).is_some_and(|p| p.reference.is_some()),
+        };
+        self.crossings.retain(|c| c.lines.iter().all(there));
     }
 
     /// Adds an input arc (place → transition) of the given kind.

@@ -590,6 +590,7 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
             net: None,
         };
     }
+    net.move_crossings(&|p| Some(model.resolve(p)), &Some);
     let references: Vec<petri_core::PlaceId> = net
         .places
         .iter()

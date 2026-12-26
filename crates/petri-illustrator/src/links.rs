@@ -8,7 +8,7 @@ use std::ops::Range;
 use eframe::egui::{Pos2, Rect, Vec2};
 use petri_core::{CrossingStyle, LineId, Net, ObjectId, PlaceId, PortSpot, Side, View};
 
-use crate::diagram::{self, COLLAPSED_SIZE, FRAME_GRID, Frame, Node, PORT_RADIUS};
+use crate::diagram::{self, ArcPath, COLLAPSED_SIZE, FRAME_GRID, Frame, Node, PORT_RADIUS};
 use crate::geometry::{self, PLACE_RADIUS};
 use crate::i18n::tr;
 
@@ -1004,6 +1004,51 @@ impl Crossing {
     }
 }
 
+/// The lines of the arcs of `net` and of those of its links that are `shown`.
+pub(crate) fn tracks<'a>(net: &Net, paths: &'a [ArcPath], shown: &[&'a Line]) -> Vec<Track<'a>> {
+    (net.arcs.iter().zip(paths))
+        .map(|(arc, path)| Track {
+            id: arc.into(),
+            points: &path.points,
+            order: arc.order,
+        })
+        .chain(shown.iter().map(|l| Track {
+            id: LineId::Link(l.reference),
+            points: &l.points,
+            order: 0,
+        }))
+        .collect()
+}
+
+/// The crossings of `tracks`, the lines of `net`: each with the style chosen for it, or with
+/// `style`.
+pub(crate) fn styled_crossings(
+    net: &Net,
+    tracks: &[Track<'_>],
+    style: CrossingStyle,
+) -> Vec<Crossing> {
+    let mut found = crossings(tracks, style);
+    for c in &mut found {
+        let own = (net.crossing(c.ids, c.nth))
+            .or_else(|| crate::templates::crossing_style(net, c.ids, c.nth));
+        c.style = own.unwrap_or(style);
+    }
+    found
+}
+
+/// The crossings of the lines of `net` in the view shown, with those of the links that are
+/// `shown`.
+pub(crate) fn crossings_of(
+    net: &Net,
+    shown: impl Fn(&Line) -> bool,
+    style: CrossingStyle,
+) -> Vec<Crossing> {
+    let paths = diagram::arc_paths(net);
+    let links = drawing(net, &diagram::frames(net));
+    let shown: Vec<&Line> = links.lines.iter().filter(|l| shown(l)).collect();
+    styled_crossings(net, &tracks(net, &paths, &shown), style)
+}
+
 /// All the crossings of `tracks`, each drawn as `style` says.
 pub(crate) fn crossings(tracks: &[Track<'_>], style: CrossingStyle) -> Vec<Crossing> {
     struct Piece {
@@ -1351,7 +1396,7 @@ mod tests {
     }
 
     /// `lines` in one layer.
-    fn tracks<'a>(lines: &[&'a [Pos2]]) -> Vec<Track<'a>> {
+    fn in_a_layer<'a>(lines: &[&'a [Pos2]]) -> Vec<Track<'a>> {
         (lines.iter().enumerate())
             .map(|(i, &points)| Track {
                 id: LineId::Link(diagram::place_id(i)),
@@ -1365,7 +1410,7 @@ mod tests {
     fn crossings_are_found_along_the_first_line() {
         let zigzag = [(0.0, 0.0), (100.0, 100.0), (200.0, 0.0)].map(|(x, y)| Pos2::new(x, y));
         let flat = [Pos2::new(200.0, 50.0), Pos2::new(0.0, 50.0)];
-        let mut tracks = tracks(&[&zigzag, &flat]);
+        let mut tracks = in_a_layer(&[&zigzag, &flat]);
         let found = crossings(&tracks, CrossingStyle::Circles);
         let at: Vec<_> = found.iter().map(|c| (c.at.x, c.nth)).collect();
         assert_eq!(at, [(50.0, 0), (150.0, 1)]);
@@ -1381,7 +1426,7 @@ mod tests {
     #[test]
     fn the_flatter_of_two_crossing_lines_rises_over_the_other() {
         let hops = |tracks: &[Track<'_>]| hopping(tracks, &crossings(tracks, CrossingStyle::Hops));
-        let with_hops = |lines: &[&[Pos2]]| hops(&tracks(lines));
+        let with_hops = |lines: &[&[Pos2]]| hops(&in_a_layer(lines));
         let flat = [Pos2::new(0.0, 0.0), Pos2::new(100.0, 0.0)];
         let steep = [Pos2::new(50.0, -50.0), Pos2::new(50.0, 50.0)];
         let out = with_hops(&[&steep, &flat]);
@@ -1398,7 +1443,7 @@ mod tests {
         let out = with_hops(&[&flat, &from_end]);
         assert!(out.iter().all(|l| l.arcs.is_empty()));
         // The steep one, put over the other.
-        let mut layers = tracks(&[&steep, &flat]);
+        let mut layers = in_a_layer(&[&steep, &flat]);
         layers[0].order = 1;
         let out = hops(&layers);
         assert_eq!((out[0].arcs.len(), out[1].arcs.len()), (1, 0));

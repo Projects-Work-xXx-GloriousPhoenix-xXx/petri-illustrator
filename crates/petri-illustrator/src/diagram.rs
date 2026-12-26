@@ -1196,6 +1196,10 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
             });
         }
     }
+    fragment.crossings.clone_from(&net.crossings);
+    fragment.move_crossings(&|p| places.get(&p).copied(), &|t| {
+        transitions.get(&t).copied()
+    });
     for place in &mut fragment.places {
         for own in place.copy_references.iter_mut().flatten() {
             *own = (places.get(own).copied()).unwrap_or(PlaceId(OUTSIDE | own.0));
@@ -1376,6 +1380,12 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
         });
         added.push(Selection::Arc(net.arcs.len() - 1));
     }
+    net.crossings
+        .extend(fragment.crossings.iter().filter_map(|c| {
+            c.moved(&|p| Some(place_id(place_base + p.0 as usize)), &|t| {
+                Some(transition_id(transition_base + t.0 as usize))
+            })
+        }));
     added
 }
 

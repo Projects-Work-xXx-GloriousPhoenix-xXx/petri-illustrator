@@ -9,6 +9,7 @@ mod canvas;
 mod code;
 mod colors_ui;
 mod copies_ui;
+mod crossings_ui;
 mod diagram;
 mod export;
 mod geometry;

@@ -142,6 +142,8 @@ pub(crate) struct App {
     pub(crate) link_drag: Vec<(PlaceId, crate::links::Handle)>,
     /// The bend last chosen, and the arc or link whose line it is of (see `selected_bend`).
     pub(crate) bend: Option<(Selection, usize)>,
+    /// The crossing last chosen (see `selected_crossing`).
+    pub(crate) crossing: Option<crate::crossings_ui::CrossingKey>,
     /// What the canvas showed when last made consistent with the templates.
     pub(crate) synced: Net,
     /// The template shown on the canvas (its index), or `None` for the net.
@@ -239,6 +241,7 @@ impl Default for App {
             moving: Vec::new(),
             link_drag: Vec::new(),
             bend: None,
+            crossing: None,
             synced: Net::default(),
             tab: None,
             stash: None,
@@ -811,6 +814,7 @@ impl App {
             return;
         }
         let expected = std::mem::take(&mut self.expected);
+        self.net.tidy_crossings();
         if let Some(i) = self.tab {
             if let Some(document) = self.stash.as_mut()
                 && let Some(template) = document.templates.get_mut(i)
@@ -1584,6 +1588,7 @@ impl App {
         crate::views::follow_references(&mut self.net);
         self.synced = self.net.clone();
         self.selection.clear();
+        self.crossing = None;
         self.fit_requested = true;
     }
 
@@ -1694,6 +1699,9 @@ impl App {
         ui.separator();
 
         let Some(selection) = self.single() else {
+            if self.crossing_panel(ui) {
+                return;
+            }
             if self.selection.is_empty() {
                 ui.label(RichText::new(tr("Nothing selected.")).weak());
                 ui.label(RichText::new(self.tool.hint()).weak());
