@@ -243,7 +243,7 @@ async function showEditor(id) {
         level: field.level.value,
         number: field.number.value ? Number(field.number.value) : null,
         label: field.label.value.trim(),
-        tags: [...new Set(field.tags.value.split(",").map((t) => t.trim()).filter(Boolean))],
+        tags: tagsOf(field.tags.value.split(",")),
         tickets: field.section.value === "exam" ? readTickets(field.tickets.value, field.id.value, tasks) : [],
         condition: field.condition.value.trim(),
         solutions: solutions.map((s, i) => s.read(titleOf(i))),
