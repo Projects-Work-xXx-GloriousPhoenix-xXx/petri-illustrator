@@ -516,6 +516,9 @@ fn read_arc(
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
     let color = tool_value(node, OURS, "color").and_then(|v| v.parse().ok());
+    let order = (tool_value(node, OURS, "order"))
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or_default();
 
     match (
         places.get(source),
@@ -536,6 +539,7 @@ fn read_arc(
                 arc.weight_symbol = weight_symbol;
                 arc.bends = bends;
                 arc.color = color;
+                arc.order = order;
             }
         }
         (_, _, Some(&transition), Some(&place)) => {
@@ -550,6 +554,7 @@ fn read_arc(
                 arc.weight_symbol = weight_symbol;
                 arc.bends = bends;
                 arc.color = color;
+                arc.order = order;
             }
         }
         _ => {
@@ -1034,6 +1039,9 @@ fn write_page(
         }
         if let Some(color) = arc.color {
             own.push(format!("<color>{color}</color>"));
+        }
+        if arc.order != 0 {
+            own.push(format!("<order>{}</order>", arc.order));
         }
         for (header, lines) in [(pobj, paint), (ours, own)] {
             if !lines.is_empty() {
@@ -1779,6 +1787,7 @@ mod tests {
         net.add_input(p, t, 1, "inhibitor");
         net.add_output(t, p, 1);
         net.arcs[0].color = Some(petri_core::Rgb([255, 0, 16]));
+        net.arcs[1].order = -2;
         let text = to_pnml(&net);
         assert!(text.contains("<color>#ff0010</color>"));
         assert_eq!(from_pnml(&text).unwrap().net.arcs, net.arcs);

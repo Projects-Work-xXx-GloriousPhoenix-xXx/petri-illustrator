@@ -932,14 +932,57 @@ fn path_between(source: NodeShape, target: NodeShape, shift: Vec2) -> ArcPath {
 }
 
 /// The arc whose line passes within `tolerance` of `p`.
-pub(crate) fn arc_at(paths: &[ArcPath], p: Pos2, tolerance: f32) -> Option<usize> {
-    paths
-        .iter()
+pub(crate) fn arc_at(arcs: &[Arc], paths: &[ArcPath], p: Pos2, tolerance: f32) -> Option<usize> {
+    // Of lines about as near, the one drawn over the others.
+    let rank = |d: f32| (d / tolerance * 3.0).floor();
+    (arcs.iter().zip(paths))
         .enumerate()
-        .map(|(i, path)| (i, geometry::distance_to_polyline(p, &path.points)))
-        .filter(|&(_, d)| d <= tolerance)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)
+        .map(|(i, (arc, path))| {
+            let d = geometry::distance_to_polyline(p, &path.points);
+            (i, d, arc.order)
+        })
+        .filter(|&(_, d, _)| d <= tolerance)
+        .min_by(|a, b| {
+            (rank(a.1).total_cmp(&rank(b.1)))
+                .then(b.2.cmp(&a.2))
+                .then(a.1.total_cmp(&b.1))
+        })
+        .map(|(i, ..)| i)
+}
+
+/// The arcs in the order they are drawn in: the later, the more it is over.
+pub(crate) fn drawing_order(arcs: &[Arc]) -> Vec<usize> {
+    let mut all: Vec<usize> = (0..arcs.len()).collect();
+    all.sort_by_key(|&i| arcs[i].order);
+    all
+}
+
+/// Puts `chosen` over all the other arcs, or under them. Returns whether anything changed.
+pub(crate) fn put_over(arcs: &mut [Arc], chosen: &[usize], over: bool) -> bool {
+    let others = (arcs.iter().enumerate())
+        .filter(|(i, _)| !chosen.contains(i))
+        .map(|(_, a)| a.order);
+    let edge = if over {
+        others.max().map(|o| o.saturating_add(1))
+    } else {
+        others.min().map(|o| o.saturating_sub(1))
+    };
+    let Some(edge) = edge else {
+        return false;
+    };
+    let mut changed = false;
+    for &i in chosen {
+        let order = &mut arcs[i].order;
+        // Already there: its number stays.
+        let to = if over {
+            edge.max(*order)
+        } else {
+            edge.min(*order)
+        };
+        changed |= to != *order;
+        *order = to;
+    }
+    changed
 }
 
 /// The first name `prefix1`, `prefix2`, … not used by any of `names`.
@@ -1348,6 +1391,28 @@ mod tests {
     }
 
     #[test]
+    fn an_arc_put_over_the_others_is_drawn_last_and_clicked_first() {
+        let mut net = Net::new("order");
+        for (y, z) in [(0.0, 100.0), (100.0, 0.0), (300.0, 300.0)] {
+            let p = add_place(&mut net, Pos2::new(0.0, y));
+            let t = add_transition(&mut net, Pos2::new(200.0, z));
+            connect(&mut net, p, t, "standard");
+        }
+        let paths = arc_paths(&net);
+        let middle = Pos2::new((paths[0].points[0].x + paths[0].points[1].x) / 2.0, 50.0);
+        assert_eq!(drawing_order(&net.arcs), [0, 1, 2]);
+        assert!(put_over(&mut net.arcs, &[0], true));
+        assert_eq!(drawing_order(&net.arcs), [1, 2, 0]);
+        assert_eq!(arc_at(&net.arcs, &paths, middle, 6.0), Some(0));
+        // It is there already.
+        assert!(!put_over(&mut net.arcs, &[0], true));
+        assert!(put_over(&mut net.arcs, &[0], false));
+        assert_eq!(drawing_order(&net.arcs), [0, 1, 2]);
+        assert_eq!(arc_at(&net.arcs, &paths, middle, 6.0), Some(1));
+        assert!(!put_over(&mut net.arcs, &[0, 1, 2], true));
+    }
+
+    #[test]
     fn new_nodes_get_free_names() {
         let (mut net, p, _) = two_nodes();
         add_place(&mut net, Pos2::ZERO);
@@ -1403,8 +1468,11 @@ mod tests {
         assert_eq!(node_at(&net, Pos2::new(50.0, 0.0), 0.0), None);
 
         let paths = arc_paths(&net);
-        assert_eq!(arc_at(&paths, Pos2::new(50.0, 2.0), 4.0), Some(0));
-        assert_eq!(arc_at(&paths, Pos2::new(50.0, 30.0), 4.0), None);
+        assert_eq!(
+            arc_at(&net.arcs, &paths, Pos2::new(50.0, 2.0), 4.0),
+            Some(0)
+        );
+        assert_eq!(arc_at(&net.arcs, &paths, Pos2::new(50.0, 30.0), 4.0), None);
     }
 
     #[test]
@@ -2043,6 +2111,7 @@ mod unfinished_tests {
             weight_symbol: None,
             bends: petri_core::ArcBends::default(),
             color: None,
+            order: 0,
         }
     }
 

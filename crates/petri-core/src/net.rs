@@ -672,6 +672,14 @@ pub struct Arc {
     /// The colour it is drawn in; the drawing's own if none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Rgb>,
+    /// Which arcs it is drawn over: those of a lower order, and those before it of the same one.
+    #[serde(default, skip_serializing_if = "is_middle_layer")]
+    pub order: i32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_middle_layer(order: &i32) -> bool {
+    *order == 0
 }
 
 /// Number of tokens in each place, indexed by [`PlaceId`].
@@ -1191,6 +1199,7 @@ impl Net {
             weight_symbol: None,
             bends: ArcBends::default(),
             color: None,
+            order: 0,
         });
     }
 
@@ -1205,6 +1214,7 @@ impl Net {
             weight_symbol: None,
             bends: ArcBends::default(),
             color: None,
+            order: 0,
         });
     }
 
@@ -1739,6 +1749,7 @@ mod tests {
             weight_symbol: None,
             bends: ArcBends::default(),
             color: None,
+            order: 0,
         });
         assert_eq!(
             net.validate(&registry),

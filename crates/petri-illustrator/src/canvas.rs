@@ -515,6 +515,16 @@ impl App {
                 self.selection = diagram::select_all(&self.net);
                 ui.close();
             }
+            let arcs = self.selected_arcs();
+            if !arcs.is_empty() {
+                ui.separator();
+                for (over, name) in [(true, tr("Bring to front")), (false, tr("Send to back"))] {
+                    if item(ui, true, name, "").clicked() {
+                        diagram::put_over(&mut self.net.arcs, &arcs, over);
+                        ui.close();
+                    }
+                }
+            }
             ui.separator();
             if item(ui, true, tr("Code"), "").clicked() {
                 self.open_code();
@@ -616,7 +626,9 @@ impl App {
             diagram::node_at(&app.net, p, tolerance)
                 .map(Selection::Node)
                 .or_else(port)
-                .or_else(|| diagram::arc_at(&paths, p, tolerance).map(Selection::Arc))
+                .or_else(|| {
+                    diagram::arc_at(&app.net.arcs, &paths, p, tolerance).map(Selection::Arc)
+                })
                 .or_else(link)
                 .or_else(|| diagram::object_at(&frames, p).map(Selection::Object))
         };
@@ -1671,7 +1683,8 @@ impl App {
         lines: &[Hopped],
         palette: &Palette,
     ) {
-        for (i, (arc, path)) in self.net.arcs.iter().zip(paths).enumerate() {
+        for i in diagram::drawing_order(&self.net.arcs) {
+            let (arc, path) = (&self.net.arcs[i], &paths[i]);
             if path.points.len() < 2 {
                 continue;
             }

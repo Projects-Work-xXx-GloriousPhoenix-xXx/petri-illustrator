@@ -161,7 +161,7 @@ fn tools() -> Vec<Tool> {
 - add_place {key?, name?, tokens?, shared?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?, color?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, shared?, x?, y?, label?, orientation?, bends?, color?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: shared (true or false) of a place in an object with a count: one place for all its copies (a common buffer or counter) and not one in each; for an instance, set it in the template. count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target, at multiples of 10 as the window sets them, so that parts of a line are level and upright and the user can go on by hand; give the first and the last the x or y of the node they are next to ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program)}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
+- update {item, name?, tokens?, shared?, x?, y?, label?, orientation?, bends?, color?, order?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: shared (true or false) of a place in an object with a count: one place for all its copies (a common buffer or counter) and not one in each; for an instance, set it in the template. count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target, at multiples of 10 as the window sets them, so that parts of a line are level and upright and the user can go on by hand; give the first and the last the x or y of the node they are next to ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); order of an arc, a whole number (0 at first): where lines cross, the arc of the higher order is drawn over the other; line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program)}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
@@ -569,6 +569,9 @@ fn describe(net: &Net) -> Value {
             }
             if let Some(color) = a.color {
                 v["color"] = json!(color);
+            }
+            if a.order != 0 {
+                v["order"] = json!(a.order);
             }
             v
         })
@@ -1106,7 +1109,15 @@ fn color(v: &Value) -> Result<Option<petri_core::Rgb>, String> {
 }
 
 /// The fields of `update` that only change how things are drawn in the view shown.
-const LOOKS: [&str; 6] = ["label", "orientation", "bends", "color", "line", "size"];
+const LOOKS: [&str; 7] = [
+    "label",
+    "orientation",
+    "bends",
+    "color",
+    "order",
+    "line",
+    "size",
+];
 
 /// Changes how `item` is drawn in the view shown, by the [`LOOKS`] of `op`.
 fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
@@ -1115,14 +1126,14 @@ fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
         let fits = match field {
             "label" => item.node().is_some(),
             "orientation" => matches!(item, Item::Transition(_)),
-            "bends" | "color" => matches!(item, Item::Arc(_)),
+            "bends" | "color" | "order" => matches!(item, Item::Arc(_)),
             "line" => matches!(item, Item::Place(p) if net.places[p].reference.is_some()),
             _ => matches!(item, Item::Object(_)),
         };
         if op.get(field).is_some() && !fits {
             return Err(format!(
                 "`{field}` is not for {id}: label is of a node, orientation of a transition, \
-                 bends and color of an arc, line of a reference place, size of an object"
+                 bends, color and order of an arc, line of a reference place, size of an object"
             ));
         }
     }
@@ -1154,6 +1165,11 @@ fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
     }
     if let (Some(v), Item::Arc(a)) = (op.get("color"), item) {
         net.arcs[a].color = color(v)?;
+    }
+    if let (Some(v), Item::Arc(a)) = (op.get("order"), item) {
+        net.arcs[a].order = (v.as_i64())
+            .and_then(|v| i32::try_from(v).ok())
+            .ok_or_else(|| "`order` is a whole number".to_owned())?;
     }
     if let (Some(v), Item::Place(p)) = (op.get("line"), item) {
         update_line(net, p, v)?;
@@ -4088,13 +4104,15 @@ pub(crate) mod tests {
                 { "op": "add_transition", "key": "t", "x": 100, "y": 0 },
                 { "op": "add_arc", "from": "p", "to": "t", "color": "#10A0ff" },
                 { "op": "add_arc", "key": "$back", "from": "t", "to": "p" },
-                { "op": "update", "item": "$back", "color": "#888" },
+                { "op": "update", "item": "$back", "color": "#888", "order": 2 },
             ]),
         )
         .unwrap();
         let net = call(&mut app, "get_model", json!({})).unwrap();
         assert_eq!(net["arcs"][0]["color"], "#10a0ff");
         assert_eq!(net["arcs"][1]["color"], "#888888");
+        assert_eq!(net["arcs"][1]["order"], 2);
+        assert_eq!(net["arcs"][0].get("order"), None);
         edit(
             &mut app,
             json!([{ "op": "update", "item": "a0", "color": null }]),

@@ -1099,7 +1099,7 @@ fn turned_bends(arc: &Arc, turn: Turn) -> petri_core::ArcBends {
     }
 }
 
-/// Bends and colours of an instance's arcs changed since `before` go to its template, and from
+/// Bends, colours and orders of an instance's arcs changed since `before` go to its template, and from
 /// there to all its instances; the view of the net has bends of its own. Returns whether a
 /// template changed.
 pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
@@ -1113,7 +1113,7 @@ pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
     for i in 0..net.arcs.len() {
         let (arc, old) = (&net.arcs[i], &before.arcs[i]);
         let bent = net.view != petri_core::View::Net && arc.bends.objects != old.bends.objects;
-        let painted = arc.color != old.color;
+        let painted = (arc.color, arc.order) != (old.color, old.order);
         if !(bent || painted) || (arc.place, arc.transition) != (old.place, old.transition) {
             continue;
         }
@@ -1158,13 +1158,14 @@ pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
             [v.x, v.y]
         };
         let bends: Vec<[f32; 2]> = arc.bends.objects.iter().map(back).collect();
-        let color = arc.color;
+        let (color, order) = (arc.color, arc.order);
         let source = &mut net.templates[t].net.arcs[s];
         if bent {
             source.bends.objects = bends;
         }
         if painted {
             source.color = color;
+            source.order = order;
         }
         changed = true;
         // Every instance at once, as `derive` makes them.
@@ -1183,6 +1184,7 @@ pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
                 }
                 if painted {
                     net.arcs[j].color = source.color;
+                    net.arcs[j].order = source.order;
                 }
             }
         }
@@ -1242,6 +1244,7 @@ fn derive_arcs(
                     arc.weight_symbol = w.weight_symbol;
                     arc.bends.objects = w.bends.objects;
                     arc.color = w.color;
+                    arc.order = w.order;
                 }
                 keep.push(true);
             }
@@ -2045,6 +2048,7 @@ mod tests {
         // A colour too, from any view.
         let before = net.clone();
         net.arcs[other].color = Some(petri_core::Rgb([200, 0, 0]));
+        net.arcs[other].order = 3;
         net.view = petri_core::View::Net;
         let before = Net {
             view: net.view,
@@ -2053,6 +2057,7 @@ mod tests {
         assert!(adopt_arcs(&mut net, &before));
         net.view = petri_core::View::Objects;
         assert_eq!(net.arcs[mine].color, net.arcs[other].color);
+        assert_eq!(net.arcs[mine].order, 3);
         assert_eq!(net.arcs[mine].bends, bent.arcs[mine].bends);
         let painted = net.clone();
         derive_all(&mut net);

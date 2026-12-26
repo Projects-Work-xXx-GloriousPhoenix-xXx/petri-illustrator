@@ -289,7 +289,45 @@ impl App {
         }
     }
 
-    /// The colour of some arcs, in a group of its own.
+    /// The arcs selected whose looks the user may change.
+    pub(crate) fn selected_arcs(&self) -> Vec<usize> {
+        (self.selection.iter())
+            .filter_map(|s| match *s {
+                Selection::Arc(i) if self.may_color(i) => Some(i),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Which arcs `arcs` are drawn over: the number of their layer, and the ways to the ends.
+    fn order_field(&mut self, ui: &mut egui::Ui, arcs: &[usize]) {
+        let first = self.net.arcs[arcs[0]].order;
+        let same = arcs.iter().all(|&i| self.net.arcs[i].order == first);
+        ui.horizontal(|ui| {
+            let mut order = first;
+            let mut field = egui::DragValue::new(&mut order)
+                .speed(0.1)
+                .update_while_editing(false);
+            if !same {
+                field = field.custom_formatter(|_, _| "…".to_owned());
+            }
+            if crate::tools_ui::number(ui, field).changed() {
+                for &i in arcs {
+                    self.net.arcs[i].order = order;
+                }
+            }
+            for (over, name, hint) in [
+                (true, tr("To front"), tr("Over all the other arcs")),
+                (false, tr("To back"), tr("Under all the other arcs")),
+            ] {
+                if ui.small_button(name).on_hover_text(hint).clicked() {
+                    crate::diagram::put_over(&mut self.net.arcs, arcs, over);
+                }
+            }
+        });
+    }
+
+    /// The colour and the layer of some arcs, in a group of its own.
     pub(crate) fn arc_color(&mut self, ui: &mut egui::Ui, arcs: &[usize]) {
         let arcs: Vec<usize> = (arcs.iter().copied())
             .filter(|&i| self.may_color(i))
@@ -300,6 +338,11 @@ impl App {
         properties_ui::group(ui, "arc-color", tr("Colour"), |ui| {
             ui.label(tr("Line"));
             self.color_field(ui, &arcs);
+            ui.end_row();
+            ui.label(tr("Layer")).on_hover_text(tr(
+                "Where lines cross, the arc of the higher layer is drawn over the other",
+            ));
+            self.order_field(ui, &arcs);
             ui.end_row();
         });
     }
