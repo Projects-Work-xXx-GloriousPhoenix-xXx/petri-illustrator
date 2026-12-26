@@ -53,11 +53,15 @@ pub(crate) fn arcs_of_copies(net: &Net) -> Vec<(usize, Arc)> {
     found
 }
 
-/// Paths of all arcs, by arc index. Arcs between the same place and transition are drawn as
-/// parallel straight lines, so that each stays visible and clickable.
+/// Paths of all arcs, by arc index. Straight arcs between the same place and transition are drawn
+/// as parallel lines, so that each stays visible and clickable; one with bends has a way of its
+/// own and moves no other.
 pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
     let mut groups: HashMap<(PlaceId, TransitionId), Vec<usize>> = HashMap::new();
     for (i, arc) in net.arcs.iter().enumerate() {
+        if !bends(net, arc).is_empty() {
+            continue;
+        }
         groups
             .entry((arc.place, arc.transition))
             .or_default()

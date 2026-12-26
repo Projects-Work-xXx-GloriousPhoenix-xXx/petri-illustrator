@@ -117,6 +117,21 @@ fn opposite_arcs_are_parallel_lines() {
 }
 
 #[test]
+fn an_arc_with_bends_does_not_move_the_straight_one() {
+    let (mut net, p, t) = two_nodes();
+    connect(&mut net, p, t, "standard");
+    let alone = arc_paths(&net)[0].points.clone();
+    connect(&mut net, t, p, "standard");
+    assert_ne!(arc_paths(&net)[0].points, alone);
+    super::set_bends(
+        &mut net,
+        1,
+        &[Pos2::new(100.0, -80.0), Pos2::new(0.0, -80.0)],
+    );
+    assert_eq!(arc_paths(&net)[0].points, alone);
+}
+
+#[test]
 fn parallel_arcs_reaching_a_transition_end_on_still_hit_it() {
     let mut net = Net::new("n");
     let p = add_place(&mut net, Pos2::new(0.0, 200.0));
