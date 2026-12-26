@@ -68,6 +68,13 @@ pub(super) fn set_of(arc: &mut Arc, wanted: &Of, colours: &[TokenColour]) {
         }
         Of::Several => {
             new = arc.colours.clone();
+            if std::mem::take(&mut new.any) && new.of.is_empty() {
+                // Those of the list only: a token of any colour besides them is not meant.
+                arc.weight = 0;
+                arc.weight_symbol = None;
+                let first = colours.iter().take(1);
+                new.of.extend(first.map(|c| (c.name.clone(), weight)));
+            }
             let more = colours.iter().find(|c| !new.of.contains_key(&c.name));
             if let Some(colour) = more {
                 new.of.insert(colour.name.clone(), 1);

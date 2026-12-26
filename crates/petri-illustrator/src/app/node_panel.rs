@@ -303,13 +303,15 @@ impl App {
                 properties_ui::group(ui, "arc", tr("Tokens"), |ui| {
                     let before = arc.weight;
                     // With tokens of single colours there may be no plain ones.
-                    let none = !arc.colours.any && !arc.colours.of.is_empty();
+                    let none = !arc.colours.of.is_empty();
                     let range = match (signed, none) {
                         (true, _) => i64::MIN..=i64::MAX,
                         (false, true) => 0..=i64::MAX,
                         (false, false) => 1..=i64::MAX,
                     };
-                    ui.label(if none {
+                    ui.label(if none && arc.colours.any {
+                        tr("Any colour")
+                    } else if none {
                         tr("Plain tokens")
                     } else {
                         tr("Weight")
@@ -334,6 +336,8 @@ impl App {
                             });
                         },
                     );
+                    // None of any colour, only those of the list.
+                    arc.colours.any &= arc.weight != 0 || !none;
                     // Zero means nothing for a dynamic-priority arc: step over it.
                     if arc.weight == 0 && !none {
                         arc.weight = if before > 0 { -1 } else { 1 };

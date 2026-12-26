@@ -166,3 +166,36 @@ fn every_colour_of_many_has_a_part_of_the_ring() {
     let many = [dots[0]; 40];
     assert!((ring::shares(&many).iter().sum::<f32>() - 1.0).abs() < 1e-3);
 }
+
+#[test]
+fn several_colours_are_those_of_the_list_and_all_are_needed() {
+    let mut net = shop();
+    let colours = net.colours.clone();
+    set_of(&mut net.arcs[0], &Of::Several, &colours);
+    let arc = &net.arcs[0];
+    assert!(!arc.colours.any && arc.weight == 0);
+    assert_eq!(
+        arc.colours.of,
+        [("red".into(), 1), ("blue".into(), 1)].into()
+    );
+    set_of(&mut net.arcs[1], &Of::Plain, &colours);
+
+    let fires = |net: &Net| {
+        let mut app = app(net.clone());
+        app.set_mode(Mode::Play);
+        app.fire(TransitionId(0));
+        app.fired
+    };
+    assert_eq!(fires(&net), 1);
+    net.places[0].coloured = [("red".into(), 5)].into();
+    assert_eq!(fires(&net), 0, "a blue one is missing");
+    // One of any colour besides a red one: the only red is not counted twice.
+    net.arcs[0].weight = 1;
+    net.arcs[0].colours.any = true;
+    net.arcs[0].colours.of = [("red".into(), 1)].into();
+    net.places[0].initial_tokens = 0;
+    net.places[0].coloured = [("red".into(), 1)].into();
+    assert_eq!(fires(&net), 0);
+    net.places[0].coloured = [("red".into(), 2)].into();
+    assert_eq!(fires(&net), 1);
+}
