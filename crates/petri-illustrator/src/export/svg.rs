@@ -1,0 +1,261 @@
+//! A picture as SVG and PNG.
+
+use super::{Anchor, Picture, Text};
+use eframe::egui;
+use eframe::egui::{Color32, Pos2, Shape, Stroke, StrokeKind};
+use eframe::epaint::{ColorMode, TextShape};
+
+impl Picture {
+    fn font_family(&self) -> &'static str {
+        if self.textbook {
+            "DejaVu Sans, Verdana, sans-serif"
+        } else {
+            "Ubuntu Light, Ubuntu, sans-serif"
+        }
+    }
+
+    /// The picture as an SVG document; `background` fills it unless transparent.
+    pub(crate) fn svg(&self, background: Option<Color32>) -> String {
+        let (w, h) = (self.size.x.ceil(), self.size.y.ceil());
+        let mut out = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" \
+             viewBox=\"0 0 {w} {h}\" font-family=\"{}\">\n",
+            self.font_family()
+        );
+        if let Some(color) = background {
+            out.push_str(&format!(
+                "<rect width=\"100%\" height=\"100%\"{}/>\n",
+                paint("fill", color)
+            ));
+        }
+        for shape in &self.shapes {
+            write_shape(&mut out, shape, !self.textbook);
+        }
+        for text in &self.texts {
+            write_text(&mut out, text, self.textbook);
+        }
+        out.push_str("</svg>\n");
+        out
+    }
+
+    /// The picture as a PNG, `scale` times its size.
+    pub(crate) fn png(&self, background: Option<Color32>, scale: f32) -> Result<Vec<u8>, String> {
+        let svg = self.svg(background);
+        let fonts = resvg::usvg::FontdbResolver::new(|| egui_fonts().clone());
+        let resolvers = resvg::usvg::Resolvers {
+            font: &fonts,
+            ..resvg::usvg::Resolvers::default()
+        };
+        let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default(), &resolvers)
+            .map_err(|e| e.to_string())?;
+        let width = (self.size.x * scale).ceil() as u32;
+        let height = (self.size.y * scale).ceil() as u32;
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(width.max(1), height.max(1))
+            .ok_or("the picture is too large")?;
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        pixmap.encode_png().map_err(|e| e.to_string())
+    }
+}
+
+/// The fonts egui draws with, so that a PNG looks like the canvas, and those of the system
+/// (DejaVu Sans of the figures, if it is there).
+/// Loaded once: the system has hundreds.
+fn egui_fonts() -> &'static std::sync::Arc<resvg::usvg::fontdb::Database> {
+    static FONTS: std::sync::OnceLock<std::sync::Arc<resvg::usvg::fontdb::Database>> =
+        std::sync::OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        for data in egui::FontDefinitions::default().font_data.values() {
+            db.load_font_data(data.font.as_ref().as_ref().to_vec());
+        }
+        db.set_sans_serif_family("Ubuntu");
+        std::sync::Arc::new(db)
+    })
+}
+
+/// ` fill="#rrggbb" fill-opacity="…"` for `color`, or ` fill="none"`.
+fn paint(attribute: &str, color: Color32) -> String {
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    if a == 0 {
+        return format!(" {attribute}=\"none\"");
+    }
+    let mut text = format!(" {attribute}=\"#{r:02x}{g:02x}{b:02x}\"");
+    if a < 255 {
+        text.push_str(&format!(
+            " {attribute}-opacity=\"{:.3}\"",
+            f32::from(a) / 255.0
+        ));
+    }
+    text
+}
+
+fn stroke(stroke: Stroke) -> String {
+    if stroke.is_empty() {
+        return " stroke=\"none\"".to_owned();
+    }
+    format!(
+        "{} stroke-width=\"{}\"",
+        paint("stroke", stroke.color),
+        stroke.width
+    )
+}
+
+pub(super) fn points(points: &[Pos2]) -> String {
+    points
+        .iter()
+        .map(|p| format!("{:.2},{:.2}", p.x, p.y))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn write_shape(out: &mut String, shape: &Shape, light: bool) {
+    match shape {
+        Shape::Vec(shapes) => {
+            for shape in shapes {
+                write_shape(out, shape, light);
+            }
+        }
+        Shape::Circle(c) => out.push_str(&format!(
+            "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\"{}{}/>\n",
+            c.center.x,
+            c.center.y,
+            c.radius,
+            paint("fill", c.fill),
+            stroke(c.stroke)
+        )),
+        Shape::LineSegment { points: [a, b], stroke: s } => out.push_str(&format!(
+            "<line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\"{} stroke-linecap=\"round\"/>\n",
+            a.x,
+            a.y,
+            b.x,
+            b.y,
+            stroke(*s)
+        )),
+        Shape::Path(path) => {
+            let color = match path.stroke.color {
+                ColorMode::Solid(c) => c,
+                ColorMode::UV(_) => Color32::BLACK,
+            };
+            let s = Stroke::new(path.stroke.width, color);
+            let tag = if path.closed { "polygon" } else { "polyline" };
+            let fill = if path.closed {
+                paint("fill", path.fill)
+            } else {
+                " fill=\"none\"".to_owned()
+            };
+            out.push_str(&format!(
+                "<{tag} points=\"{}\"{fill}{} stroke-linejoin=\"round\"/>\n",
+                points(&path.points),
+                stroke(s)
+            ));
+        }
+        Shape::Rect(r) => {
+            let rect = match r.stroke_kind {
+                StrokeKind::Inside => r.rect.shrink(r.stroke.width / 2.0),
+                StrokeKind::Middle => r.rect,
+                StrokeKind::Outside => r.rect.expand(r.stroke.width / 2.0),
+            };
+            out.push_str(&format!(
+                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" rx=\"{}\"{}{}/>\n",
+                rect.min.x,
+                rect.min.y,
+                rect.width(),
+                rect.height(),
+                r.corner_radius.nw,
+                paint("fill", r.fill),
+                stroke(r.stroke)
+            ));
+        }
+        Shape::Text(text) => write_galley(out, text, light),
+        _ => {}
+    }
+}
+
+fn write_text(out: &mut String, text: &Text, textbook: bool) {
+    let anchor = match text.anchor {
+        Anchor::Start => "start",
+        Anchor::Middle => "middle",
+        Anchor::End => "end",
+    };
+    // DejaVu Sans is wider than the font the text was measured in: a little smaller.
+    let size = if textbook {
+        text.size * 0.92
+    } else {
+        text.size
+    };
+    let weight = match (text.bold, textbook) {
+        (true, _) => "bold",
+        (false, true) => "normal",
+        (false, false) => "300",
+    };
+    out.push_str(&format!(
+        "<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{size:.2}\" font-weight=\"{weight}\"{} \
+         text-anchor=\"{anchor}\"{} xml:space=\"preserve\">{}</text>\n",
+        text.at.x,
+        text.at.y,
+        if text.italic {
+            " font-style=\"italic\""
+        } else {
+            ""
+        },
+        paint("fill", text.color),
+        escape(&text.text)
+    ));
+    if let Some((suffix, size, color)) = &text.suffix {
+        let size = if textbook { size * 0.92 } else { *size };
+        // Into the text element, after its own text.
+        let at = out.len() - "</text>\n".len();
+        out.insert_str(
+            at,
+            &format!(
+                "<tspan dx=\"{:.2}\" font-size=\"{size:.2}\" font-weight=\"{}\" \
+                 font-style=\"normal\"{}>{}</tspan>",
+                size * 0.6,
+                if textbook { "normal" } else { "300" },
+                paint("fill", *color),
+                escape(suffix)
+            ),
+        );
+    }
+}
+
+/// Each row of the text at its baseline, in the size and colour it was laid out with.
+fn write_galley(out: &mut String, text: &TextShape, light: bool) {
+    let job = &text.galley.job;
+    let format = job.sections.first().map(|s| &s.format);
+    let size = format.map_or(13.0, |f| f.font_id.size);
+    let color = text.override_text_color.unwrap_or_else(|| {
+        format
+            .map(|f| f.color)
+            .filter(|c| *c != Color32::PLACEHOLDER)
+            .unwrap_or(text.fallback_color)
+    });
+    for placed in &text.galley.rows {
+        let Some(first) = placed.row.glyphs.first() else {
+            continue;
+        };
+        let line: String = placed.row.glyphs.iter().map(|g| g.chr).collect();
+        let at = text.pos + placed.pos.to_vec2() + first.pos.to_vec2();
+        out.push_str(&format!(
+            "<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{size}\" font-weight=\"{}\"{} \
+             xml:space=\"preserve\">{}</text>\n",
+            at.x,
+            at.y,
+            if light { "300" } else { "normal" },
+            paint("fill", color),
+            escape(&line)
+        ));
+    }
+}
