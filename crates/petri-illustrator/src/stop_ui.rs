@@ -280,4 +280,76 @@ mod tests {
             "Choose…"
         );
     }
+
+    /// The texts of a frame, with where they are.
+    fn texts(shape: &egui::Shape, into: &mut Vec<(String, egui::Pos2)>) {
+        match shape {
+            egui::Shape::Text(t) => {
+                into.push((
+                    t.galley.text().to_owned(),
+                    t.visual_bounding_rect().center(),
+                ));
+            }
+            egui::Shape::Vec(all) => all.iter().for_each(|s| texts(s, into)),
+            // A box round a widget that took the place of another.
+            egui::Shape::Rect(r) if r.stroke.color == egui::Color32::RED => {
+                into.push(("red box".to_owned(), r.rect.center()));
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_number_is_changed_for_another_place_with_no_list_drawn_twice() {
+        let ctx = egui::Context::default();
+        let mut net = Net::new("n");
+        net.add_place("P", 0);
+        let test = Test::new(Quantity::Tokens(PlaceId(0)), Sign::Equal, 77.0);
+        net.stop_when.of = vec![Condition::Test(test)];
+        let frame = |net: &mut Net, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                editor(ui, net, None, false);
+            });
+            output.textures_delta.clear();
+            let mut seen = Vec::new();
+            for clipped in &output.shapes {
+                texts(&clipped.shape, &mut seen);
+            }
+            // What egui warns of in red over the widgets, in a debug build.
+            let warned = |text: &str| text.contains("use of") || text == "red box";
+            let clash = seen.iter().find(|(text, _)| warned(text));
+            assert_eq!(clash, None);
+            seen
+        };
+        let click = |net: &mut Net, at: egui::Pos2| {
+            frame(net, vec![egui::Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                let button = egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(net, vec![button]);
+            }
+            frame(net, Vec::new());
+            frame(net, Vec::new())
+        };
+        let far = egui::pos2(900.0, 900.0);
+        let shown = click(&mut net, far);
+        let number = shown.iter().find(|(text, _)| text == "77").unwrap().1;
+        // The arrow has no text: it is to the right of the number.
+        let list = click(&mut net, number + Vec2::new(40.0, 0.0));
+        assert!(list.iter().any(|(text, _)| text == "A number"), "{list:?}");
+        let place = list.iter().rfind(|(text, _)| text == "P").unwrap().1;
+        click(&mut net, place);
+        let Condition::Test(test) = &net.stop_when.of[0] else {
+            panic!("a comparison");
+        };
+        assert_eq!(test.than, Some(Measure::new(Quantity::Tokens(PlaceId(0)))));
+    }
 }
