@@ -1389,8 +1389,9 @@ impl App {
                 CrossingStyle::Dots => {
                     painter.circle_filled(at, radius, color);
                 }
+                // Not filled: the lines show in it.
                 CrossingStyle::Circles => {
-                    painter.circle(at, radius, palette.background, Stroke::new(1.4, color));
+                    painter.circle_stroke(at, radius, Stroke::new(1.4, color));
                 }
                 // Halfway between the lines, not to be taken for one of them.
                 CrossingStyle::Crosses => {
