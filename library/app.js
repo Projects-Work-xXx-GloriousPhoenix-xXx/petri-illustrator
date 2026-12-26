@@ -1,15 +1,15 @@
 // The library of solutions: a list of tasks (#) and a page for each (#/<id>, and #/<id>/2 for its
 // second solution).
-// store.js reads the tasks; edit.js has the editor's pages.
+// store.js reads the tasks; edit.js has the editor's pages; canvas.js shows the drawings.
 "use strict";
 
 const view = document.getElementById("view");
 
 // The sections of the list; a task says which it is in with "section".
 const SECTIONS = [
-  { id: "labs", title: "Схеми з лабораторних" },
-  { id: "coursework", title: "Теми з курсових" },
-  { id: "exam", title: "Задачі з екзамену" },
+  { id: "labs", short: "Лабораторні", title: "Схеми з лабораторних" },
+  { id: "coursework", short: "Курсові", title: "Теми з курсових" },
+  { id: "exam", short: "Екзамен", title: "Задачі з екзамену" },
 ];
 const sectionOf = (t) => SECTIONS.find((s) => s.id === t.section) || SECTIONS[0];
 
@@ -17,7 +17,12 @@ const sectionOf = (t) => SECTIONS.find((s) => s.id === t.section) || SECTIONS[0]
 const themeButton = document.getElementById("theme");
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  themeButton.textContent = theme === "dark" ? "Світла тема" : "Темна тема";
+  const title = theme === "dark" ? "Світла тема" : "Темна тема";
+  themeButton.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">${theme === "dark"
+    ? `<circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 1.5v2.6M10 15.9v2.6M1.5 10h2.6M15.9 10h2.6M4 4l1.8 1.8M14.2 14.2 16 16M16 4l-1.8 1.8M5.8 14.2 4 16" stroke="currentColor" stroke-width="1.8"/>`
+    : `<path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z" fill="none" stroke="currentColor" stroke-width="1.8"/>`}</svg>`;
+  themeButton.title = title;
+  themeButton.setAttribute("aria-label", title);
 }
 setTheme(localStorage.getItem("theme") === "light" ? "light" : "dark");
 themeButton.addEventListener("click", () => {
@@ -74,10 +79,15 @@ const several = (t) => t.solutions.length > 1;
 const ticketOf = (place) => Number(place.split(".")[0]);
 const byTicket = (a, b) => ticketOf(a) - ticketOf(b) || a.localeCompare(b);
 
-function badges(t) {
-  return (several(t) ? `<span class="tag strong">${t.solutions.length} ${t.solutions.length < 5 ? "розв'язки" : "розв'язків"}</span>` : "") +
-    t.tags.map((g) => `<span class="tag">${escapeHtml(g)}</span>`).join("");
+const solutionsText = (t) => (several(t) ? `${t.solutions.length} ${t.solutions.length < 5 ? "розв'язки" : "розв'язків"}` : "");
+
+// The sections in the header, with how many tasks each has once they are read.
+const sections = document.getElementById("sections");
+function showSections(active, tasks) {
+  sections.innerHTML = SECTIONS.map((s) => `<a href="#/${s.id}"${s === active ? ` aria-current="true"` : ""}>${s.short}${
+    tasks ? ` <span class="count">${tasks.filter((t) => sectionOf(t) === s).length}</span>` : ""}</a>`).join("");
 }
+showSections();
 
 // The filters over a section's list: a group is shown when it tells its tasks apart. Within a
 // group any of the chosen values fits, and a task must fit every group.
@@ -85,7 +95,7 @@ const FILTERS = [
   { title: "Рівень", of: (t) => (t.level ? [t.level] : []) },
   { title: "Номер", of: (t) => (t.number ? [t.number] : []) },
   { title: "Білет", of: (t) => t.tickets.map(ticketOf) },
-  { title: "Розв'язки", of: (t) => (several(t) ? ["Кілька"] : []) },
+  { title: "Розв'язки", of: (t) => (several(t) ? ["Кілька розв'язків"] : []) },
   { title: "Теги", of: (t) => t.tags },
 ];
 const inOrder = (a, b) => (typeof a === "number" ? a - b : a.localeCompare(b, "uk"));
@@ -96,23 +106,28 @@ async function showList(section) {
   const tasks = all.filter((t) => sectionOf(t) === section).sort((a, b) =>
     a.level.localeCompare(b.level) || (a.number ?? Infinity) - (b.number ?? Infinity) ||
     markOf(a).localeCompare(markOf(b), "uk", { numeric: true }) || a.title.localeCompare(b.title, "uk") || 0);
-  const tabs = SECTIONS.map((s) => {
-    const count = all.filter((t) => sectionOf(t) === s).length;
-    return `<a class="tab${s === section ? " active" : ""}" href="#/${s.id}">${escapeHtml(s.title)} <span class="count">${count}</span></a>`;
-  }).join("");
+  view.className = "list";
+  showSections(section, all);
   const groups = FILTERS.map((f) => ({ ...f, chosen: new Set(), values: [...new Set(tasks.flatMap(f.of))].sort(inOrder) }))
     .filter((g) => g.values.some((v) => tasks.some((t) => !g.of(t).includes(v))));
   view.innerHTML = `
-    <nav class="tabs">${tabs}</nav>
-    <input id="filter" class="filter" type="search" placeholder="Пошук за назвою, умовою чи тегом">
-    <div class="groups" id="groups">${groups.map((g, i) => `
-      <div class="group" role="group" aria-label="${g.title}"><span class="group-title">${g.title}</span>
-        ${g.values.map((v, k) => `<button type="button" class="chip" aria-pressed="false" data-group="${i}" data-value="${k}">${escapeHtml(v)}</button>`).join("")}
-      </div>`).join("")}</div>
+    <h1>${escapeHtml(section.title)}</h1>
+    <div class="toolbar" id="groups">
+      <input id="filter" class="filter" type="search" aria-label="Пошук" placeholder="Пошук за назвою, умовою чи тегом">
+      ${groups.map((g, i) => {
+        const chips = g.values.map((v, k) => `<button type="button" class="chip" aria-pressed="false" data-group="${i}" data-value="${k}">${escapeHtml(v)}</button>`);
+        // One value needs no menu: its button is the filter.
+        return chips.length === 1 ? chips[0] : `
+          <details class="menu"><summary>${g.title}<span class="count" hidden></span></summary><div>${chips.join("")}</div></details>`;
+      }).join("")}
+      <button type="button" class="quiet" id="reset" hidden>Скинути</button>
+    </div>
     <ul class="cards" id="cards"></ul>
     <p class="muted" id="empty" hidden>${tasks.length ? "Нічого не знайдено." : "Тут поки нічого немає."}</p>`;
   const list = document.getElementById("cards");
   const search = document.getElementById("filter");
+  const bar = document.getElementById("groups");
+  const reset = document.getElementById("reset");
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const shown = tasks.filter((t) =>
@@ -122,26 +137,38 @@ async function showList(section) {
       const [first] = t.solutions;
       const picture = first && first.pictures[0];
       const mark = markOf(t);
-      return `<li class="card"><a href="#/${encodeURIComponent(t.id)}">
-        ${picture ? `<span class="thumb"><img src="${escapeHtml(first.file(picture.file))}" alt="" loading="lazy"></span>` : ""}
+      return `<li><a class="card" href="#/${encodeURIComponent(t.id)}">
+        <span class="thumb">${picture ? `<img src="${escapeHtml(first.file(picture.file))}" alt="" loading="lazy">` : ""}</span>
         <span class="card-text">
-          ${mark ? `<span class="label">${escapeHtml(mark)}</span>` : ""}
+          <span class="card-head">${mark ? `<span class="label">${escapeHtml(mark)}</span>` : ""}<span class="muted">${solutionsText(t)}</span></span>
           <span class="card-title">${escapeHtml(t.title)}</span>
-          ${t.tickets.length ? `<span class="muted small">${ticketsText(t)}</span>` : ""}
-          <span class="tags">${badges(t)}</span>
+          ${t.tickets.length ? `<span class="muted">${ticketsText(t)}</span>` : ""}
+          <span class="muted">${t.tags.map(escapeHtml).join(" · ")}</span>
         </span></a></li>`;
     }).join("");
     document.getElementById("empty").hidden = shown.length > 0;
+    reset.hidden = !groups.some((g) => g.chosen.size);
+    bar.querySelectorAll(".chip").forEach((c) => {
+      const g = groups[c.dataset.group];
+      c.setAttribute("aria-pressed", g.chosen.has(g.values[c.dataset.value]));
+    });
+    bar.querySelectorAll(".menu").forEach((m) => {
+      const count = m.querySelector(".count");
+      count.textContent = m.querySelectorAll("[aria-pressed=true]").length;
+      count.hidden = count.textContent === "0";
+    });
   };
   search.addEventListener("input", draw);
-  document.getElementById("groups").addEventListener("click", (e) => {
+  bar.addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
-    if (!chip) return;
-    const group = groups[chip.dataset.group];
-    const value = group.values[chip.dataset.value];
-    const on = !group.chosen.delete(value);
-    if (on) group.chosen.add(value);
-    chip.setAttribute("aria-pressed", on);
+    if (chip) {
+      const { chosen, values } = groups[chip.dataset.group];
+      const value = values[chip.dataset.value];
+      if (!chosen.delete(value)) chosen.add(value);
+    } else if (e.target === reset) {
+      groups.forEach((g) => g.chosen.clear());
+      search.focus();
+    } else return;
     draw();
   });
   draw();
@@ -151,48 +178,41 @@ async function showList(section) {
 const ticketsText = (t) => `${t.tickets.length > 1 ? "Білети" : "Білет"}: ` +
   [...t.tickets].sort(byTicket).map((p) => p.split(".")).map(([ticket, place]) => `${escapeHtml(ticket)} (завд. ${escapeHtml(place)})`).join(", ");
 
-function solutionHtml(t, s) {
-  const pictures = s.pictures.map((p) => `
-    <figure><a href="${escapeHtml(s.file(p.file))}" target="_blank" rel="noopener">
-      <img src="${escapeHtml(s.file(p.file))}" alt="${escapeHtml(p.caption || t.title)}"></a>
-      ${p.caption ? `<figcaption>${escapeHtml(p.caption)}</figcaption>` : ""}</figure>`).join("");
-  const answers = s.answers.length ? `
-    <section><h2>Відповіді</h2>
-      <table class="answers"><thead><tr><th>Що визначити</th><th>Результат</th><th>Перевірка</th></tr></thead>
-      <tbody>${s.answers.map((a) => `<tr><td>${inline(a.question)}</td><td class="num">${inline(a.answer)}</td><td class="muted">${inline(a.check || "")}</td></tr>`).join("")}</tbody></table>
-      ${s.simulation ? `<p class="muted">${inline(s.simulation)}</p>` : ""}
-    </section>` : "";
+function solutionHtml(s) {
   return `
-    <section><h2>Схема</h2>${pictures}
-      <p><a class="button" href="${escapeHtml(s.download)}" download>Завантажити ${escapeHtml(s.model)}</a>
-      <span class="muted">файл моделі для Petri Illustrator</span></p>
-    </section>
-    ${s.text ? `<section><h2>Як побудована модель</h2>${markdown(s.text)}</section>` : ""}
-    ${answers}`;
+    ${s.answers.length ? `<section><h2>Відповіді</h2>
+      <dl class="answers">${s.answers.map((a) => `<div><dt>${inline(a.question)}${a.check ? `<small>${inline(a.check)}</small>` : ""}</dt><dd>${inline(a.answer)}</dd></div>`).join("")}</dl>
+      ${s.simulation ? `<p class="muted">${inline(s.simulation)}</p>` : ""}</section>` : ""}
+    ${s.text ? `<section><h2>Як побудована модель</h2>${markdown(s.text)}</section>` : ""}`;
 }
 
 async function showTask(id, chosen) {
-  const t = (await loadTasks()).find((one) => one.id === id);
+  const all = await loadTasks();
+  const t = all.find((one) => one.id === id);
   if (!t) throw new Error(`немає задачі «${id}»`);
   document.title = `${t.title} — Бібліотека розв'язків`;
   const section = sectionOf(t);
   const mark = markOf(t);
   const at = Math.min(Math.max(Number(chosen) || 1, 1), t.solutions.length) - 1;
+  const solution = t.solutions[at];
   const tabs = several(t) ? `
-    <h2 class="solutions-title" id="solutions">Розв'язки</h2>
-    <nav class="tabs" aria-label="Розв'язки">${t.solutions.map((s, i) =>
-      `<a class="tab${i === at ? " active" : ""}"${i === at ? ` aria-current="page"` : ""} href="#/${encodeURIComponent(id)}/${i + 1}">${escapeHtml(s.name || `Розв'язок ${i + 1}`)}</a>`).join("")}</nav>` : "";
+      <nav class="segments" aria-label="Розв'язки">${t.solutions.map((s, i) =>
+        `<a${i === at ? ` aria-current="page"` : ""} href="#/${encodeURIComponent(id)}/${i + 1}">${escapeHtml(s.name || `Розв'язок ${i + 1}`)}</a>`).join("")}</nav>` : "";
+  view.className = "task";
+  showSections(section, all);
   view.innerHTML = `
-    <p><a href="#/${section.id}">← ${escapeHtml(section.title)}</a>
-      ${session.get() ? `· <a href="#/edit/${encodeURIComponent(id)}">Змінити</a>` : ""}</p>
-    <article class="task">
-      <h1>${mark ? `<span class="label">${escapeHtml(mark)}</span> ` : ""}${escapeHtml(t.title)}</h1>
-      ${t.tickets.length ? `<p class="muted small">${ticketsText(t)}</p>` : ""}
-      <div class="tags">${badges(t)}</div>
-      <section><h2>Умова</h2>${markdown(t.condition)}</section>
+    <div class="about">
+      <p class="crumbs"><a href="#/${section.id}">← ${escapeHtml(section.title)}</a>
+        ${session.get() ? `<a href="#/edit/${encodeURIComponent(id)}">Змінити</a>` : ""}</p>
+      ${mark ? `<span class="label">${escapeHtml(mark)}</span>` : ""}
+      <h1>${escapeHtml(t.title)}</h1>
+      ${t.tickets.length ? `<p class="muted">${ticketsText(t)}</p>` : ""}
+      <p class="muted">${t.tags.map(escapeHtml).join(" · ")}</p>
       ${tabs}
-      ${t.solutions.length ? solutionHtml(t, t.solutions[at]) : ""}
-    </article>`;
+      <section><h2>Умова</h2>${markdown(t.condition)}</section>
+    </div>
+    ${solution ? `${canvasHtml(t, solution)}<div class="rest">${solutionHtml(solution)}</div>` : ""}`;
+  if (solution) startCanvas(t, solution);
 }
 
 let page = "";
@@ -202,12 +222,18 @@ async function route() {
   // Another solution of the same task: the page stays where it is.
   const same = id === page && more;
   page = id;
+  leaveCanvas();
+  if (["login", "new", "edit"].includes(id)) {
+    view.className = "form-page";
+    showSections();
+  }
   try {
     if (id === "login") showLogin();
     else if (id === "new") await showEditor();
     else if (id === "edit") await showEditor(more);
     else await (id && !section ? showTask(id, more) : showList(section || SECTIONS[0]));
   } catch (e) {
+    view.className = "list";
     view.innerHTML = `<p><a href="#">← До списку</a></p><p class="error">Не вдалося завантажити: ${escapeHtml(e.message)}</p>`;
   }
   showAccount();
@@ -218,14 +244,25 @@ async function route() {
 const account = document.getElementById("account");
 function showAccount() {
   account.innerHTML = session.get()
-    ? `<a href="#/new">Додати задачу</a> <button class="theme" type="button">Вийти</button>`
-    : `<a href="#/login">Увійти</a>`;
+    ? `<a href="#/new">Додати<span class="wide"> задачу</span></a> <button class="quiet" type="button">Вийти</button>`
+    : `<a class="quiet" href="#/login">Увійти</a>`;
   account.querySelector("button")?.addEventListener("click", async () => {
     await signOut().catch(() => {});
     location.hash = "#";
     route();
   });
 }
+
+// A filter's menu closes when another opens, by a click elsewhere and by Escape.
+document.addEventListener("click", (e) => {
+  document.querySelectorAll(".menu[open]").forEach((m) => { if (!m.contains(e.target)) m.open = false; });
+});
+document.addEventListener("keydown", (e) => {
+  const open = document.querySelector(".menu[open]");
+  if (e.key !== "Escape" || !open) return;
+  open.open = false;
+  open.querySelector("summary").focus();
+});
 
 window.addEventListener("hashchange", route);
 route();
