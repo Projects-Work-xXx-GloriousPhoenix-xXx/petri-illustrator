@@ -590,6 +590,16 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "Як вибрано для всіх перетинів у меню «Вигляд»",
     ),
     ("Drawn over", "Малюється поверх"),
+    ("Bend", "Згин"),
+    (
+        "Of the bends of all the lines that bend here",
+        "Згинів усіх ліній, що згинаються тут",
+    ),
+    ("Of one line:", "Однієї лінії:"),
+    (
+        "Selects the bend of this line alone",
+        "Вибирає згин лише цієї лінії",
+    ),
     ("As the others", "Як інші"),
     ("Size", "Розмір"),
     (

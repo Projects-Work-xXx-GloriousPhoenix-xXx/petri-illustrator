@@ -10,7 +10,7 @@ use eframe::egui::{self, DragValue, Pos2, Vec2};
 
 /// The fields of a point. A number typed counts when it is finished, not by its first digits.
 /// Returns whether it changed.
-fn point(ui: &mut egui::Ui, at: &mut Pos2) -> bool {
+pub(crate) fn point(ui: &mut egui::Ui, at: &mut Pos2) -> bool {
     let before = *at;
     for (name, value) in [("X", &mut at.x), ("Y", &mut at.y)] {
         ui.label(name);
@@ -86,7 +86,7 @@ fn put(net: &mut petri_core::Net, n: Node, to: Pos2) {
 
 impl App {
     /// The points that the line of `item`, an arc or a link, bends at in the view shown.
-    fn bends_of(&self, item: Selection) -> Vec<Pos2> {
+    pub(crate) fn bends_of(&self, item: Selection) -> Vec<Pos2> {
         match item {
             Selection::Arc(i) => {
                 (self.net.arcs.get(i)).map_or_else(Vec::new, |arc| diagram::bends(&self.net, arc))
@@ -98,7 +98,7 @@ impl App {
         }
     }
 
-    fn set_bends_of(&mut self, item: Selection, points: Vec<Pos2>) {
+    pub(crate) fn set_bends_of(&mut self, item: Selection, points: Vec<Pos2>) {
         match item {
             Selection::Arc(i) => diagram::set_bends(&mut self.net, i, &points),
             Selection::Link(r) => {

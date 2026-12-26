@@ -2,7 +2,7 @@
 //! the other.
 
 use crate::app::{App, Mode};
-use crate::diagram;
+use crate::diagram::{self, Selection};
 use crate::i18n::{tr, trf};
 use crate::links::{self, Crossing, crossing_hint, crossing_name};
 use crate::properties_ui;
@@ -103,6 +103,10 @@ impl App {
         lines.dedup();
         let count = trf!("Of {n} lines", n = lines.len());
         properties_ui::header(ui, tr("Crossing"), &count, properties_ui::paint_net);
+        self.bends_of_point(ui, &spot);
+        if self.selected_crossing().is_none() {
+            return true;
+        }
         properties_ui::title(ui, tr("How it is drawn"));
         self.crossing_styles(ui, &spot);
         self.crossing_size_field(ui, &spot);
@@ -112,6 +116,81 @@ impl App {
             self.upper_line(ui, &lines);
         }
         true
+    }
+
+    /// The bends that the lines crossing at a point have there.
+    fn bends_at(&self, spot: &[Crossing]) -> Vec<(Selection, usize)> {
+        let mut found = Vec::new();
+        for c in spot {
+            for (line, id) in c.lines.into_iter().zip(c.ids) {
+                let item = match id {
+                    LineId::Arc { .. } => Selection::Arc(line),
+                    LineId::Link(r) => Selection::Link(r),
+                };
+                for (i, p) in self.bends_of(item).into_iter().enumerate() {
+                    if p.distance(c.at) <= SAME_POINT && !found.contains(&(item, i)) {
+                        found.push((item, i));
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Where the lines bend that do so at the crossing selected: they are moved together, or one
+    /// of them is chosen to be moved alone.
+    fn bends_of_point(&mut self, ui: &mut egui::Ui, spot: &[Crossing]) {
+        let bends = self.bends_at(spot);
+        let Some(&(item, i)) = bends.first() else {
+            return;
+        };
+        let mut at = self.bends_of(item)[i];
+        let mut changed = false;
+        properties_ui::group(ui, "crossing-bend", tr("Bend"), |ui| {
+            ui.label(tr("Position"))
+                .on_hover_text(tr("Of the bends of all the lines that bend here"));
+            ui.horizontal(|ui| changed = crate::positions_ui::point(ui, &mut at));
+            ui.end_row();
+        });
+        if changed {
+            self.move_bends(&bends, at);
+            return;
+        }
+        ui.label(egui::RichText::new(tr("Of one line:")).weak());
+        for (item, i) in bends {
+            let id = match item {
+                Selection::Arc(a) => (&self.net.arcs[a]).into(),
+                Selection::Link(r) => LineId::Link(r),
+                Selection::Node(_) | Selection::Object(_) => continue,
+            };
+            if ui
+                .link(line_name(&self.net, id))
+                .on_hover_text(tr("Selects the bend of this line alone"))
+                .clicked()
+            {
+                self.selection = vec![item];
+                self.select_bend(item, Some(i));
+            }
+        }
+    }
+
+    /// Moves `bends`, which lie at one point, to `at`; the crossing there stays selected.
+    fn move_bends(&mut self, bends: &[(Selection, usize)], at: Pos2) {
+        for &(item, i) in bends {
+            let mut points = self.bends_of(item);
+            points[i] = at;
+            self.set_bends_of(item, points);
+        }
+        let shown = self.crossings_shown();
+        match (crossing_at(&shown, at, SAME_POINT), bends) {
+            (Some(c), _) => self.crossing = Some((c.ids, c.nth)),
+            // They cross no longer.
+            (None, &[(item, i), ..]) => {
+                self.selection = vec![item];
+                self.select_bend(item, Some(i));
+            }
+            (None, []) => {}
+        }
     }
 
     /// The menu of the crossing selected. Returns whether there is one.
@@ -241,6 +320,21 @@ mod tests {
         }
         let shown = app.crossings_shown();
         assert!(shown.iter().all(|c| c.style == CrossingStyle::Plain));
+        // The three bends there go together, and the point stays selected.
+        let bends = app.bends_at(&spot);
+        assert_eq!(bends.len(), 3);
+        app.move_bends(&bends, Pos2::new(99.0, 110.0));
+        for (item, i) in &bends {
+            assert_eq!(app.bends_of(*item)[*i], Pos2::new(99.0, 110.0));
+        }
+        let moved = app.crossings_selected();
+        assert!(
+            moved
+                .iter()
+                .all(|c| c.at.distance(Pos2::new(99.0, 110.0)) < 1.0)
+        );
+        assert_eq!(app.bends_at(&moved).len(), 3);
+        app.move_bends(&bends, Pos2::new(99.0, 100.0));
         // The size apart from the style; both given up, nothing is kept.
         app.crossing_size = 11.0;
         let one = &spot[0];

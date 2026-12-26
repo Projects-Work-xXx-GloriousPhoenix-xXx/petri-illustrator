@@ -875,7 +875,13 @@ impl App {
                         self.try_fire(t);
                     }
                 }
-                Mode::Edit => self.edit_click(at, spot, shift),
+                Mode::Edit => {
+                    self.edit_click(at, spot, shift);
+                    // Clicked at a bend, a line is selected with it.
+                    if self.tool == Tool::Select && !shift {
+                        self.bend = self.selected_bend_at(&links, tf.to_diagram(p), tolerance);
+                    }
+                }
                 Mode::Simulate => {}
             }
         }
@@ -3100,10 +3106,9 @@ mod link_tests {
         };
         let arc = Selection::Arc(0);
         let click = |app: &mut App, at: Pos2| drag(app, at, at);
-        // The first click is on the arc: its bends are not shown yet.
+        // The first click selects the arc with the bend it is on.
         click(&mut app, bends[1]);
-        assert_eq!((app.single(), app.selected_bend()), (Some(arc), None));
-        click(&mut app, bends[1]);
+        assert_eq!(app.single(), Some(arc));
         assert_eq!(app.selected_bend(), Some((arc, 1)));
         assert_eq!(diagram::bends(&app.net, &app.net.arcs[0]), bends);
         // Elsewhere on the arc: the arc again. Escape: the same.
