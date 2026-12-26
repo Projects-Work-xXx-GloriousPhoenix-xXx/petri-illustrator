@@ -1,0 +1,174 @@
+// The canvas with a solution's drawings: one shown at a time, to zoom and to pan.
+"use strict";
+
+// The drawings the program exports, called as its views are.
+const DRAWINGS = {
+  "petri-object-model-folded": "Згорнуто",
+  "petri-object-model": "Об'єкти",
+  "petri-net": "Мережа Петрі",
+};
+const drawingName = (p, i) => DRAWINGS[p.file.replace(/\.\w+$/, "")] || `Рисунок ${i + 1}`;
+
+const ICONS = {
+  full: "M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5",
+  small: "M8 3v5H3M17 8h-5V3M12 17v-5h5M3 12h5v5",
+};
+const icon = (path) =>
+  `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+
+// The kind of drawing chosen last: another solution opens with the same.
+let lastDrawing = "";
+
+function canvasHtml(t, s) {
+  const names = s.pictures.map(drawingName);
+  return `
+    <section class="canvas" id="canvas" aria-label="Схема">
+      <div class="canvas-bar">
+        <div class="segments" role="group" aria-label="Вигляд схеми">${names.map((name, i) =>
+          `<button type="button" aria-pressed="false" data-drawing="${i}">${escapeHtml(name)}</button>`).join("")}</div>
+        <button type="button" class="icon" data-do="full"></button>
+      </div>
+      <div class="stage"><img alt="" draggable="false"><p class="muted" hidden>Не вдалося завантажити схему.</p></div>
+      <p class="caption"></p>
+      <div class="canvas-bar">
+        <a class="button" href="${escapeHtml(s.download)}" download title="Файл моделі для Petri Illustrator">Завантажити модель</a>
+        <div class="zoom" role="group" aria-label="Масштаб">
+          <button type="button" data-do="out" aria-label="Зменшити">−</button>
+          <button type="button" data-do="fit" title="Умістити схему" aria-label="Умістити схему"></button>
+          <button type="button" data-do="in" aria-label="Збільшити">+</button>
+        </div>
+      </div>
+    </section>`;
+}
+
+let leaveCanvas = () => {};
+
+function startCanvas(t, s) {
+  const root = document.getElementById("canvas");
+  const stage = root.querySelector(".stage");
+  const img = stage.querySelector("img");
+  const part = (name) => root.querySelector(`[data-do=${name}]`);
+  let scale = 1, x = 0, y = 0;
+  let fitted = true;
+
+  const draw = () => {
+    img.style.width = `${img.naturalWidth * scale}px`;
+    img.style.height = `${img.naturalHeight * scale}px`;
+    img.style.left = `${x}px`;
+    img.style.top = `${y}px`;
+    part("fit").textContent = `${Math.round(scale * 100)}%`;
+  };
+  const fitScale = () => Math.min((stage.clientWidth - 24) / img.naturalWidth, (stage.clientHeight - 16) / img.naturalHeight, 1.5);
+  const fit = () => {
+    if (!img.naturalWidth || !stage.clientWidth) return;
+    scale = Math.max(fitScale(), 0.02);
+    x = (stage.clientWidth - img.naturalWidth * scale) / 2;
+    y = (stage.clientHeight - img.naturalHeight * scale) / 2;
+    fitted = true;
+    draw();
+  };
+  // Some of the drawing always stays in sight.
+  const keep = () => {
+    const side = (at, size, room) => Math.min(Math.max(at, 60 - size), room - 60);
+    x = side(x, img.naturalWidth * scale, stage.clientWidth);
+    y = side(y, img.naturalHeight * scale, stage.clientHeight);
+  };
+  // Zooms by `by`, the point (px, py) of the stage staying where it is.
+  const zoom = (by, px = stage.clientWidth / 2, py = stage.clientHeight / 2) => {
+    if (!img.naturalWidth) return;
+    const next = Math.min(Math.max(scale * by, Math.min(fitScale(), 0.2)), 5);
+    x = px - (px - x) * (next / scale);
+    y = py - (py - y) * (next / scale);
+    scale = next;
+    fitted = false;
+    keep();
+    draw();
+  };
+  const show = (i) => {
+    const p = s.pictures[i];
+    if (!p) return;
+    root.querySelectorAll("[data-drawing]").forEach((b, k) => b.setAttribute("aria-pressed", k === i));
+    lastDrawing = drawingName(p, i);
+    fitted = true;
+    img.style.visibility = "hidden";
+    img.src = s.file(p.file);
+    img.alt = p.caption || t.title;
+    stage.querySelector("p").hidden = true;
+    root.querySelector(".caption").textContent = p.caption || "";
+  };
+  img.addEventListener("load", () => { fit(); img.style.visibility = ""; });
+  img.addEventListener("error", () => { stage.querySelector("p").hidden = false; });
+
+  const full = () => root.classList.contains("full");
+  const setFull = (on) => {
+    root.classList.toggle("full", on);
+    document.body.classList.toggle("still", on);
+    for (const e of [document.getElementById("top"), ...document.querySelectorAll(".about, .rest")]) e.inert = on;
+    const title = on ? "Згорнути (Esc)" : "На весь екран";
+    part("full").innerHTML = icon(on ? ICONS.small : ICONS.full);
+    part("full").title = title;
+    part("full").setAttribute("aria-label", title);
+    fit();
+  };
+  setFull(false);
+
+  root.addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    if (button.dataset.drawing) show(Number(button.dataset.drawing));
+    else ({ full: () => setFull(!full()), fit, in: () => zoom(1.25), out: () => zoom(0.8) })[button.dataset.do]();
+  });
+  stage.addEventListener("dblclick", () => setFull(!full()));
+  // Over the page the wheel scrolls it, unless with Ctrl; on the whole screen it zooms.
+  stage.addEventListener("wheel", (e) => {
+    if (!full() && !e.ctrlKey) return;
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  // One pointer pans, two pinch. A finger over the page scrolls it instead.
+  const pointers = new Map();
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button || (e.pointerType === "touch" && !full())) return;
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  });
+  stage.addEventListener("pointermove", (e) => {
+    const was = pointers.get(e.pointerId);
+    if (!was) return;
+    const now = [e.clientX, e.clientY];
+    const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
+    pointers.set(e.pointerId, now);
+    if (other) {
+      const far = (p) => Math.hypot(p[0] - other[0], p[1] - other[1]) || 1;
+      const r = stage.getBoundingClientRect();
+      zoom(far(now) / far(was), (now[0] + other[0]) / 2 - r.left, (now[1] + other[1]) / 2 - r.top);
+    } else {
+      x += now[0] - was[0];
+      y += now[1] - was[1];
+      fitted = false;
+      keep();
+      draw();
+    }
+  });
+  for (const end of ["pointerup", "pointercancel"]) stage.addEventListener(end, (e) => pointers.delete(e.pointerId));
+
+  const onKey = (e) => {
+    if (!full()) return;
+    if (e.key === "Escape") setFull(false);
+    else if (e.key === "+" || e.key === "=") zoom(1.25);
+    else if (e.key === "-") zoom(0.8);
+    else if (e.key === "0") fit();
+  };
+  document.addEventListener("keydown", onKey);
+  const resized = new ResizeObserver(() => { if (fitted) fit(); });
+  resized.observe(stage);
+  leaveCanvas = () => {
+    document.removeEventListener("keydown", onKey);
+    resized.disconnect();
+    if (full()) setFull(false);
+    leaveCanvas = () => {};
+  };
+  show(Math.max(s.pictures.findIndex((p, i) => drawingName(p, i) === lastDrawing), 0));
+}

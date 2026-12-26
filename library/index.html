@@ -4,20 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Бібліотека розв'язків — Petri Illustrator</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#">Бібліотека розв'язків</a>
-  <span class="sub">моделі мережами Петрі, зроблені в <a href="https://github.com/Projects-Work-xXx-GloriousPhoenix-xXx/petri-illustrator">Petri Illustrator</a></span>
-  <span id="account" class="account"></span>
-  <button id="theme" class="theme" type="button">Світла тема</button>
+<header class="top" id="top">
+  <a class="brand" href="#">
+    <svg viewBox="0 0 44 24" width="44" height="24" aria-hidden="true"><circle cx="11" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle class="token" cx="11" cy="12" r="3"/><path d="M20 12h12m-4-3.5 4 3.5-4 3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M37 3v18" stroke="currentColor" stroke-width="5"/></svg>
+    Бібліотека розв'язків</a>
+  <nav class="sections" id="sections" aria-label="Розділи"></nav>
+  <span class="side">
+    <a class="quiet" href="https://github.com/Projects-Work-xXx-GloriousPhoenix-xXx/petri-illustrator">Petri Illustrator</a>
+    <span id="account" class="account"></span>
+    <button id="theme" class="icon" type="button"></button>
+  </span>
 </header>
-<main id="view"><p class="muted">Завантаження…</p></main>
+<main id="view" class="list"><p class="muted">Завантаження…</p></main>
 <noscript><p>Сторінці потрібен JavaScript.</p></noscript>
 <script src="config.js"></script>
 <script src="store.js"></script>
 <script src="edit.js"></script>
+<script src="canvas.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

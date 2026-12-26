@@ -51,11 +51,16 @@ async function signOut() {
 // The tasks of the last read.
 const store = { tasks: null };
 
+// Tags begin with a capital letter, however they were typed.
+const tagsOf = (list) => [...new Set(list.map((tag) => tag.trim()).filter(Boolean)
+  .map((tag) => tag[0].toUpperCase() + tag.slice(1)))];
+
 async function readTasks() {
   const rows = await request("/rest/v1/library_tasks?select=*&order=created_at,id",
     { signal: AbortSignal.timeout(10000) });
   return rows.map((t) => ({
     ...t,
+    tags: tagsOf(t.tags),
     solutions: t.solutions.map((s, i) => {
       const file = (name) => `${SUPABASE.url}/storage/v1/object/public/${BUCKET}/${encodePath(`${s.folder}/${name}`)}`;
       // A file of another site is saved, not opened, only when its server says so.
