@@ -152,6 +152,7 @@ impl Net {
 
     /// Whether all these input arcs of a transition allow it to fire in `marking`. For a caller
     /// that keeps the arcs of each transition: finding them goes through all arcs of the net.
+    /// Arcs that take tokens of one place need as many as they take together.
     ///
     /// # Errors
     /// An unknown place or arc kind.
@@ -161,11 +162,16 @@ impl Net {
         marking: &Marking,
         registry: &ArcKindRegistry,
     ) -> Result<bool, Error> {
+        let mut needed = Needed::default();
         for arc in inputs {
             let kind = kind_of(registry, arc)?;
             let place = self.resolve(arc.place);
             let tokens = marking.get(place).ok_or(Error::UnknownPlace(place))?;
             if !kind.enables(arc.weight, tokens) {
+                return Ok(false);
+            }
+            let taken = kind.consumes(arc.weight, tokens);
+            if taken > 0 && needed.add(place, taken) > tokens {
                 return Ok(false);
             }
         }
@@ -290,6 +296,33 @@ impl Net {
             }
         }
         Ok(false)
+    }
+}
+
+/// How many tokens of each place the arcs of one transition take. Asked at every step of a run:
+/// up to a few places it takes no memory of its own.
+#[derive(Default)]
+struct Needed {
+    few: [Option<(PlaceId, u64)>; 6],
+    more: Vec<(PlaceId, u64)>,
+}
+
+impl Needed {
+    /// Counts `tokens` more of `place`; how many there are of it now.
+    fn add(&mut self, place: PlaceId, tokens: u64) -> u64 {
+        for slot in &mut self.few {
+            let (known, sum) = slot.get_or_insert((place, 0));
+            if *known == place {
+                *sum = sum.saturating_add(tokens);
+                return *sum;
+            }
+        }
+        if let Some((_, sum)) = self.more.iter_mut().find(|(known, _)| *known == place) {
+            *sum = sum.saturating_add(tokens);
+            return *sum;
+        }
+        self.more.push((place, tokens));
+        tokens
     }
 }
 
