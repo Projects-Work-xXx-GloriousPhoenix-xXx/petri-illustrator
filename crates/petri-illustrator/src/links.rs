@@ -1,11 +1,12 @@
 //! The lines of links between Petri objects: which places they join, where they leave the boxes
 //! of folded objects (their ports) and the points they bend at. Pure functions, in diagram units.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ops::Range;
 
 use eframe::egui::{Pos2, Rect, Vec2};
-use petri_core::{Net, ObjectId, PlaceId, PortSpot, Side, View};
+use petri_core::{CrossingStyle, LineId, Net, ObjectId, PlaceId, PortSpot, Side, View};
 
 use crate::diagram::{self, COLLAPSED_SIZE, FRAME_GRID, Frame, Node, PORT_RADIUS};
 use crate::geometry::{self, PLACE_RADIUS};
@@ -943,58 +944,68 @@ pub(crate) struct Hopped {
     pub(crate) points: Vec<Pos2>,
     /// Which of its points make each arc.
     pub(crate) arcs: Vec<Range<usize>>,
-    /// Where it crosses other lines, to be marked with dots.
-    pub(crate) dots: Vec<Pos2>,
 }
 
-/// How crossing lines are drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Crossings {
-    /// One goes over the other in a small arc.
-    #[default]
-    Hops,
-    /// A dot where they cross.
-    Dots,
-    /// They just cross.
-    Plain,
-}
-
-impl Crossings {
-    pub(crate) const ALL: [Self; 3] = [Self::Hops, Self::Dots, Self::Plain];
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Hops => tr("Hop over"),
-            Self::Dots => tr("Dot"),
-            Self::Plain => tr("Plain"),
-        }
-    }
-
-    pub(crate) fn hint(self) -> &'static str {
-        match self {
-            Self::Hops => tr("One line goes over the other in a small arc"),
-            Self::Dots => tr("A dot where the lines cross"),
-            Self::Plain => tr("The lines just cross"),
-        }
-    }
-
-    /// Its name in the settings and for AI assistants.
-    pub(crate) fn id(self) -> &'static str {
-        match self {
-            Self::Hops => "hops",
-            Self::Dots => "dots",
-            Self::Plain => "plain",
-        }
-    }
-
-    pub(crate) fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|c| c.id() == id)
+pub(crate) fn crossing_name(style: CrossingStyle) -> &'static str {
+    match style {
+        CrossingStyle::Hops => tr("Hop over"),
+        CrossingStyle::Dots => tr("Dot"),
+        CrossingStyle::Circles => tr("Hollow dot"),
+        CrossingStyle::Crosses => tr("Cross"),
+        CrossingStyle::Plain => tr("Plain"),
     }
 }
 
-/// `lines` with their crossings drawn as `style` says. Of two crossing lines the flatter one
-/// rises over the other, or the later one where they are alike; a dot goes to the earlier one.
-pub(crate) fn with_crossings(lines: &[&[Pos2]], style: Crossings) -> Vec<Hopped> {
+pub(crate) fn crossing_hint(style: CrossingStyle) -> &'static str {
+    match style {
+        CrossingStyle::Hops => tr("One line goes over the other in a small arc"),
+        CrossingStyle::Dots => tr("A dot where the lines cross"),
+        CrossingStyle::Circles => tr("A hollow dot where the lines cross"),
+        CrossingStyle::Crosses => tr("A small cross where the lines cross"),
+        CrossingStyle::Plain => tr("The lines just cross"),
+    }
+}
+
+/// A line that may cross others.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Track<'a> {
+    pub(crate) id: LineId,
+    pub(crate) points: &'a [Pos2],
+    /// The line of the higher one is the upper.
+    pub(crate) order: i32,
+}
+
+/// Where two lines cross.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Crossing {
+    pub(crate) at: Pos2,
+    /// The indices of the lines, the one with the lesser id first.
+    pub(crate) lines: [usize; 2],
+    /// Which piece of each line it is on.
+    pieces: [usize; 2],
+    pub(crate) ids: [LineId; 2],
+    /// Which it is of all the crossings of the two, along the first of them.
+    pub(crate) nth: u32,
+    /// Halfway between the directions of the two lines.
+    pub(crate) axis: Vec2,
+    pub(crate) style: CrossingStyle,
+}
+
+impl Crossing {
+    /// The index of the line whose colour a mark here has: the upper one, or of two in the same
+    /// layer the earlier.
+    pub(crate) fn marked(&self, tracks: &[Track<'_>]) -> usize {
+        let [a, b] = self.lines;
+        match tracks[a].order.cmp(&tracks[b].order) {
+            Ordering::Less => b,
+            Ordering::Greater => a,
+            Ordering::Equal => a.min(b),
+        }
+    }
+}
+
+/// All the crossings of `tracks`, each drawn as `style` says.
+pub(crate) fn crossings(tracks: &[Track<'_>], style: CrossingStyle) -> Vec<Crossing> {
     struct Piece {
         line: usize,
         /// Its index in the line.
@@ -1003,8 +1014,8 @@ pub(crate) fn with_crossings(lines: &[&[Pos2]], style: Crossings) -> Vec<Hopped>
         b: Pos2,
     }
     let mut pieces: Vec<Piece> = Vec::new();
-    for (line, points) in lines.iter().enumerate() {
-        for (index, w) in points.windows(2).enumerate() {
+    for (line, track) in tracks.iter().enumerate() {
+        for (index, w) in track.points.windows(2).enumerate() {
             pieces.push(Piece {
                 line,
                 index,
@@ -1013,21 +1024,12 @@ pub(crate) fn with_crossings(lines: &[&[Pos2]], style: Crossings) -> Vec<Hopped>
             });
         }
     }
-    let plain = || -> Vec<Hopped> {
-        (lines.iter())
-            .map(|l| Hopped {
-                points: l.to_vec(),
-                ..Hopped::default()
-            })
-            .collect()
-    };
-    if style == Crossings::Plain || pieces.len() > MOST_PIECES {
-        return plain();
+    if pieces.len() > MOST_PIECES {
+        return Vec::new();
     }
     // By their left ends: only pieces overlapping from left to right are compared.
     pieces.sort_by(|p, q| p.a.x.min(p.b.x).total_cmp(&q.a.x.min(q.b.x)));
-    let mut hops: HashMap<(usize, usize), Vec<f32>> = HashMap::new();
-    let mut dotted = plain();
+    let mut found: Vec<(Crossing, f32)> = Vec::new();
     for (i, p) in pieces.iter().enumerate() {
         let right = p.a.x.max(p.b.x);
         for q in &pieces[i + 1..] {
@@ -1040,43 +1042,84 @@ pub(crate) fn with_crossings(lines: &[&[Pos2]], style: Crossings) -> Vec<Hopped>
             let Some(at) = geometry::crossing(p.a, p.b, q.a, q.b) else {
                 continue;
             };
-            if style == Crossings::Dots {
-                dotted[p.line.min(q.line)].dots.push(at);
-                continue;
-            }
-            let steep = |s: &Piece| ((s.b.y - s.a.y) / (s.b - s.a).length()).abs();
-            let alike = (steep(p) - steep(q)).abs() < 0.05;
-            let p_rises = if alike {
-                p.line > q.line
-            } else {
-                steep(p) < steep(q)
+            let key = |s: &Piece| (tracks[s.line].id, s.line);
+            let (p, q) = if key(p) <= key(q) { (p, q) } else { (q, p) };
+            let before = &tracks[p.line].points[..=p.index];
+            let along: f32 = (before.windows(2)).map(|w| w[0].distance(w[1])).sum();
+            let crossing = Crossing {
+                at,
+                lines: [p.line, q.line],
+                pieces: [p.index, q.index],
+                ids: [tracks[p.line].id, tracks[q.line].id],
+                nth: 0,
+                axis: ((p.b - p.a).normalized() + (q.b - q.a).normalized()).normalized(),
+                style,
             };
-            let order = if p_rises { [p, q] } else { [q, p] };
-            // The other one, where the first has no room for it.
-            for s in order {
-                let last = s.index + 2 == lines[s.line].len();
-                let before = if s.index == 0 { HOP_END } else { HOP };
-                let after = if last { HOP_END } else { HOP };
-                if at.distance(s.a) >= before && at.distance(s.b) >= after {
-                    hops.entry((s.line, s.index))
-                        .or_default()
-                        .push(at.distance(s.a));
-                    break;
-                }
+            found.push((crossing, along + at.distance(p.a)));
+        }
+    }
+    found.sort_by(|(a, x), (b, y)| {
+        (a.ids.cmp(&b.ids))
+            .then(x.total_cmp(y))
+            .then(a.lines.cmp(&b.lines))
+    });
+    let mut found: Vec<Crossing> = found.into_iter().map(|(c, _)| c).collect();
+    for i in 1..found.len() {
+        if found[i].ids == found[i - 1].ids {
+            found[i].nth = found[i - 1].nth + 1;
+        }
+    }
+    found
+}
+
+/// `tracks` with small arcs over those of their crossings that are drawn so. The line of the
+/// higher layer rises over the other; in one layer the flatter does, or the later one where they
+/// are alike.
+pub(crate) fn hopping(tracks: &[Track<'_>], crossings: &[Crossing]) -> Vec<Hopped> {
+    let mut hops: HashMap<(usize, usize), Vec<f32>> = HashMap::new();
+    for crossing in crossings {
+        if crossing.style != CrossingStyle::Hops {
+            continue;
+        }
+        let ends = |k: usize| {
+            let (line, index) = (crossing.lines[k], crossing.pieces[k]);
+            let points = tracks[line].points;
+            (line, index, points[index], points[index + 1])
+        };
+        let steep = |k: usize| {
+            let (_, _, a, b) = ends(k);
+            ((b.y - a.y) / (b - a).length()).abs()
+        };
+        let layer = |k: usize| tracks[crossing.lines[k]].order;
+        let first_rises = if layer(0) != layer(1) {
+            layer(0) > layer(1)
+        } else if (steep(0) - steep(1)).abs() < 0.05 {
+            crossing.lines[0] > crossing.lines[1]
+        } else {
+            steep(0) < steep(1)
+        };
+        // The other one, where the first has no room for it.
+        for k in if first_rises { [0, 1] } else { [1, 0] } {
+            let (line, index, a, b) = ends(k);
+            let last = index + 2 == tracks[line].points.len();
+            let before = if index == 0 { HOP_END } else { HOP };
+            let after = if last { HOP_END } else { HOP };
+            let at = crossing.at;
+            if at.distance(a) >= before && at.distance(b) >= after {
+                (hops.entry((line, index)).or_default()).push(at.distance(a));
+                break;
             }
         }
     }
-    if style == Crossings::Dots {
-        return dotted;
-    }
-    lines
+    tracks
         .iter()
         .enumerate()
-        .map(|(line, points)| {
+        .map(|(line, track)| {
             let mut out = Hopped::default();
-            for (index, &p) in points.iter().enumerate() {
+            for (index, &p) in track.points.iter().enumerate() {
                 out.points.push(p);
-                let (Some(&next), Some(at)) = (points.get(index + 1), hops.get_mut(&(line, index)))
+                let (Some(&next), Some(at)) =
+                    (track.points.get(index + 1), hops.get_mut(&(line, index)))
                 else {
                     continue;
                 };
@@ -1307,28 +1350,38 @@ mod tests {
         assert_eq!(line(&net).len(), 2);
     }
 
+    /// `lines` in one layer.
+    fn tracks<'a>(lines: &[&'a [Pos2]]) -> Vec<Track<'a>> {
+        (lines.iter().enumerate())
+            .map(|(i, &points)| Track {
+                id: LineId::Link(diagram::place_id(i)),
+                points,
+                order: 0,
+            })
+            .collect()
+    }
+
     #[test]
-    fn crossings_are_dots_or_nothing_if_so_chosen() {
-        let flat = [Pos2::new(0.0, 0.0), Pos2::new(100.0, 0.0)];
-        let steep = [Pos2::new(50.0, -50.0), Pos2::new(50.0, 50.0)];
-        let lines: [&[Pos2]; 2] = [&steep, &flat];
-        let out = with_crossings(&lines, Crossings::Dots);
-        assert_eq!(out[0].dots, [Pos2::new(50.0, 0.0)]);
-        assert!(out[1].dots.is_empty());
-        for (out, line) in out.iter().zip(lines) {
-            assert_eq!(out.points, line);
-            assert!(out.arcs.is_empty());
-        }
-        let out = with_crossings(&lines, Crossings::Plain);
-        assert!(out.iter().all(|l| l.arcs.is_empty() && l.dots.is_empty()));
-        for style in Crossings::ALL {
-            assert_eq!(Crossings::from_id(style.id()), Some(style));
-        }
+    fn crossings_are_found_along_the_first_line() {
+        let zigzag = [(0.0, 0.0), (100.0, 100.0), (200.0, 0.0)].map(|(x, y)| Pos2::new(x, y));
+        let flat = [Pos2::new(200.0, 50.0), Pos2::new(0.0, 50.0)];
+        let mut tracks = tracks(&[&zigzag, &flat]);
+        let found = crossings(&tracks, CrossingStyle::Circles);
+        let at: Vec<_> = found.iter().map(|c| (c.at.x, c.nth)).collect();
+        assert_eq!(at, [(50.0, 0), (150.0, 1)]);
+        assert!(found.iter().all(|c| c.style == CrossingStyle::Circles));
+        // A mark is of the earlier line, or of the one in the higher layer.
+        assert_eq!(found[0].marked(&tracks), 0);
+        tracks[1].order = 1;
+        assert_eq!(found[0].marked(&tracks), 1);
+        // Nothing rises where the crossings are marked.
+        assert!(hopping(&tracks, &found).iter().all(|l| l.arcs.is_empty()));
     }
 
     #[test]
     fn the_flatter_of_two_crossing_lines_rises_over_the_other() {
-        let with_hops = |lines: &[&[Pos2]]| with_crossings(lines, Crossings::Hops);
+        let hops = |tracks: &[Track<'_>]| hopping(tracks, &crossings(tracks, CrossingStyle::Hops));
+        let with_hops = |lines: &[&[Pos2]]| hops(&tracks(lines));
         let flat = [Pos2::new(0.0, 0.0), Pos2::new(100.0, 0.0)];
         let steep = [Pos2::new(50.0, -50.0), Pos2::new(50.0, 50.0)];
         let out = with_hops(&[&steep, &flat]);
@@ -1344,6 +1397,11 @@ mod tests {
         let from_end = [Pos2::new(100.0, 0.0), Pos2::new(50.0, 80.0)];
         let out = with_hops(&[&flat, &from_end]);
         assert!(out.iter().all(|l| l.arcs.is_empty()));
+        // The steep one, put over the other.
+        let mut layers = tracks(&[&steep, &flat]);
+        layers[0].order = 1;
+        let out = hops(&layers);
+        assert_eq!((out[0].arcs.len(), out[1].arcs.len()), (1, 0));
     }
 
     #[test]

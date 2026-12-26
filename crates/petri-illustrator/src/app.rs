@@ -203,7 +203,7 @@ pub(crate) struct App {
     /// Always show the links of reference places, not only of the selected or hovered ones.
     pub(crate) show_links: bool,
     /// How crossing lines are drawn.
-    pub(crate) crossings: crate::links::Crossings,
+    pub(crate) crossings: petri_core::CrossingStyle,
     /// The colours of the arcs into and out of a node are chosen each on its own.
     pub(crate) arc_colors_apart: bool,
 
@@ -270,7 +270,7 @@ impl Default for App {
             home_requested: false,
             show_zero_parameters: false,
             show_links: false,
-            crossings: crate::links::Crossings::default(),
+            crossings: petri_core::CrossingStyle::default(),
             arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
@@ -1405,9 +1405,13 @@ impl App {
                 ));
                 ui.separator();
                 ui.label(tr("Crossing lines"));
-                for style in crate::links::Crossings::ALL {
-                    ui.radio_value(&mut self.crossings, style, style.name())
-                        .on_hover_text(style.hint());
+                for style in petri_core::CrossingStyle::ALL {
+                    ui.radio_value(
+                        &mut self.crossings,
+                        style,
+                        crate::links::crossing_name(style),
+                    )
+                    .on_hover_text(crate::links::crossing_hint(style));
                 }
                 ui.separator();
                 ui.label(tr("Theme"));

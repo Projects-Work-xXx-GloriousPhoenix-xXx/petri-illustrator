@@ -120,7 +120,7 @@ fn main() -> eframe::Result {
             let crossings = |key| {
                 (cc.storage)
                     .and_then(|s| eframe::get_value::<String>(s, key))
-                    .and_then(|id| links::Crossings::from_id(&id))
+                    .and_then(|id| petri_core::CrossingStyle::from_id(&id))
             };
             app.crossings = crossings(app::CROSSINGS_KEY).unwrap_or_default();
             app.export.crossings = crossings(app::EXPORT_CROSSINGS_KEY);

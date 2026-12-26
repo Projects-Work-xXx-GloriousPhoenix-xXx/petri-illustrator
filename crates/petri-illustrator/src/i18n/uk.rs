@@ -580,6 +580,16 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Crossing lines", "Перетин ліній"),
     ("Hop over", "Стрибок"),
     ("Dot", "Точка"),
+    ("Hollow dot", "Порожня точка"),
+    ("Cross", "Хрестик"),
+    (
+        "A hollow dot where the lines cross",
+        "Порожня точка там, де лінії перетинаються",
+    ),
+    (
+        "A small cross where the lines cross",
+        "Маленький хрестик там, де лінії перетинаються",
+    ),
     ("Plain", "Без позначки"),
     (
         "One line goes over the other in a small arc",

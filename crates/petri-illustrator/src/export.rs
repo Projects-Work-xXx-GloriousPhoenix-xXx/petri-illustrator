@@ -4,7 +4,7 @@
 //! leaves there are written as SVG. A PNG is that SVG rasterized.
 
 use crate::i18n::{Language, in_language, language, tr, trf};
-use crate::links::Crossings;
+use petri_core::CrossingStyle;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -516,7 +516,7 @@ pub(crate) struct Settings {
     /// interface's.
     pub(crate) language: Option<Language>,
     /// How crossing lines are drawn; `None`: as in the window.
-    pub(crate) crossings: Option<Crossings>,
+    pub(crate) crossings: Option<CrossingStyle>,
 }
 
 impl Default for Settings {
@@ -1297,10 +1297,10 @@ impl crate::app::App {
                 ui.horizontal(|ui| {
                     ui.label(tr("Crossing lines"));
                     let shown = settings.crossings.unwrap_or(in_window);
-                    for style in Crossings::ALL {
+                    for style in CrossingStyle::ALL {
                         if ui
-                            .selectable_label(shown == style, style.name())
-                            .on_hover_text(style.hint())
+                            .selectable_label(shown == style, crate::links::crossing_name(style))
+                            .on_hover_text(crate::links::crossing_hint(style))
                             .clicked()
                         {
                             settings.crossings = Some(style);
@@ -1659,15 +1659,21 @@ mod tests {
             })
         };
         let circles = |svg: &str| svg.matches("<circle").count();
-        let hops = svg(Crossings::Hops, None);
+        let hops = svg(CrossingStyle::Hops, None);
         assert!(hops.contains("#c81020"));
         assert_eq!(circles(&hops), 2);
-        let dots = svg(Crossings::Hops, Some(Crossings::Dots));
+        let dots = svg(CrossingStyle::Hops, Some(CrossingStyle::Dots));
         assert_eq!(circles(&dots), 3);
-        assert_eq!(svg(Crossings::Dots, None), dots);
-        let plain = svg(Crossings::Dots, Some(Crossings::Plain));
+        assert_eq!(svg(CrossingStyle::Dots, None), dots);
+        let hollow = svg(CrossingStyle::Circles, None);
+        assert_eq!(circles(&hollow), 3);
+        assert_ne!(hollow, dots);
+        let crosses = svg(CrossingStyle::Crosses, None);
+        assert_eq!(circles(&crosses), 2);
+        let plain = svg(CrossingStyle::Dots, Some(CrossingStyle::Plain));
         assert_eq!(circles(&plain), 2);
         assert!(plain.len() < hops.len());
+        assert!(plain.len() < crosses.len());
     }
 
     #[test]

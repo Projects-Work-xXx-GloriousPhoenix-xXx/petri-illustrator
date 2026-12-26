@@ -601,7 +601,7 @@ fn is_one(x: &f64) -> bool {
 }
 
 /// Which way an arc points.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Direction {
     /// Place → transition.
@@ -680,6 +680,74 @@ pub struct Arc {
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
 fn is_middle_layer(order: &i32) -> bool {
     *order == 0
+}
+
+/// How a crossing of two lines is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CrossingStyle {
+    /// One line goes over the other in a small arc.
+    #[default]
+    Hops,
+    /// A dot where they cross.
+    Dots,
+    /// A hollow dot.
+    Circles,
+    /// A small cross.
+    Crosses,
+    /// They just cross.
+    Plain,
+}
+
+impl CrossingStyle {
+    pub const ALL: [Self; 5] = [
+        Self::Hops,
+        Self::Dots,
+        Self::Circles,
+        Self::Crosses,
+        Self::Plain,
+    ];
+
+    /// Its name in files, in the settings and for AI assistants.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Hops => "hops",
+            Self::Dots => "dots",
+            Self::Circles => "circles",
+            Self::Crosses => "crosses",
+            Self::Plain => "plain",
+        }
+    }
+
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.id() == id)
+    }
+}
+
+/// A line that may cross others: that of an arc or of a link. Arcs of different kinds between
+/// the same nodes lie side by side and count as one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LineId {
+    Arc {
+        place: PlaceId,
+        transition: TransitionId,
+        direction: Direction,
+    },
+    /// The link of this reference place.
+    Link(PlaceId),
+}
+
+impl From<&Arc> for LineId {
+    fn from(arc: &Arc) -> Self {
+        Self::Arc {
+            place: arc.place,
+            transition: arc.transition,
+            direction: arc.direction,
+        }
+    }
 }
 
 /// Number of tokens in each place, indexed by [`PlaceId`].

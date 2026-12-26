@@ -5,18 +5,20 @@ use eframe::egui::{
     self, Align2, Color32, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, Vec2,
 };
-use petri_core::{Arc, Delay, Direction, PlaceId, TransitionId};
+use petri_core::{Arc, CrossingStyle, Delay, Direction, LineId, PlaceId, TransitionId};
 
 use crate::app::{App, Mode, Tool};
 use crate::diagram::{self, ArcPath, Connect, Frame, Link, Node, Selection};
 use crate::geometry::{self, PLACE_RADIUS};
 use crate::labels;
-use crate::links::{Drawing, Handle, Hopped, Line, Port};
+use crate::links::{Crossing, Drawing, Handle, Hopped, Line, Port, Track};
 
 /// Grid line spacing and snapping step, in diagram units.
 const GRID: f32 = 20.0;
 /// The radius of the dot where lines cross, if crossings are drawn so.
 const CROSSING_DOT: f32 = 4.0;
+/// Half the length of the strokes of the cross there.
+const CROSSING_CROSS: f32 = 6.0;
 /// What is dragged goes by steps of this.
 pub(crate) const SNAP: f32 = 10.0;
 pub(crate) const MIN_ZOOM: f32 = 0.2;
@@ -57,6 +59,16 @@ impl View {
             self.pan += scroll;
         }
     }
+}
+
+/// The lines of the net as they are drawn.
+struct Lines {
+    /// Those of the arcs, by arc index.
+    arcs: Vec<Hopped>,
+    /// Those of the links shown, by reference place.
+    links: Vec<(PlaceId, Hopped)>,
+    /// Where they cross, each with the arc or link whose colour a mark there has.
+    crossings: Vec<(Crossing, Selection)>,
 }
 
 /// A mouse drag in progress.
@@ -213,14 +225,15 @@ impl App {
         let frames = diagram::frames(&self.net);
         let links = crate::links::drawing(&self.net, &frames);
         let painter = painter.with_clip_rect(rect);
-        let (arcs, lines) = self.lines(&paths, &links, hovered);
+        let lines = self.lines(&paths, &links, hovered);
         draw_grid(&painter, rect, tf, &palette);
         draw_origin(&painter, rect, tf, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, false, &[], None);
         self.draw_arcs_of_copies(&painter, tf, &palette);
-        self.draw_arcs(&painter, tf, &paths, &arcs, &palette);
+        self.draw_arcs(&painter, tf, &paths, &lines.arcs, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, true, &links.ports, None);
-        self.draw_links(&painter, tf, &lines, &palette);
+        self.draw_links(&painter, tf, &lines.links, &palette);
+        self.draw_crossings(&painter, tf, &lines, &palette);
         self.draw_ports(&painter, tf, &links.ports, &palette, None);
         self.draw_link_ends(&painter, tf, &links, pointer, &palette);
         self.draw_box_corners(&painter, tf, &frames, &palette);
@@ -1264,14 +1277,14 @@ impl App {
         } else {
             Drawing::default()
         };
-        let (arcs, lines) = self.lines(&paths, &links, None);
+        let lines = self.lines(&paths, &links, None);
         let picture = crate::export::Picture::capture(ctx, name, crop, |painter| {
             self.draw_frames(painter, tf, &boxes, &palette, false, &[], Some(&mut texts));
             if frames {
-                self.draw_links(painter, tf, &lines, &palette);
+                self.draw_links(painter, tf, &lines.links, &palette);
             }
             self.draw_arcs_of_copies(painter, tf, &palette);
-            self.draw_arcs(painter, tf, &paths, &arcs, &palette);
+            self.draw_arcs(painter, tf, &paths, &lines.arcs, &palette);
             self.draw_frames(
                 painter,
                 tf,
@@ -1281,6 +1294,7 @@ impl App {
                 &links.ports,
                 Some(&mut texts),
             );
+            self.draw_crossings(painter, tf, &lines, &palette);
             self.draw_ports(painter, tf, &links.ports, &palette, Some(&mut texts));
             self.draw_nodes(painter, tf, None, &palette);
             self.draw_labels(painter, tf, &paths, &palette, Some(&mut texts));
@@ -1315,22 +1329,92 @@ impl App {
     }
 
     /// The lines of the arcs and of the links shown, with their crossings.
-    fn lines(
-        &self,
-        paths: &[ArcPath],
-        links: &Drawing,
-        hovered: Option<Node>,
-    ) -> (Vec<Hopped>, Vec<(PlaceId, Hopped)>) {
+    fn lines(&self, paths: &[ArcPath], links: &Drawing, hovered: Option<Node>) -> Lines {
         let shown: Vec<&Line> = (links.lines.iter())
             .filter(|l| self.link_shown(l, hovered))
             .collect();
-        let all: Vec<&[Pos2]> = (paths.iter().map(|p| p.points.as_slice()))
-            .chain(shown.iter().map(|l| l.points.as_slice()))
+        let tracks: Vec<Track<'_>> = (self.net.arcs.iter().zip(paths))
+            .map(|(arc, path)| Track {
+                id: arc.into(),
+                points: &path.points,
+                order: arc.order,
+            })
+            .chain(shown.iter().map(|l| Track {
+                id: LineId::Link(l.reference),
+                points: &l.points,
+                order: 0,
+            }))
             .collect();
-        let mut arcs = crate::links::with_crossings(&all, self.crossings);
+        let crossings = crate::links::crossings(&tracks, self.crossings);
+        let mut arcs = crate::links::hopping(&tracks, &crossings);
         let lines = arcs.split_off(paths.len());
-        let lines = shown.iter().map(|l| l.reference).zip(lines).collect();
-        (arcs, lines)
+        let marks = (crossings.into_iter())
+            .map(|c| {
+                let line = c.marked(&tracks);
+                let line = (line.checked_sub(paths.len())).map_or(Selection::Arc(line), |i| {
+                    Selection::Link(shown[i].reference)
+                });
+                (c, line)
+            })
+            .collect();
+        Lines {
+            arcs,
+            links: shown.iter().map(|l| l.reference).zip(lines).collect(),
+            crossings: marks,
+        }
+    }
+
+    /// The marks where lines cross, over the lines.
+    fn draw_crossings(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        lines: &Lines,
+        palette: &Palette,
+    ) {
+        for (crossing, line) in &lines.crossings {
+            let color = match *line {
+                Selection::Arc(i) => self.arc_stroke(i, palette).color,
+                Selection::Link(r) => self.link_stroke(r, palette).color,
+                Selection::Node(_) | Selection::Object(_) => continue,
+            };
+            let at = tf.to_screen(crossing.at);
+            let radius = tf.scale(CROSSING_DOT);
+            match crossing.style {
+                CrossingStyle::Hops | CrossingStyle::Plain => {}
+                CrossingStyle::Dots => {
+                    painter.circle_filled(at, radius, color);
+                }
+                CrossingStyle::Circles => {
+                    painter.circle(at, radius, palette.background, Stroke::new(1.4, color));
+                }
+                // Halfway between the lines, not to be taken for one of them.
+                CrossingStyle::Crosses => {
+                    let arm = crossing.axis * tf.scale(CROSSING_CROSS);
+                    for arm in [arm, arm.rot90()] {
+                        painter.line_segment([at - arm, at + arm], Stroke::new(1.8, color));
+                    }
+                }
+            }
+        }
+    }
+
+    fn arc_stroke(&self, i: usize, palette: &Palette) -> Stroke {
+        let selected = self.is_selected(Selection::Arc(i));
+        let color = match self.net.arcs[i].color {
+            None if selected => palette.accent,
+            None => palette.ink,
+            Some(color) => crate::colors_ui::shown(color),
+        };
+        Stroke::new(if selected { 2.5 } else { 1.4 }, color)
+    }
+
+    fn link_stroke(&self, reference: PlaceId, palette: &Palette) -> Stroke {
+        if self.is_selected(Selection::Link(reference)) {
+            Stroke::new(2.5, palette.accent)
+        } else {
+            Stroke::new(1.5, palette.accent.gamma_multiply(0.8))
+        }
     }
 
     fn draw_links(
@@ -1341,13 +1425,9 @@ impl App {
         palette: &Palette,
     ) {
         for (reference, line) in lines {
-            let stroke = if self.is_selected(Selection::Link(*reference)) {
-                Stroke::new(2.5, palette.accent)
-            } else {
-                Stroke::new(1.5, palette.accent.gamma_multiply(0.8))
-            };
+            let stroke = self.link_stroke(*reference, palette);
             let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
-            draw_crossings(painter, tf, line, &points, stroke);
+            draw_hops(painter, line, &points, stroke);
             painter.extend(Shape::dashed_line(
                 &points,
                 stroke,
@@ -1696,21 +1776,8 @@ impl App {
                 let points = lines[i].points.iter().map(|&p| tf.to_screen(p)).collect();
                 painter.line(points, band);
             }
-            let color = if selected && arc.color.is_none() {
-                palette.accent
-            } else {
-                (arc.color).map_or(palette.ink, crate::colors_ui::shown)
-            };
-            let width = if selected { 2.5 } else { 1.4 };
-            draw_arc(
-                painter,
-                tf,
-                arc,
-                path,
-                &lines[i],
-                Stroke::new(width, color),
-                palette,
-            );
+            let stroke = self.arc_stroke(i, palette);
+            draw_arc(painter, tf, arc, path, &lines[i], stroke, palette);
         }
     }
 
@@ -1727,8 +1794,6 @@ impl App {
         let mut net = self.net.clone();
         net.arcs = arcs;
         let paths = diagram::arc_paths(&net);
-        let lines: Vec<&[Pos2]> = paths.iter().map(|p| p.points.as_slice()).collect();
-        let lines = crate::links::with_crossings(&lines, crate::links::Crossings::Plain);
         for (i, (arc, path)) in net.arcs.iter().zip(&paths).enumerate() {
             if path.points.len() < 2 {
                 continue;
@@ -1740,7 +1805,11 @@ impl App {
                 (arc.color).map_or(palette.ink, crate::colors_ui::shown)
             };
             let stroke = Stroke::new(1.4, color.gamma_multiply(0.45));
-            draw_arc(painter, tf, arc, path, &lines[i], stroke, palette);
+            let line = Hopped {
+                points: path.points.clone(),
+                arcs: Vec::new(),
+            };
+            draw_arc(painter, tf, arc, path, &line, stroke, palette);
         }
     }
 
@@ -2322,18 +2391,9 @@ fn draw_tokens(painter: &egui::Painter, tf: Transform, center: Pos2, tokens: u64
     }
 }
 
-/// The arcs of `line` over the lines it crosses, solid on a dashed line too, or its dots there;
-/// `points` are its points on the screen.
-fn draw_crossings(
-    painter: &egui::Painter,
-    tf: Transform,
-    line: &Hopped,
-    points: &[Pos2],
-    stroke: Stroke,
-) {
-    for &dot in &line.dots {
-        painter.circle_filled(tf.to_screen(dot), tf.scale(CROSSING_DOT), stroke.color);
-    }
+/// The arcs of `line` over the lines it crosses, solid on a dashed line too; `points` are its
+/// points on the screen.
+fn draw_hops(painter: &egui::Painter, line: &Hopped, points: &[Pos2], stroke: Stroke) {
     for arc in &line.arcs {
         painter.line(points[arc.clone()].to_vec(), stroke);
     }
@@ -2355,7 +2415,7 @@ fn draw_arc(
         Direction::Output => "standard",
     };
     let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
-    draw_crossings(painter, tf, line, &points, stroke);
+    draw_hops(painter, line, &points, stroke);
     let dir = path.end_direction;
     let normal = path.label_direction.rot90();
     let styled = draw_arc_line(
