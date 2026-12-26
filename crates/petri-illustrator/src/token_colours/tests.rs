@@ -199,3 +199,14 @@ fn several_colours_are_those_of_the_list_and_all_are_needed() {
     net.places[0].coloured = [("red".into(), 2)].into();
     assert_eq!(fires(&net), 1);
 }
+
+#[test]
+fn a_long_label_of_an_arc_goes_in_even_rows() {
+    use super::drawing::in_rows;
+    assert_eq!(in_rows(&[10.0; 3], 5.0, 60.0), [3]);
+    // Not four and one.
+    assert_eq!(in_rows(&[10.0; 5], 5.0, 60.0), [3, 2]);
+    assert_eq!(in_rows(&[10.0; 8], 5.0, 60.0), [4, 4]);
+    // One too wide for any row has a row of its own.
+    assert_eq!(in_rows(&[90.0, 10.0], 5.0, 60.0), [1, 1]);
+}

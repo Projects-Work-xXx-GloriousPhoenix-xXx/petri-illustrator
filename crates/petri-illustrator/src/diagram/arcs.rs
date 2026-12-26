@@ -20,8 +20,8 @@ pub(crate) struct ArcPath {
     pub(crate) points: Vec<Pos2>,
     /// Unit vector of the arc's direction where it reaches its target.
     pub(crate) end_direction: Vec2,
-    /// Unit vector of its direction at the label.
-    pub(crate) label_direction: Vec2,
+    /// Unit vector across the line, to the side of its label: of arcs side by side, outwards.
+    pub(crate) label_side: Vec2,
     /// Point to put the weight label at.
     pub(crate) label: Pos2,
 }
@@ -121,7 +121,7 @@ pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
                 return ArcPath {
                     points: Vec::new(),
                     end_direction: Vec2::X,
-                    label_direction: Vec2::X,
+                    label_side: Vec2::X.rot90(),
                     label: source.center(),
                 };
             }
@@ -238,7 +238,7 @@ fn bent_path(source: NodeShape, target: NodeShape, bends: &[Pos2]) -> ArcPath {
     ArcPath {
         points,
         end_direction: dir,
-        label_direction,
+        label_side: label_direction.rot90(),
         label,
     }
 }
@@ -253,7 +253,11 @@ fn path_between(source: NodeShape, target: NodeShape, shift: Vec2) -> ArcPath {
     ArcPath {
         points: vec![start, end],
         end_direction: dir,
-        label_direction: dir,
+        label_side: if shift.length() > 0.1 {
+            shift.normalized()
+        } else {
+            dir.rot90()
+        },
         label: start.lerp(end, 0.5),
     }
 }

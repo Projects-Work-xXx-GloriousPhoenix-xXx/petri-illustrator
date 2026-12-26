@@ -311,7 +311,7 @@ fn draw_arc(
     let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
     draw_hops(painter, line, &points, stroke);
     let dir = path.end_direction;
-    let normal = path.label_direction.rot90();
+    let normal = path.label_side;
     let styled = draw_arc_line(
         painter,
         points,
@@ -335,7 +335,12 @@ fn draw_arc(
     let parts = arc_parts(arc, colours);
     if !parts.is_empty() {
         let at = tf.to_screen(path.label);
-        draw_arc_tokens(painter, tf, at, normal, &parts, colours, palette.ink);
+        let off = |w: &[Pos2]| geometry::distance_to_segment(path.label, w[0], w[1]);
+        let length = (path.points.windows(2))
+            .min_by(|a, b| off(a).total_cmp(&off(b)))
+            .map_or(0.0, |w| tf.scale(w[0].distance(w[1])));
+        let ink = palette.ink;
+        draw_arc_tokens(painter, tf, at, normal, length, &parts, colours, ink);
         return;
     }
     // A dynamic-priority arc shows its weight in the circle on the line.

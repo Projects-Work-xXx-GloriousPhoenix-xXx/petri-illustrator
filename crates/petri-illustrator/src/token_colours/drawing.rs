@@ -220,23 +220,77 @@ pub(crate) fn arc_parts(arc: &Arc, colours: &[TokenColour]) -> Vec<Part> {
     parts
 }
 
-/// Draws the parts in a row beside the point `at` of an arc, on the side of `normal`.
+/// Draws the parts beside the point `at` of an arc, on the side of `normal`: in a row, or in
+/// several if it is longer than the part of the line there, `length` pixels long.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_arc_tokens(
     painter: &egui::Painter,
     tf: Transform,
     at: Pos2,
     normal: Vec2,
+    length: f32,
     parts: &[Part],
     colours: &[TokenColour],
     ink: Color32,
 ) {
     let size = tf.scale(11.0).clamp(6.0, 24.0);
-    let width = row_width(painter, parts, size);
-    // Clear of the line, however wide the row is.
-    let away = tf.scale(9.0) + (width / 2.0 - size * 0.4).max(0.0) * normal.x.abs();
+    // Along a level line there is room up to its ends; beside a steep one, for a few parts.
+    let level = normal.y.abs();
+    let room = if level > 0.5 {
+        (length * level - tf.scale(16.0)).max(tf.scale(36.0))
+    } else {
+        tf.scale(56.0)
+    };
+    let widths: Vec<f32> = (parts.iter())
+        .map(|p| row_width(painter, std::slice::from_ref(p), size))
+        .collect();
+    let mut rows = Vec::new();
+    let mut rest = parts;
+    for n in in_rows(&widths, APART * size, room) {
+        let (row, more) = rest.split_at(n);
+        rows.push(row);
+        rest = more;
+    }
+    let width = (rows.iter())
+        .map(|row| row_width(painter, row, size))
+        .fold(0.0, f32::max);
+    let line = size * 1.25;
+    #[allow(clippy::cast_precision_loss)]
+    let half = line * (rows.len() - 1) as f32 / 2.0;
+    // Clear of the line, however large the rows are together.
+    let away = tf.scale(9.0) + (width / 2.0 - size * 0.4).max(0.0) * normal.x.abs() + half * level;
     let any: Vec<Rgb> = colours.iter().map(|c| c.color).collect();
-    draw_parts(painter, at + normal * away, parts, size, ink, &any);
+    let middle = at + normal * away;
+    for (i, row) in rows.into_iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let y = line * i as f32 - half;
+        draw_parts(painter, middle + Vec2::new(0.0, y), row, size, ink, &any);
+    }
+}
+
+/// How many of the parts of these widths go in each row no wider than `room`: as few rows as
+/// can be, and those about as wide as each other.
+pub(super) fn in_rows(widths: &[f32], apart: f32, room: f32) -> Vec<usize> {
+    let fill = |room: f32| {
+        let mut rows: Vec<usize> = Vec::new();
+        let mut used = f32::INFINITY;
+        for &width in widths {
+            if used + apart + width > room {
+                rows.push(0);
+                used = -apart;
+            }
+            if let Some(n) = rows.last_mut() {
+                *n += 1;
+            }
+            used += apart + width;
+        }
+        rows
+    };
+    let least = fill(room);
+    (4_u8..10)
+        .map(|k| fill(room * f32::from(k) / 10.0))
+        .find(|rows| rows.len() == least.len())
+        .unwrap_or(least)
 }
 
 const DOT: f32 = 0.36;

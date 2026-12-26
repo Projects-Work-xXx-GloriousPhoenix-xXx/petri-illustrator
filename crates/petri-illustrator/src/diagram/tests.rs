@@ -111,6 +111,9 @@ fn opposite_arcs_are_parallel_lines() {
     let paths = arc_paths(&net);
     let mid = |i: usize| paths[i].label;
     assert!(mid(0).distance(mid(1)) > PARALLEL_SPACING * 0.9);
+    // Their labels are on the outer sides, not between them.
+    let outer = |i: usize, j: usize| (mid(i) - mid(j)).dot(paths[i].label_side) > 0.0;
+    assert!(outer(0, 1) && outer(1, 0));
     // Each arc still ends at its target's edge.
     let end_of_input = *paths[0].points.last().unwrap();
     assert!(t.shape(&net).contains(end_of_input, 0.5));
