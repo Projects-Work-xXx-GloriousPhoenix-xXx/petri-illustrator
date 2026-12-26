@@ -232,11 +232,20 @@ mod tests {
         }
 
         let mut wanted: HashSet<String> = HashSet::new();
-        let sources = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        for entry in std::fs::read_dir(sources).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs") {
-                wanted.extend(used(&std::fs::read_to_string(path).unwrap()));
+        let mut folders = vec![std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src"
+        ))];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                // This module holds the texts themselves.
+                if path.is_dir() && !path.ends_with("i18n") {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("i18n.rs")
+                {
+                    wanted.extend(used(&std::fs::read_to_string(path).unwrap()));
+                }
             }
         }
         assert!(wanted.len() > 300, "{}", wanted.len());

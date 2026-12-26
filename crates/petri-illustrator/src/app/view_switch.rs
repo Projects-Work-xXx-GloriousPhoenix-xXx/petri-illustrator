@@ -1,0 +1,168 @@
+//! The views of the document and the switch between them.
+
+use super::{App, Mode};
+use crate::i18n::{tr, trf};
+use eframe::egui;
+
+impl App {
+    /// Whether Petri objects can be made here: a document that is only a Petri net has none until
+    /// the view of the objects is added.
+    pub(crate) fn allows_objects(&self) -> bool {
+        self.tab.is_some() || self.net.has_view(petri_core::View::Objects)
+    }
+
+    /// Whether the tabs of the net and of its templates are over the canvas. The view of the net
+    /// has none, but a template opened from it has, to go back by.
+    pub(super) fn shows_tabs(&self) -> bool {
+        self.tab.is_some() || self.shows_objects() && !self.net.templates.is_empty()
+    }
+
+    /// Whether what is shown has Petri objects: the view of the net is one of nodes and arcs only.
+    pub(crate) fn shows_objects(&self) -> bool {
+        self.tab.is_some() || self.net.view != petri_core::View::Net
+    }
+
+    /// The drawings of the net that the user has made, each with its own layout, and a ＋ for
+    /// each that can be added.
+    pub(super) fn view_switch(&mut self, ui: &mut egui::Ui) {
+        use petri_core::View as Drawing;
+        if self.tab.is_some() {
+            return;
+        }
+        let made = self.net.views_made();
+        let editing = self.mode == Mode::Edit;
+        let mut add = None;
+        let mut remove = None;
+        let mut take = None;
+        ui.separator();
+        for (view, name, hint) in [
+            (
+                Drawing::Net,
+                tr("Petri net"),
+                tr("The net the model stands for: no objects, references drawn as their places"),
+            ),
+            (
+                Drawing::Objects,
+                tr("Objects"),
+                tr("The Petri objects with their contents"),
+            ),
+            (
+                Drawing::Folded,
+                tr("Folded"),
+                tr("The Petri objects folded into boxes"),
+            ),
+        ] {
+            if made.contains(&view) {
+                let label = ui
+                    .selectable_label(self.net.view == view, name)
+                    .on_hover_text(trf!("{hint}. Each view keeps its own layout.", hint));
+                if label.clicked() {
+                    self.show_view(view);
+                }
+                let removable = editing && crate::views::removable(&self.net, view);
+                label.context_menu(|ui| {
+                    if self.take_layout_button(ui, view) {
+                        take = Some(view);
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(removable, egui::Button::new(tr("Remove this view")))
+                        .on_hover_text(tr(
+                            "Its layout goes; the net stays as it is. Undo brings it back.",
+                        ))
+                        .on_disabled_hover_text(tr(
+                            "A net has at least one view, and one with Petri objects or their \
+                             folded view has the view of the objects",
+                        ))
+                        .clicked()
+                    {
+                        remove = Some(view);
+                        ui.close();
+                    }
+                });
+            } else if view != Drawing::Folded || made.contains(&Drawing::Objects) {
+                // The boxes are those of objects: that view comes first.
+                if crate::tools_ui::quiet_button(ui, editing, &format!("＋ {name}"))
+                    .on_hover_text(trf!("Add this view. {hint}.", hint))
+                    .clicked()
+                {
+                    add = Some(view);
+                }
+            }
+        }
+        if let Some(view) = add {
+            self.add_view(view);
+        }
+        if let Some(view) = take {
+            self.take_layout(view);
+        }
+        if let Some(view) = remove {
+            crate::views::remove(&mut self.net, view);
+            self.view_changed();
+        }
+    }
+
+    /// The command that lays `view` out from another view; whether it was clicked.
+    pub(super) fn take_layout_button(&self, ui: &mut egui::Ui, view: petri_core::View) -> bool {
+        use petri_core::View as Drawing;
+        let (name, hint) = match view {
+            Drawing::Folded => (
+                tr("Take layout from Objects"),
+                tr("The boxes lie as the objects do, in line and closer together."),
+            ),
+            Drawing::Objects => (
+                tr("Take layout from Folded"),
+                tr("Each object opens where its box is; all spread so that frames stay apart."),
+            ),
+            Drawing::Net => (
+                tr("Take layout from Objects"),
+                tr("Each object keeps its shape; the room between them goes."),
+            ),
+        };
+        let can = self.mode == Mode::Edit && crate::view_layouts::can_take(&self.net, view);
+        ui.add_enabled(can, egui::Button::new(name))
+            .on_hover_text(trf!(
+                "{hint} Lines bent by hand in this view are straightened. Undo puts it back.",
+                hint
+            ))
+            .on_disabled_hover_text(tr(
+                "In Edit, for a net with Petri objects that has both views",
+            ))
+            .clicked()
+    }
+
+    /// Lays `view` out from another view (see [`crate::view_layouts`]) and shows it.
+    pub(crate) fn take_layout(&mut self, view: petri_core::View) {
+        if self.mode != Mode::Edit || !crate::view_layouts::take(&mut self.net, view) {
+            return;
+        }
+        self.view_changed();
+        self.info(tr("Layout taken (Ctrl+Z puts it back)."));
+    }
+
+    /// Adds `view` to those the net has, and shows it.
+    pub(crate) fn add_view(&mut self, view: petri_core::View) {
+        crate::views::add(&mut self.net, view);
+        self.view_changed();
+    }
+
+    /// Shows one of the three drawings of the net (see [`crate::views`]).
+    pub(crate) fn show_view(&mut self, view: petri_core::View) {
+        if self.net.view == view {
+            return;
+        }
+        crate::views::show(&mut self.net, view);
+        self.view_changed();
+    }
+
+    pub(crate) fn view_changed(&mut self) {
+        self.status = None;
+        self.link_drag.clear();
+        crate::templates::derive_all(&mut self.net);
+        crate::views::follow_references(&mut self.net);
+        self.synced = self.net.clone();
+        self.selection.clear();
+        self.crossing = None;
+        self.fit_requested = true;
+    }
+}

@@ -1,0 +1,239 @@
+//! How things are drawn, set by the tools.
+
+use super::{built, call, rev};
+use crate::app::App;
+use petri_core::View;
+use serde_json::{Value, json};
+
+#[test]
+fn arcs_are_coloured() {
+    let mut app = App::default();
+    let edit = |app: &mut App, ops: Value| {
+        let args = json!({ "expected_revision": rev(app), "operations": ops });
+        call(app, "edit_model", args)
+    };
+    edit(
+        &mut app,
+        json!([
+            { "op": "add_place", "key": "p", "x": 0, "y": 0 },
+            { "op": "add_transition", "key": "t", "x": 100, "y": 0 },
+            { "op": "add_arc", "from": "p", "to": "t", "color": "#10A0ff" },
+            { "op": "add_arc", "key": "$back", "from": "t", "to": "p" },
+            { "op": "update", "item": "$back", "color": "#888", "order": 2 },
+        ]),
+    )
+    .unwrap();
+    let net = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(net["arcs"][0]["color"], "#10a0ff");
+    assert_eq!(net["arcs"][1]["color"], "#888888");
+    assert_eq!(net["arcs"][1]["order"], 2);
+    assert_eq!(net["arcs"][0].get("order"), None);
+    edit(
+        &mut app,
+        json!([{ "op": "update", "item": "a0", "color": null }]),
+    )
+    .unwrap();
+    let net = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(net["arcs"][0].get("color"), None);
+    for (item, color, why) in [("a0", "red", "#rrggbb"), ("p0", "#888", "not for p0")] {
+        let ops = json!([{ "op": "update", "item": item, "color": color }]);
+        assert!(edit(&mut app, ops).unwrap_err().contains(why));
+    }
+}
+
+#[test]
+fn a_crossing_gets_a_style_of_its_own() {
+    let mut app = App::default();
+    let edit = |app: &mut App, ops: Value| {
+        let args = json!({ "expected_revision": rev(app), "operations": ops });
+        call(app, "edit_model", args)
+    };
+    let node =
+        |op: &str, key: &str, x: i32, y: i32| json!({ "op": op, "key": key, "x": x, "y": y });
+    let ops = json!([
+        node("add_place", "p", 0, 0),
+        node("add_place", "q", 0, 200),
+        node("add_transition", "t", 300, 200),
+        node("add_transition", "u", 300, 0),
+        { "op": "add_arc", "key": "a", "from": "p", "to": "t" },
+        { "op": "add_arc", "key": "b", "from": "q", "to": "u" },
+        { "op": "add_arc", "from": "t", "to": "q" },
+        { "op": "crossing", "lines": ["a", "b"], "style": "crosses", "size": 12 },
+    ]);
+    edit(&mut app, ops).unwrap();
+    let net = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(net["crossings"][0]["style"], "crosses");
+    assert_eq!(net["crossings"][0]["size"], 12.0);
+    assert_eq!(net["crossings"][0]["at"][1], 100.0);
+    for (lines, style, why) in [
+        (json!(["a1", "a0"]), "star", "hollow dots"),
+        (json!(["a0", "a2"]), "plain", "do not cross"),
+        (json!(["a0", "t0"]), "plain", "no line"),
+    ] {
+        let ops = json!([{ "op": "crossing", "lines": lines, "style": style }]);
+        let error = edit(&mut app, ops).unwrap_err();
+        assert!(error.contains(why), "{error}");
+    }
+    let ops = json!([{ "op": "crossing", "lines": ["a1", "a0"], "at": [150, 90], "style": null, "size": null }]);
+    edit(&mut app, ops).unwrap();
+    let net = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(net.get("crossings"), None);
+}
+
+/// The scheme of links is drawn in every view; without objects the error says why.
+#[test]
+fn how_things_are_drawn_is_set_view_by_view() {
+    let mut app = built();
+    let edit = |app: &mut App, ops: Value| {
+        let args = json!({ "expected_revision": rev(app), "operations": ops });
+        call(app, "edit_model", args)
+    };
+    edit(
+        &mut app,
+        json!([
+            { "op": "update", "item": "t1", "orientation": "horizontal", "label": "east" },
+            { "op": "update", "item": "a2", "bends": [[440, 60], [470, 60]] },
+            { "op": "update", "item": "p3", "line": { "bends": [[300, 80]], "color": "#10a0ff" } },
+            { "op": "add_view", "view": "net" },
+        ]),
+    )
+    .unwrap();
+    // The view of the net starts alike, then goes its own way.
+    let net = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(net["transitions"][1]["orientation"], "horizontal");
+    assert_eq!(
+        net["arcs"][2]["bends"],
+        json!([[440.0, 60.0], [470.0, 60.0]])
+    );
+    edit(
+        &mut app,
+        json!([
+            { "op": "update", "item": "t1", "orientation": "vertical", "label": "south" },
+            { "op": "update", "item": "a2", "bends": [] },
+        ]),
+    )
+    .unwrap();
+    assert!(
+        edit(
+            &mut app,
+            json!([{ "op": "update", "item": "p3", "line": { "bends": [] } }])
+        )
+        .unwrap_err()
+        .contains("no links")
+    );
+    edit(&mut app, json!([{ "op": "show_view", "view": "objects" }])).unwrap();
+    let net = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(net["transitions"][1]["orientation"], "horizontal");
+    assert_eq!(net["transitions"][1]["label"], "east");
+    assert_eq!(
+        net["arcs"][2]["bends"],
+        json!([[440.0, 60.0], [470.0, 60.0]])
+    );
+    assert_eq!(net["places"][3]["line"]["bends"], json!([[300.0, 80.0]]));
+    assert_eq!(net["places"][3]["line"]["color"], "#10a0ff");
+
+    // The transition moves alone: the bends stay where they were put.
+    edit(
+        &mut app,
+        json!([{ "op": "move", "items": ["t1"], "dx": 20, "dy": 40 }]),
+    )
+    .unwrap();
+    let net = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(
+        net["arcs"][2]["bends"],
+        json!([[440.0, 60.0], [470.0, 60.0]])
+    );
+
+    for (op, why) in [
+        (
+            json!({ "op": "update", "item": "p0", "orientation": "vertical" }),
+            "not for p0",
+        ),
+        (
+            json!({ "op": "update", "item": "t0", "label": "up" }),
+            "north-east",
+        ),
+        (
+            json!({ "op": "update", "item": "p0", "line": {} }),
+            "not for p0",
+        ),
+        (
+            json!({ "op": "update", "item": "o0", "size": [200, 100] }),
+            "folded view",
+        ),
+        (
+            json!({ "op": "update", "item": "a2", "bends": [[1]] }),
+            "list of points",
+        ),
+        (
+            json!({ "op": "update", "item": "p3", "line": { "from": { "side": "top", "along": 0 } } }),
+            "at a place",
+        ),
+    ] {
+        let e = edit(&mut app, json!([op])).unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
+}
+
+#[test]
+fn boxes_and_the_ends_of_their_lines_are_set_in_the_folded_view() {
+    let mut app = built();
+    let edit = |app: &mut App, ops: Value| {
+        let args = json!({ "expected_revision": rev(app), "operations": ops });
+        call(app, "edit_model", args)
+    };
+    let shown = |app: &mut App| call(app, "get_model", json!({})).unwrap();
+    edit(&mut app, json!([{ "op": "add_view", "view": "folded" }])).unwrap();
+    let before = shown(&mut app)["objects"][0]["box"].clone();
+    let from = json!({ "side": "bottom", "along": 20.0 });
+    edit(
+        &mut app,
+        json!([
+            { "op": "update", "item": "o0", "size": [300, 160] },
+            { "op": "update", "item": "p3", "line": { "from": from, "bends": [[200, 300]] } },
+        ]),
+    )
+    .unwrap();
+    let net = shown(&mut app);
+    let after = &net["objects"][0]["box"];
+    assert_eq!(after["left"], before["left"]);
+    assert_eq!(after["top"], before["top"]);
+    assert_eq!(
+        (&after["width"], &after["height"]),
+        (&json!(300.0), &json!(160.0))
+    );
+    assert_eq!(
+        net["places"][3]["line"],
+        json!({ "from": from, "bends": [[200.0, 300.0]] })
+    );
+    // Fields left out stay.
+    edit(
+        &mut app,
+        json!([
+            { "op": "update", "item": "p3", "line": { "bends": [] } },
+            { "op": "update", "item": "o0", "size": null },
+        ]),
+    )
+    .unwrap();
+    let net = shown(&mut app);
+    assert!(net["places"][3]["line"]["from"].is_object());
+    assert_eq!(net["objects"][0]["box"], before);
+    let hidden = json!([{ "op": "update", "item": "a0", "bends": [[1, 1]] }]);
+    assert!(edit(&mut app, hidden).unwrap_err().contains("folded"));
+}
+
+#[test]
+fn links_are_drawn_whatever_view_is_shown() {
+    let mut app = built();
+    for view in View::ALL {
+        crate::views::show(&mut app.net, view);
+        let drawn = call(&mut app, "render_model", json!({ "view": "links" }));
+        assert!(drawn.is_ok(), "{view:?}: {drawn:?}");
+    }
+    let empty = call(
+        &mut App::default(),
+        "render_model",
+        json!({ "view": "links" }),
+    );
+    assert!(empty.unwrap_err().contains("no Petri objects"));
+}
