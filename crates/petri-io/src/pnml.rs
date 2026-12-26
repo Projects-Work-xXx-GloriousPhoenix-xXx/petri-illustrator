@@ -274,6 +274,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         p.layouts = layouts_of(*node);
         p.tokens_symbol = symbol_name(*node, "initialMarkingParameter");
+        p.shared = tool_value(*node, OURS, "shared").is_some_and(|v| v.trim() == "true");
         place_ids.insert(id, place);
     }
 
@@ -1079,6 +1080,7 @@ fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ou
             .then(|| serde_json::to_string(&place.copy_references).ok())
             .flatten()
             .map(|v| format!("<copyReferences>{}</copyReferences>", escape(&v))),
+        place.shared.then(|| "<shared>true</shared>".to_owned()),
     ];
     if extras.iter().any(Option::is_some) {
         line(4, ours);
@@ -1741,6 +1743,7 @@ mod tests {
         let out = &mut net.places[r.0 as usize];
         (out.object, out.reference) = (Some(o), Some(b));
         out.copy_references = vec![None, Some(a), None, Some(b)];
+        net.places[a.0 as usize].shared = true;
         let object = &mut net.objects[o.0 as usize];
         object.count = 4;
         let value = |n| petri_core::ParameterValue::Number(n);
@@ -1757,6 +1760,7 @@ mod tests {
         let back = from_pnml(&to_pnml(&net)).unwrap();
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
         assert_eq!(back.net.objects[0].copies, net.objects[0].copies);
+        assert!(back.net.places[0].shared && !back.net.places[1].shared);
         assert_eq!(
             back.net.objects[0].copy_symbols,
             net.objects[0].copy_symbols

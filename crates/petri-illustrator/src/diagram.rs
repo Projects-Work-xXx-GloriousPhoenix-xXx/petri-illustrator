@@ -351,13 +351,17 @@ fn frames_with(net: &Net, sizes: &HashMap<ObjectId, Vec2>) -> Vec<Frame> {
     frames
 }
 
-/// Places that reference places stand for, to be marked as shared. The view of the net draws them
+/// Places that reference places stand for, or one for all the copies of their object, to be
+/// marked as shared. The view of the net draws them
 /// as any other: it has no objects to share them.
 pub(crate) fn shared_places(net: &Net) -> std::collections::HashSet<PlaceId> {
     if net.view == petri_core::View::Net {
         return std::collections::HashSet::new();
     }
-    stood_for(net)
+    let of_copies = (net.places.iter().enumerate())
+        .filter(|(_, p)| p.shared && p.reference.is_none())
+        .map(|(i, _)| place_id(i));
+    stood_for(net).into_iter().chain(of_copies).collect()
 }
 
 /// Places that reference places stand for, in any copy of their objects.
@@ -477,6 +481,7 @@ fn join(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
     a.line = petri_core::LinkLine::default();
     a.initial_tokens = 0;
     a.tokens_symbol = None;
+    a.shared = false;
     if same_name {
         a.name.clear();
     }

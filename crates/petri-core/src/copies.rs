@@ -128,6 +128,13 @@ impl Net {
                 continue;
             }
             for element in self.parameter_elements(object, parameter) {
+                // A place that is one for all the copies has nothing to differ in.
+                if let Element::Place(p) = element
+                    && self.places[p.0 as usize].shared
+                    && self.counted_around(self.places[p.0 as usize].object) == Some(object)
+                {
+                    continue;
+                }
                 let values = values.clone();
                 found.push((
                     parameter,

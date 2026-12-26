@@ -145,7 +145,8 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
          that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with \
          its own tokens and delays, sharing the places outside it. Copies may differ in \
          parameters of a template and in the places they are connected to: Differences \
-         between copies in the panel is a table with a row for each. A net drawn whole becomes \
+         between copies in the panel is a table with a row for each. A place of the object marked \
+         Shared is one for all the copies, not one in each. A net drawn whole becomes \
          objects by its repeats: select one part, Find repeats, and choose which of the same \
          parts to make; they become instances of one template.",
     ),

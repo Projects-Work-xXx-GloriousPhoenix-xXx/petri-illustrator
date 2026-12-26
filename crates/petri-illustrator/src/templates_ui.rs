@@ -1057,10 +1057,14 @@ impl App {
                 if place.reference.is_some() {
                     Vec::new()
                 } else {
-                    vec![trf!(
+                    let mut lines = vec![trf!(
                         "Initial tokens: {initial_tokens}",
                         initial_tokens = place.initial_tokens
-                    )]
+                    )];
+                    if place.shared {
+                        lines.push(tr("Shared by all the copies").to_owned());
+                    }
+                    lines
                 }
             }
             Selection::Node(Node::Transition(t)) => {

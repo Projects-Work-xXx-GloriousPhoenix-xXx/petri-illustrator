@@ -1709,6 +1709,7 @@ impl App {
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
                 let view = self.net.view;
+                let in_template = self.tab.is_some();
                 let place = &mut self.net.places[id.0 as usize];
                 properties_ui::header(ui, tr("Place"), &place.name, paint_place);
                 properties_ui::group(ui, "place", tr("General"), |ui| {
@@ -1745,6 +1746,16 @@ impl App {
                         },
                     );
                     ui.end_row();
+                    if in_template || place.object.is_some() {
+                        let hint = tr(
+                            "One place for all the copies of an object ×N (a common buffer, a \
+                             common counter). Without it each copy has such a place of its own",
+                        );
+                        ui.label(tr("Shared")).on_hover_text(hint);
+                        crate::tools_ui::check(ui, &mut place.shared, tr("by all the copies"))
+                            .on_hover_text(hint);
+                        ui.end_row();
+                    }
                 });
                 properties_ui::group(ui, "place", tr("Look"), |ui| {
                     ui.label(tr("Label")).on_hover_text(tr(

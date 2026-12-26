@@ -29,7 +29,15 @@ pub(crate) fn columns(net: &Net, o: ObjectId) -> Vec<Column> {
     let parameters = templates::template_of(net, o)
         .filter(|_| !templates::inside_instance(net, o))
         .into_iter()
-        .flat_map(|t| &t.parameters)
+        .flat_map(|t| {
+            // The tokens of a place that is one for all the copies do not differ.
+            let one = |p: &&petri_core::Parameter| {
+                matches!(p.target, ParameterTarget::Tokens { place }
+                    if p.objects.is_empty()
+                        && t.net.places.iter().any(|q| q.role == Some(place) && q.shared))
+            };
+            t.parameters.iter().filter(move |p| !one(p))
+        })
         .map(|p| Column::Parameter(p.name.clone()));
     let places = (0..net.places.len())
         .map(diagram::place_id)

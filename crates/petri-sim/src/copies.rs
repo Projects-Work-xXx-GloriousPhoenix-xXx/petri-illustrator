@@ -118,6 +118,14 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
 
     // How many of the objects around each place it is copied with.
     let mut depth: Vec<usize> = net.places.iter().map(|p| path_of(p.object).len()).collect();
+    for (place, depth) in net.places.iter().zip(&mut depth) {
+        // One for all the copies: copied only with the objects around the counted one.
+        if place.shared
+            && let Some(counted) = net.counted_around(place.object)
+        {
+            *depth = net.ancestors(counted).len();
+        }
+    }
     let mut join = |place: PlaceId, object: Option<ObjectId>| {
         let place = net.resolve(place).0 as usize;
         let common = path_of(net.places[place].object)
@@ -413,6 +421,41 @@ mod tests {
         net.validate(&registry).unwrap();
         let one = expand(&net).unwrap();
         assert!(one.net.transitions.iter().all(|t| t.delay != slow));
+    }
+
+    /// A buffer drawn in a port ×4 as one for all the copies: as a place outside it would be,
+    /// also when the ports are in a node ×2, which has a buffer of its own in each copy.
+    #[test]
+    fn a_shared_place_is_one_for_all_the_copies() {
+        let mut net = Net::new("n");
+        let node = net.add_object("Node", 0);
+        let port = net.add_object("Port", 0);
+        net.objects[port.0 as usize].parent = Some(node);
+        net.objects[port.0 as usize].count = 4;
+        let ready = net.add_place("Ready", 1);
+        let buffer = net.add_place("Buffer", 3);
+        let send = net.add_transition("Send", 0);
+        for p in [ready, buffer] {
+            net.places[p.0 as usize].object = Some(port);
+        }
+        net.transitions[send.0 as usize].object = Some(port);
+        net.add_input(ready, send, 1, "standard");
+        net.add_input(buffer, send, 1, "standard");
+        net.add_output(send, buffer, 1);
+        let count = |net: &Net, p: PlaceId| expand(net).unwrap().places.copies(p.0 as usize).len();
+        assert_eq!(count(&net, buffer), 4);
+        net.places[buffer.0 as usize].shared = true;
+        assert_eq!((count(&net, ready), count(&net, buffer)), (4, 1));
+        net.objects[node.0 as usize].count = 2;
+        assert_eq!((count(&net, ready), count(&net, buffer)), (8, 2));
+        // The ports of a node take from its own buffer.
+        let full = expand(&net).unwrap();
+        let first = full.places.copies(buffer.0 as usize).start;
+        let from: Vec<usize> = (full.net.arcs.iter())
+            .filter(|a| a.direction == petri_core::Direction::Output)
+            .map(|a| a.place.0 as usize - first)
+            .collect();
+        assert_eq!(from, [0, 0, 0, 0, 1, 1, 1, 1]);
     }
 
     /// A place in the counted object that another object refers to is one for all copies too.

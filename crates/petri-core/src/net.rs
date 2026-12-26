@@ -386,6 +386,10 @@ pub struct Place {
     /// `reference`. See [`Net::resolve_in`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copy_references: Vec<Option<PlaceId>>,
+    /// For a place of its own in a counted object: whether it is one for all the copies of the
+    /// innermost one around it, as a place shared with other objects is, and not one in each.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     /// For a reference place: how its link is drawn.
     #[serde(default, skip_serializing_if = "LinkLine::is_empty")]
     pub line: LinkLine,
@@ -839,6 +843,7 @@ impl Net {
             object: None,
             reference: None,
             copy_references: Vec::new(),
+            shared: false,
             line: LinkLine::default(),
             role: None,
             tokens_symbol: None,

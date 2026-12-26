@@ -415,6 +415,9 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
             body += &belong(&nodes, &object_names[&o]);
         }
         for p in &places {
+            if net.places[p.0 as usize].shared {
+                let _ = writeln!(body, "    net[{}].shared = true;", place_names[p]);
+            }
             if let Some(to) = net.places[p.0 as usize].reference {
                 let _ = writeln!(
                     body,

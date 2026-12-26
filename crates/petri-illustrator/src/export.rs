@@ -614,6 +614,7 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
     net.remove_places(&references);
     for place in &mut net.places {
         place.object = None;
+        place.shared = false;
     }
     for transition in &mut net.transitions {
         transition.object = None;

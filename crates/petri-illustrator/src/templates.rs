@@ -771,6 +771,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 }
                 place.initial_tokens = from.initial_tokens;
                 place.tokens_symbol.clone_from(&from.tokens_symbol);
+                place.shared = from.shared;
                 place.label = from.label;
                 place.reference = reference;
                 place.position = [at.x, at.y];

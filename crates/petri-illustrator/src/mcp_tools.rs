@@ -63,8 +63,10 @@ tokens and its own random delays; a place it shares with something outside it is
 the copies, whichever side holds the reference. The copies may differ in values of the \
 template's parameters (update {item: o1, copies: [{t: 2}, {t: 3}, ...]}, the object an instance) \
 and in the outside places their references stand for (link {reference, places: [p1, p2, ...]}), \
-one entry a copy: 4 ports that differ in a delay and an output are one port ×4. Objects that \
-differ in anything else are objects of their own.
+one entry a copy: 4 ports that differ in a delay and an output are one port ×4. A \
+place inside it that all the copies must have in common (a buffer of 4 spaces for all the ports) \
+is marked with update {item: p1, shared: true}, with no need of an object outside to hold it. \
+Objects that differ in anything else are objects of their own.
 
 Templates are patterns of objects. An instance (object with a template) is kept equal to its \
 template: change the template (edit_model with template: <name>), not the instance's nodes. \
@@ -156,10 +158,10 @@ fn tools() -> Vec<Tool> {
             name: "edit_model",
             title: "Edit the net",
             description: "Applies a batch of operations at once, as one undo step; if any fails, nothing changes. Operations (field `op`):\n\
-- add_place {key?, name?, tokens?, x, y, object?}\n\
+- add_place {key?, name?, tokens?, shared?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?, color?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, x?, y?, label?, orientation?, bends?, color?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program)}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
+- update {item, name?, tokens?, shared?, x?, y?, label?, orientation?, bends?, color?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: shared (true or false) of a place in an object with a count: one place for all its copies (a common buffer or counter) and not one in each; for an instance, set it in the template. count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program)}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
@@ -510,6 +512,9 @@ fn describe(net: &Net) -> Value {
             }
             if let Some(name) = &p.tokens_symbol {
                 v["bind"] = json!({ "tokens": name });
+            }
+            if p.shared {
+                v["shared"] = json!(true);
             }
             describe_label(net, Node::Place(diagram::place_id(i)), &mut v);
             let route = p.line.route(net.view);
@@ -939,6 +944,15 @@ fn integer(op: &Value, field: &str) -> Result<Option<i64>, String> {
             .as_i64()
             .map(Some)
             .ok_or_else(|| format!("`{field}` must be a whole number")),
+    }
+}
+
+/// Whether a place is one for all the copies of its object.
+fn shared(op: &Value) -> Result<Option<bool>, String> {
+    match op.get("shared") {
+        None => Ok(None),
+        Some(Value::Bool(shared)) => Ok(Some(*shared)),
+        Some(_) => Err("`shared` is true or false".to_owned()),
     }
 }
 
@@ -1410,6 +1424,9 @@ fn apply(
             for (_, name) in bindings(op, &["tokens"], known)? {
                 place.tokens_symbol = name;
             }
+            if let Some(shared) = shared(op)? {
+                place.shared = shared;
+            }
             place.object = object;
             batch.remember(op, Item::Place(p.0 as usize))?;
         }
@@ -1551,6 +1568,15 @@ fn apply(
                             ));
                         }
                         place.tokens_symbol = name;
+                    }
+                    if let Some(shared) = shared(op)? {
+                        if shared && place.reference.is_some() {
+                            return Err(format!(
+                                "{} is a reference place: it is shared as the place it stands for",
+                                item.id()
+                            ));
+                        }
+                        place.shared = shared;
                     }
                     if let Some(x) = number(op, "x")? {
                         #[allow(clippy::cast_possible_truncation)]
@@ -3272,6 +3298,17 @@ pub(crate) mod tests {
         assert_eq!(object["copies"][1]["t"]["delay"]["value"], 9.0, "{object}");
         assert_eq!(object["copies_bind"][1]["t"], "slow");
         assert_eq!(object["copies"].as_array().unwrap().len(), 4);
+
+        // The place in the port, one for all of them: set in the template.
+        let common = json!({ "op": "update", "item": "p0", "shared": true });
+        let args = json!({ "template": "Port", "operations": [common] });
+        call(&mut app, "edit_model", args).unwrap();
+        let model = call(&mut app, "get_model", json!({})).unwrap();
+        let shared: Vec<_> = (model["places"].as_array().unwrap().iter())
+            .filter(|p| p["shared"] == true)
+            .collect();
+        assert_eq!(shared.len(), 1, "{model}");
+        assert_eq!(shared[0]["object"], "o0");
 
         let place = json!({ "op": "link", "reference": out, "places": [] });
         edit(&mut app, place).unwrap();

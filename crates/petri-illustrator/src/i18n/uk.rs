@@ -666,6 +666,13 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("In turn", "По черзі"),
     (
+        "One place for all the copies of an object ×N (a common buffer, a common counter). Without it each copy has such a place of its own",
+        "Одна позиція на всі копії об’єкта ×N (спільний буфер, спільний лічильник). Без позначки в кожної копії така позиція своя",
+    ),
+    ("Shared", "Спільна"),
+    ("by all the copies", "для всіх копій"),
+    ("Shared by all the copies", "Спільна для всіх копій"),
+    (
         "The value of this model parameter",
         "Значення цього параметра моделі",
     ),
@@ -1461,8 +1468,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("Petri objects", "Петрі-об’єкти"),
     (
-        "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object. Many equal objects, say 200 cameras, are one object with that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with its own tokens and delays, sharing the places outside it. Copies may differ in parameters of a template and in the places they are connected to: Differences between copies in the panel is a table with a row for each. A net drawn whole becomes objects by its repeats: select one part, Find repeats, and choose which of the same parts to make; they become instances of one template.",
-        "Виділіть завершену мережу (кожен перехід забирає й кладе маркери, кожна позиція має дугу) і натисніть Ctrl+G. Об’єкти мають спільні лише позиції: «Використати в» додає пунктирну позицію-посилання, яка представляє позицію іншого об’єкта; те саме робить лінія (інструмент «Дуга») від позиції одного об’єкта до позиції іншого. Дайте їй власну назву, щоб у своєму об’єкті вона називалася інакше. Багато однакових об’єктів, скажімо 200 камер, — це один об’єкт із такою «Кількістю» в панелі: на схемі він має позначку ×200, а в імітації працюють 200 його копій, кожна зі своїми маркерами й затримками, і всі вони мають спільні позиції поза об’єктом. Копії можуть відрізнятися параметрами шаблону й позиціями, з якими вони з’єднані: «Відмінності копій» у панелі — це таблиця з рядком на кожну. Уже намальована мережа стає об’єктами за повторами: виділіть одну частину, натисніть «Знайти повтори» й виберіть, з яких однакових частин зробити об’єкти; вони стануть екземплярами одного шаблону.",
+        "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object. Many equal objects, say 200 cameras, are one object with that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with its own tokens and delays, sharing the places outside it. Copies may differ in parameters of a template and in the places they are connected to: Differences between copies in the panel is a table with a row for each. A place of the object marked Shared is one for all the copies, not one in each. A net drawn whole becomes objects by its repeats: select one part, Find repeats, and choose which of the same parts to make; they become instances of one template.",
+        "Виділіть завершену мережу (кожен перехід забирає й кладе маркери, кожна позиція має дугу) і натисніть Ctrl+G. Об’єкти мають спільні лише позиції: «Використати в» додає пунктирну позицію-посилання, яка представляє позицію іншого об’єкта; те саме робить лінія (інструмент «Дуга») від позиції одного об’єкта до позиції іншого. Дайте їй власну назву, щоб у своєму об’єкті вона називалася інакше. Багато однакових об’єктів, скажімо 200 камер, — це один об’єкт із такою «Кількістю» в панелі: на схемі він має позначку ×200, а в імітації працюють 200 його копій, кожна зі своїми маркерами й затримками, і всі вони мають спільні позиції поза об’єктом. Копії можуть відрізнятися параметрами шаблону й позиціями, з якими вони з’єднані: «Відмінності копій» у панелі — це таблиця з рядком на кожну. Позиція об’єкта з позначкою «Спільна» одна на всі копії, а не своя в кожної. Уже намальована мережа стає об’єктами за повторами: виділіть одну частину, натисніть «Знайти повтори» й виберіть, з яких однакових частин зробити об’єкти; вони стануть екземплярами одного шаблону.",
     ),
     (
         "The Templates panel makes a template of an object; its instances follow it, and parameters marked Per instance take values of each instance. The Library keeps templates for every net.",
