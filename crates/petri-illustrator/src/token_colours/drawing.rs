@@ -112,12 +112,14 @@ pub(crate) fn draw_place_tokens(
         return;
     }
     if let [Dot { color: None, .. }] = dots[..] {
-        // Short text, so that it fits the circle: 1.5k, 100M, …
+        // Short text, so that it fits the circle: 1.5K, 1.2e4, …
         let text = crate::numbers::compact(total);
         let size = match text.chars().count() {
             0..=2 => 13.0,
             3 => 11.5,
-            _ => 10.0,
+            4 => 10.0,
+            5 => 9.0,
+            _ => 8.0,
         };
         let font = FontId::proportional(tf.scale(size).clamp(6.0, 30.0));
         painter.text(center, Align2::CENTER_CENTER, text, font, ink);
@@ -140,10 +142,10 @@ pub(crate) fn draw_place_tokens(
         painter.text(at, Align2::CENTER_CENTER, text, font, ink);
         return;
     }
-    let (size, line) = match dots.len() {
-        1 => (11.0, 0.0),
-        2 => (9.5, 10.0),
-        _ => (8.0, 8.5),
+    let (size, line, room) = match dots.len() {
+        1 => (11.0, 0.0, 33.0),
+        2 => (9.5, 10.0, 31.0),
+        _ => (8.0, 8.5, 28.0),
     };
     #[allow(clippy::cast_precision_loss)]
     let first = -line * (dots.len() - 1) as f32 / 2.0;
@@ -155,7 +157,12 @@ pub(crate) fn draw_place_tokens(
             tokens: crate::numbers::compact(dot.tokens),
             of: Of::Colour(dot.color),
         };
-        draw_parts(painter, at, &[part], tf.scale(size), ink, &[]);
+        // Long text is made smaller, to stay inside the circle.
+        let size = tf.scale(size);
+        let parts = [part];
+        let width = row_width(painter, &parts, size);
+        let size = size * (tf.scale(room) / width).min(1.0);
+        draw_parts(painter, at, &parts, size, ink, &[]);
     }
 }
 

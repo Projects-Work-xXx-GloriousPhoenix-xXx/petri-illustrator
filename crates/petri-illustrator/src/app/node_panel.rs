@@ -116,7 +116,7 @@ impl App {
                             )
                             .on_hover_text(tr(
                                 "Any count; you can type 250k or 1.5M. On the canvas large counts \
-                             are shown short: 1.5k, 100M.",
+                             are shown short: 1.5K, 100M.",
                             ));
                         },
                     );

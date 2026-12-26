@@ -295,6 +295,9 @@ impl Default for App {
 /// Storage key of the chosen theme.
 pub(crate) const THEME_KEY: &str = "theme";
 
+/// Storage key of how large numbers of tokens are written.
+pub(crate) const NOTATION_KEY: &str = "token-notation";
+
 /// Storage key of the recent files.
 pub(crate) const RECENT_KEY: &str = "recent-files";
 

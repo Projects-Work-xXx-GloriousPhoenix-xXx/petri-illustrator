@@ -244,6 +244,22 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "За заданої швидкості запуск на мить зупиняється там, де завершуються спрацювання, тож видно маркери, які вони поклали в позиції, навіть якщо інше спрацювання одразу їх забирає. Вимкнено: звичайний запуск, показаний таким, яким він є в кожному кадрі",
     ),
     ("Theme", "Тема"),
+    ("Large numbers of tokens", "Великі кількості маркерів"),
+    ("Suffixes", "Суфікси"),
+    ("Scientific", "Наукова"),
+    ("Engineering", "Інженерна"),
+    (
+        "K thousand, M million, B billion, T trillion, Qa quadrillion (1e15), Qi quintillion (1e18)",
+        "K тисяча, M мільйон, B мільярд, T трильйон, Qa квадрильйон (1e15), Qi квінтильйон (1e18)",
+    ),
+    (
+        "One digit before the point, then any power of ten: 250 000 is 2.5e5",
+        "Одна цифра до крапки, далі будь-який степінь десяти: 250 000 — це 2.5e5",
+    ),
+    (
+        "One to three digits before the point, then a power of ten divisible by three: 250 000 is 250e3",
+        "Від однієї до трьох цифр до крапки, далі степінь десяти, кратний трьом: 250 000 — це 250e3",
+    ),
     ("Light", "Світла"),
     ("Dark", "Темна"),
     ("As in the system", "Як у системі"),
@@ -436,8 +452,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Tokens", "Маркери"),
     ("Initial tokens", "Початкові маркери"),
     (
-        "Any count; you can type 250k or 1.5M. On the canvas large counts are shown short: 1.5k, 100M.",
-        "Будь-яка кількість; можна ввести 250k або 1.5M. На полотні великі числа скорочено: 1.5k, 100M.",
+        "Any count; you can type 250k or 1.5M. On the canvas large counts are shown short: 1.5K, 100M.",
+        "Будь-яка кількість; можна ввести 250k або 1.5M. На полотні великі числа скорочено: 1.5K, 100M.",
     ),
     ("Look", "Оформлення"),
     ("Label", "Підпис"),

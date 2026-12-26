@@ -267,7 +267,7 @@ fn draw_firings(
     }
 }
 
-/// The number of firings in progress inside a transition's bar: short (`456`, `1.2k`), along the
+/// The number of firings in progress inside a transition's bar: short (`456`, `1.2K`), along the
 /// bar (read upwards in an upright one), and smaller than `size` if it would not fit.
 pub(super) fn firings_label(
     painter: &egui::Painter,
