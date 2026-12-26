@@ -50,7 +50,7 @@ enum Request {
         reply: mpsc::Sender<Result<Value, String>>,
     },
     /// The script ended: its value and what it printed, or why it failed.
-    Done(Result<Value, String>, Vec<String>),
+    Done(Result<Value, String>),
 }
 
 /// The tool's description for `tools/list`.
@@ -64,6 +64,8 @@ insert_template(#{..}); make_template(#{..}); simulate_model(#{time: ..}).\n\
 - tool(name, #{..}) for any of them by name, and for reachability_tree, find_repeats, \
 make_repeats, object_code.\n\
 - print(..) adds a line to the answer.\n\
+A field that an answer does not have (a plain arc's color) is (): test it with \"color\" in \
+arc.\n\
 A key that is a word of Rhai (until, default, ...) goes in quotes: #{\"until\": 1}.\n\
 The answer is the script's value (its last expression, or `return`) and what it printed: \
 return only what you need, e.g. one statistic, not the whole model. The whole script is one \
@@ -99,12 +101,14 @@ impl App {
             .ok_or("`script` (the text of a Rhai script) is required")?
             .to_owned();
         let before = self.document();
+        let library = self.library.clone();
         let mark = self.history_mark();
         let stop = Arc::new(AtomicBool::new(false));
         let (requests, incoming) = mpsc::channel();
+        let printed = Printed::default();
         let thread = {
-            let stop = Arc::clone(&stop);
-            std::thread::spawn(move || run(&script, &requests, &stop))
+            let (stop, printed) = (Arc::clone(&stop), Arc::clone(&printed));
+            std::thread::spawn(move || run(&script, &requests, &stop, &printed))
         };
         let started = Instant::now();
         let mut calls = 0;
@@ -128,28 +132,27 @@ impl App {
                     };
                     let _ = reply.send(answer);
                 }
-                Ok(Request::Done(result, printed)) => break Some((result, printed)),
+                Ok(Request::Done(result)) => break Some(result),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     stop.store(true, Ordering::Relaxed);
                     break None;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    break Some((Err("the script stopped".to_owned()), Vec::new()));
+                    break Some(Err("the script stopped".to_owned()));
                 }
             }
         };
-        let (result, printed) = done.unwrap_or_else(|| {
-            (
-                Err(format!(
-                    "the script ran longer than {} s and was stopped",
-                    TIME.as_secs()
-                )),
-                Vec::new(),
-            )
+        let result = done.unwrap_or_else(|| {
+            Err(format!(
+                "the script ran longer than {} s and was stopped",
+                TIME.as_secs()
+            ))
         });
         // A stopped script ends at its next step; its calls get no answer.
         drop(incoming);
         let _ = thread.join();
+        // Kept outside the thread, so that a script stopped by the time says how far it came.
+        let printed = std::mem::take(&mut *lock(&printed)).lines;
         match result {
             Ok(value) => {
                 self.squash_history(mark, &before);
@@ -162,6 +165,7 @@ impl App {
             }
             Err(e) => {
                 self.roll_back(mark, before);
+                self.library = library;
                 let printed = if printed.is_empty() {
                     String::new()
                 } else {
@@ -173,9 +177,42 @@ impl App {
     }
 }
 
+/// What a script printed, up to [`PRINTED`] bytes.
+#[derive(Debug, Default)]
+struct Lines {
+    lines: Vec<String>,
+    used: usize,
+    full: bool,
+}
+
+impl Lines {
+    fn add(&mut self, line: &str) {
+        if self.full {
+            return;
+        }
+        if self.used + line.len() > PRINTED {
+            self.full = true;
+            (self.lines).push(format!(
+                "(more was printed than {} KiB: cut)",
+                PRINTED / 1024
+            ));
+            return;
+        }
+        self.used += line.len();
+        self.lines.push(line.to_owned());
+    }
+}
+
+type Printed = Arc<std::sync::Mutex<Lines>>;
+
+fn lock(printed: &Printed) -> std::sync::MutexGuard<'_, Lines> {
+    printed
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Runs `script` on this thread, asking the window for each tool by `requests`.
-fn run(script: &str, requests: &mpsc::Sender<Request>, stop: &Arc<AtomicBool>) {
-    let printed = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+fn run(script: &str, requests: &mpsc::Sender<Request>, stop: &Arc<AtomicBool>, printed: &Printed) {
     let mut engine = Engine::new();
     engine.set_max_operations(OPERATIONS);
     engine.set_max_expr_depths(64, 64);
@@ -191,21 +228,21 @@ fn run(script: &str, requests: &mpsc::Sender<Request>, stop: &Arc<AtomicBool>) {
         });
     }
     {
-        let printed = Arc::clone(&printed);
-        engine.on_print(move |line| {
-            let mut lines = printed
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let used: usize = lines.iter().map(String::len).sum();
-            if used + line.len() <= PRINTED {
-                lines.push(line.to_owned());
-            }
-        });
+        let printed = Arc::clone(printed);
+        engine.on_print(move |line| lock(&printed).add(line));
     }
     register(&mut engine, requests);
     let result = engine
         .eval::<Dynamic>(script)
-        .map_err(|e| e.to_string())
+        .map_err(|e| {
+            let e = e.to_string();
+            // What a key such as `until` without quotes gives.
+            if e.contains("name of a property") {
+                format!("{e} (a key that is a word of Rhai goes in quotes: #{{\"until\": 1}})")
+            } else {
+                e
+            }
+        })
         .and_then(|value| {
             if value.is_unit() {
                 Ok(Value::Null)
@@ -213,12 +250,7 @@ fn run(script: &str, requests: &mpsc::Sender<Request>, stop: &Arc<AtomicBool>) {
                 rhai::serde::from_dynamic::<Value>(&value).map_err(|e| e.to_string())
             }
         });
-    let printed = std::mem::take(
-        &mut *printed
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
-    let _ = requests.send(Request::Done(result, printed));
+    let _ = requests.send(Request::Done(result));
 }
 
 type Answer = Result<Dynamic, Box<EvalAltResult>>;
@@ -269,4 +301,19 @@ fn register(engine: &mut Engine, requests: &mpsc::Sender<Request>) {
         let operations: Value = rhai::serde::from_dynamic(&Dynamic::from_array(operations))?;
         ask(&r, "edit_model", json!({ "operations": operations }))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_printed_is_cut_and_says_so() {
+        let mut lines = Lines::default();
+        for _ in 0..PRINTED {
+            lines.add("ten bytes.");
+        }
+        assert_eq!(lines.lines.len(), PRINTED / 10 + 1);
+        assert!(lines.lines.last().unwrap().contains("cut"));
+    }
 }
