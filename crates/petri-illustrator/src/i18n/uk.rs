@@ -1641,6 +1641,51 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "AI assistant: {tool} failed: {e}",
         "ШІ-асистент: {tool} не вдалося: {e}",
     ),
+    ("Token colours", "Кольори маркерів"),
+    ("Token colours ({a})", "Кольори маркерів ({a})"),
+    (
+        "Kinds of tokens the net tells apart. An arc takes tokens of a colour, or of any one, which then leave in the colour they came in. The dots show it; the colours of lines are decoration only.",
+        "Види маркерів, які мережа розрізняє. Дуга забирає маркери певного кольору або будь-якого, і тоді вони виходять того ж кольору, якого зайшли. Колір видно на точках; кольори ліній — лише оздоблення.",
+    ),
+    ("＋ colour", "＋ колір"),
+    (
+        "Give every colour a name of its own",
+        "Дайте кожному кольору власну назву",
+    ),
+    (
+        "Renaming keeps the tokens and arcs of it",
+        "Перейменування зберігає його маркери й дуги",
+    ),
+    (
+        "Places, transitions and arcs it is used in",
+        "Позиції, переходи й дуги, де його вжито",
+    ),
+    (
+        "Remove the colour and its tokens",
+        "Вилучити колір і його маркери",
+    ),
+    ("plain", "звичайні"),
+    (
+        "Tokens of this colour at the start, besides the plain ones",
+        "Маркери цього кольору на початку, крім звичайних",
+    ),
+    ("Plain tokens", "Звичайні маркери"),
+    ("Any colour", "Будь-який колір"),
+    ("Several colours", "Кілька кольорів"),
+    ("Which tokens", "Які маркери"),
+    (
+        "Of any colour: the transition takes tokens of one colour, the same by all such arcs, and puts tokens of that colour out by its arcs of any colour. An arc that only tests a place counts all colours together.",
+        "Будь-якого кольору: перехід забирає маркери одного кольору, того самого всіма такими дугами, і віддає маркери цього кольору своїми дугами будь-якого кольору. Дуга, що лише перевіряє позицію, рахує всі кольори разом.",
+    ),
+    ("By colour", "За кольором"),
+    (
+        "For a colour without values of its own, and for plain tokens, those above hold.",
+        "Для кольору без власних значень і для звичайних маркерів діють значення, вказані вище.",
+    ),
+    (
+        "Fired {name} with tokens: {colour}.",
+        "Спрацював {name}, маркери: {colour}.",
+    ),
 ];
 
 /// Kinds of arcs, by their ids.
@@ -1785,5 +1830,17 @@ pub(super) const PROBLEMS: &[(&str, &str)] = &[
     (
         "port {} is taken ({}); another Petri Illustrator window may be serving",
         "порт {} зайнято ({}); можливо, його обслуговує інше вікно Petri Illustrator",
+    ),
+    (
+        "no colour of tokens named `{}`",
+        "немає кольору маркерів `{}`",
+    ),
+    (
+        "the colour of tokens `{}` has an empty or repeated name",
+        "назва кольору маркерів `{}` порожня або повторюється",
+    ),
+    (
+        "transition {} puts tokens of any colour but takes none of any colour",
+        "перехід {} віддає маркери будь-якого кольору, але не забирає маркерів будь-якого кольору",
     ),
 ];

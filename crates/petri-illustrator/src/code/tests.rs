@@ -10,6 +10,9 @@ use petri_core::{Delay, Net, ObjectId, Parameter, ParameterTarget, Symbol, Templ
 /// The code of [`model`], as it was generated: compiled here, so that it is known to be Rust.
 #[allow(clippy::all, dead_code, unreachable_pub)]
 mod example {
+    pub(super) mod colours {
+        include!("../code_example_colours.rs");
+    }
     pub(super) mod whole {
         include!("../code_example_net.rs");
     }
@@ -189,4 +192,39 @@ fn the_window_opens_for_the_object_selected() {
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.code_window(ui.ctx()));
     output.textures_delta.clear();
     assert!(app.code.is_some(), "it stays open");
+}
+
+#[test]
+fn coloured_tokens_are_in_the_code() {
+    use petri_core::{ColourValues, Rgb, TokenColour};
+    let mut net = Net::new("Shop");
+    net.colours.push(TokenColour {
+        name: "red".into(),
+        color: Rgb([255, 0, 9]),
+    });
+    let queue = net.add_place("Queue", 0);
+    let serve = net.add_transition("Serve", 0);
+    net[queue].coloured = [("red".into(), 3)].into();
+    net[serve].by_colour = [(
+        "red".into(),
+        ColourValues {
+            delay: Some(Delay::Empirical {
+                points: vec![[0.0, 0.0], [2.0, 1.0]],
+            }),
+            priority: Some(1),
+        },
+    )]
+    .into();
+    net.add_input(queue, serve, 1, "standard");
+    net.arcs[0].colours.any = true;
+    net.add_output(serve, queue, 0);
+    net.arcs[1].colours.of = [("red".into(), 2)].into();
+    check(
+        "code_example_colours.rs",
+        &function(&net, None),
+        include_str!("../code_example_colours.rs"),
+    );
+    if std::env::var_os("UPDATE_CODE_EXAMPLES").is_none() {
+        assert_eq!(example::colours::create_shop(), net);
+    }
 }

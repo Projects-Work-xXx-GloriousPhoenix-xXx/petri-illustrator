@@ -38,6 +38,7 @@ mod symbols_ui;
 mod templates;
 mod templates_ui;
 mod theme;
+mod token_colours;
 mod tools_ui;
 mod tree_ui;
 mod view_layouts;

@@ -54,6 +54,9 @@ fn describe(net: &Net) -> Value {
             if let Some(name) = &p.tokens_symbol {
                 v["bind"] = json!({ "tokens": name });
             }
+            if !p.coloured.is_empty() {
+                v["coloured"] = json!(p.coloured);
+            }
             if p.shared {
                 v["shared"] = json!(true);
             }
@@ -89,6 +92,9 @@ fn describe(net: &Net) -> Value {
                 "orientation": t.turn(net.view),
             });
             describe_label(net, Node::Transition(diagram::transition_id(i)), &mut v);
+            if !t.by_colour.is_empty() {
+                v["by_colour"] = json!(t.by_colour);
+            }
             if !t.symbols.is_empty() {
                 v["bind"] = json!(t.symbols);
             }
@@ -106,6 +112,12 @@ fn describe(net: &Net) -> Value {
                 Direction::Output => (t, p),
             };
             let mut v = json!({ "id": format!("a{i}"), "from": from, "to": to, "weight": a.weight, "kind": a.kind });
+            if a.colours.any {
+                v["any_colour"] = json!(true);
+            }
+            if !a.colours.of.is_empty() {
+                v["coloured"] = json!(a.colours.of);
+            }
             if let Some(name) = &a.weight_symbol {
                 v["bind"] = json!({ "weight": name });
             }
@@ -166,6 +178,9 @@ fn describe(net: &Net) -> Value {
         "arcs": arcs,
         "objects": objects,
     });
+    if !net.colours.is_empty() {
+        model["token_colours"] = json!(net.colours);
+    }
     if !net.crossings.is_empty() {
         model["crossings"] = describe_crossings(net);
     }

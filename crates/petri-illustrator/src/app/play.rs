@@ -3,6 +3,7 @@
 use super::{App, Mode};
 use crate::diagram;
 use crate::i18n::{tr, trf};
+use crate::token_colours;
 use eframe::egui;
 use eframe::egui::RichText;
 use petri_core::TransitionId;
@@ -19,7 +20,7 @@ impl App {
                 return;
             }
             self.sim.reset();
-            self.marking = self.net.initial_marking();
+            self.marking = petri_sim::initial_marking(&self.net, &self.registry);
             self.fired = 0;
             self.drag = None;
             self.arc_from = None;
@@ -34,20 +35,38 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// The ways the net may go on now, most preferred first: the enabled transitions, each once for
+    /// every colour it may fire with.
+    fn choices(&self) -> Vec<petri_sim::Choice> {
+        petri_sim::choices(&self.net, &self.marking, &self.registry).unwrap_or_default()
+    }
+
+    /// Fires `t`, with the most preferred of the colours it may fire with.
     pub(crate) fn fire(&mut self, t: TransitionId) {
+        let kind = (self.choices().iter().find(|c| c.transition == t)).and_then(|c| c.kind);
+        self.fire_with(t, kind);
+    }
+
+    fn fire_with(&mut self, t: TransitionId, kind: Option<usize>) {
         let name = self.net.transitions[t.0 as usize].name.clone();
-        match self.net.fire(t, &mut self.marking, &self.registry) {
+        match petri_sim::fire(&self.net, t, kind, &mut self.marking, &self.registry) {
             Ok(()) => {
                 self.fired += 1;
-                self.info(trf!("Fired {name}.", name));
+                self.info(match kind {
+                    Some(kind) => {
+                        let colour = token_colours::kind_name(&self.net.colours, kind);
+                        trf!("Fired {name} with tokens: {colour}.", name, colour)
+                    }
+                    None => trf!("Fired {name}.", name),
+                });
             }
             Err(e) => self.error(format!("{name}: {e}")),
         }
     }
 
     pub(super) fn step(&mut self) {
-        match self.enabled().first() {
-            Some(&t) => self.fire(t),
+        match self.choices().first() {
+            Some(c) => self.fire_with(c.transition, c.kind),
             None => self.info(tr(
                 "No transition is enabled: the net is dead in this marking.",
             )),
@@ -79,52 +98,50 @@ impl App {
         }
         ui.heading(tr("Marking"));
         egui::Grid::new("marking").striped(true).show(ui, |ui| {
-            for (i, (place, tokens)) in self
-                .net
-                .places
-                .iter()
-                .zip(self.marking.as_slice())
-                .enumerate()
-            {
+            for (i, place) in self.net.places.iter().enumerate() {
                 if place.reference.is_some() {
                     continue;
                 }
                 ui.label(self.net.qualified_place_name(diagram::place_id(i)));
-                ui.label(tokens.to_string());
+                let dots = self.dots_in(&self.marking, diagram::place_id(i));
+                token_colours::dots_label(ui, &dots);
                 ui.end_row();
             }
         });
         ui.separator();
         ui.heading(tr("Enabled"));
-        let enabled = self.enabled();
+        let enabled = self.choices();
         if enabled.is_empty() {
             ui.label(RichText::new(tr("None: the net is dead.")).weak());
         }
         let mut fire = None;
-        for (rank, &t) in enabled.iter().enumerate() {
-            let transition = &self.net.transitions[t.0 as usize];
-            let dynamic = self
-                .net
-                .dynamic_priority(t, &self.marking, &self.registry)
-                .unwrap_or(0);
+        for (rank, choice) in enabled.iter().enumerate() {
+            let mut name = self.net.qualified_transition_name(choice.transition);
+            if let Some(kind) = choice.kind {
+                name = format!(
+                    "{name}: {}",
+                    token_colours::kind_name(&self.net.colours, kind)
+                );
+            }
+            let (object, dynamic, priority) = choice.preference;
             let text = trf!(
                 "{a}. {b}  (object {c}, dynamic {dynamic}, static {priority})",
                 a = rank + 1,
-                b = self.net.qualified_transition_name(t),
-                c = self.net.object_priority(t),
+                b = name,
+                c = object,
                 dynamic,
-                priority = transition.priority
+                priority
             );
             if ui
                 .button(text)
                 .on_hover_text(tr("Fire this transition"))
                 .clicked()
             {
-                fire = Some(t);
+                fire = Some(*choice);
             }
         }
-        if let Some(t) = fire {
-            self.fire(t);
+        if let Some(choice) = fire {
+            self.fire_with(choice.transition, choice.kind);
         }
         ui.label(
             RichText::new(tr(

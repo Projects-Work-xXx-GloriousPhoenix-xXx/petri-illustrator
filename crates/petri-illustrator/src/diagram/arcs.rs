@@ -332,7 +332,7 @@ pub(crate) fn connect(net: &mut Net, from: Node, to: Node, requested: &str) -> C
         a.place == place && a.transition == transition && a.direction == direction && a.kind == kind
     }) {
         // Drawing it again means one more: a negative dynamic-priority weight grows away from 0.
-        let weight = &mut net.arcs[existing].weight;
+        let weight = net.arcs[existing].only_weight();
         *weight = if *weight < 0 {
             weight.saturating_sub(1)
         } else {
@@ -377,6 +377,6 @@ pub(crate) fn reverse(net: &mut Net, index: usize) -> bool {
     arc.direction = direction;
     arc.bends.reverse();
     arc.kind = "standard".to_owned();
-    arc.weight = arc.weight.saturating_abs().max(1);
+    arc.make_positive();
     true
 }

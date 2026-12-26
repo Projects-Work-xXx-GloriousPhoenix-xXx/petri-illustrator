@@ -214,6 +214,23 @@ impl App {
                 let marking: Map<String, Value> = (real.iter())
                     .filter_map(|&i| {
                         let copies = tokens(n, i);
+                        if tree.tokens_of(n, diagram::place_id(i), 0).is_some() {
+                            let held = |copy: usize| -> Map<String, Value> {
+                                (0..=net.colours.len())
+                                    .filter_map(|kind| {
+                                        let of = tree.tokens_of(n, diagram::place_id(i), kind)?;
+                                        let name = crate::mcp_tools::colours::kind_name(&net, kind);
+                                        (of[copy] > 0).then(|| (name.to_owned(), count(of[copy])))
+                                    })
+                                    .collect()
+                            };
+                            let value = match copies.len() {
+                                1 => json!(held(0)),
+                                many => json!((0..many).map(held).collect::<Vec<_>>()),
+                            };
+                            return (copies.iter().any(|&n| n > 0))
+                                .then(|| (format!("p{i}"), value));
+                        }
                         let value = match copies {
                             [one] => count(*one),
                             many => json!(many.iter().map(|&n| count(n)).collect::<Vec<_>>()),

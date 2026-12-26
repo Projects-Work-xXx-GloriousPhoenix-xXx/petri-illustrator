@@ -1,6 +1,7 @@
 //! `update`: changing fields of an element.
 
 use super::super::batch::{Batch, Item};
+use super::super::colours;
 use super::super::copies::set_copies;
 use super::super::fields::{
     TRANSITION_BINDS, bind_transition, bindings, channels, count, integer, number, parameter_value,
@@ -24,6 +25,8 @@ pub(super) fn update(
 ) -> Result<(), String> {
     let known = known_symbols(net, whole);
     let known = known.as_slice();
+    let kinds = colours::known_in(&net.colours, whole);
+    let kinds = kinds.as_slice();
 
     let item = batch.item(net, required(op, "item")?)?;
     let only_object_fields = op.as_object().is_some_and(|m| {
@@ -49,9 +52,9 @@ pub(super) fn update(
     }
     let was = item.node().map(|n| n.position(net));
     match item {
-        Item::Place(i) => update_place(net, item, i, op, known)?,
-        Item::Transition(i) => update_transition(net, i, op, known)?,
-        Item::Arc(i) => update_arc(net, i, op, registry, known)?,
+        Item::Place(i) => update_place(net, item, i, op, known, kinds)?,
+        Item::Transition(i) => update_transition(net, i, op, known, kinds)?,
+        Item::Arc(i) => update_arc(net, i, op, registry, known, kinds)?,
         Item::Object(i) => update_object(net, batch, i, op, whole)?,
     }
     if let (Some(was), Some(node)) = (was, item.node()) {
@@ -72,6 +75,7 @@ fn update_place(
     i: usize,
     op: &Value,
     known: &[String],
+    kinds: &[String],
 ) -> Result<(), String> {
     let place = &mut net.places[i];
     if let Some(name) = text(op, "name") {
@@ -85,6 +89,15 @@ fn update_place(
             ));
         }
         place.initial_tokens = tokens(v)?;
+    }
+    if op.get("coloured").is_some() {
+        if place.reference.is_some() {
+            return Err(format!(
+                "{} is a reference place: give tokens to the place it stands for",
+                item.id()
+            ));
+        }
+        colours::tokens_of(op, &mut place.coloured, kinds)?;
     }
     for (_, name) in bindings(op, &["tokens"], known)? {
         if place.reference.is_some() && name.is_some() {
@@ -120,7 +133,13 @@ fn update_place(
 }
 
 /// The fields of a transition.
-fn update_transition(net: &mut Net, i: usize, op: &Value, known: &[String]) -> Result<(), String> {
+fn update_transition(
+    net: &mut Net,
+    i: usize,
+    op: &Value,
+    known: &[String],
+    kinds: &[String],
+) -> Result<(), String> {
     let transition = &mut net.transitions[i];
     if let Some(name) = text(op, "name") {
         name.clone_into(&mut transition.name);
@@ -137,6 +156,7 @@ fn update_transition(net: &mut Net, i: usize, op: &Value, known: &[String]) -> R
     if let Some(p) = probability(op)? {
         transition.probability = p;
     }
+    colours::transition(op, transition, kinds)?;
     bind_transition(transition, bindings(op, &TRANSITION_BINDS, known)?);
     if let Some(x) = number(op, "x")? {
         #[allow(clippy::cast_possible_truncation)]
@@ -159,10 +179,12 @@ fn update_arc(
     op: &Value,
     registry: &petri_core::ArcKindRegistry,
     known: &[String],
+    kinds: &[String],
 ) -> Result<(), String> {
     if let Some(w) = integer(op, "weight")? {
         net.arcs[i].weight = w;
     }
+    colours::arc(op, &mut net.arcs[i], kinds)?;
     for (_, name) in bindings(op, &["weight"], known)? {
         net.arcs[i].weight_symbol = name;
     }

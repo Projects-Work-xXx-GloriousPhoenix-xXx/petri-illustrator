@@ -93,6 +93,7 @@ impl Search<'_> {
         #[allow(clippy::float_cmp)]
         let same = a.probability == b.probability
             && a.symbols == b.symbols
+            && a.by_colour == b.by_colour
             && self.index.signature(id) == self.index.signature(other);
         if b.object.is_some()
             || self.used.contains(&other)
@@ -118,7 +119,8 @@ impl Search<'_> {
         let id = self.sample.places[mine];
         let (a, b) = (&net.places[id.0 as usize], &net.places[other.0 as usize]);
         if self.places.contains(&Some(other))
-            || (self.selected[mine] && a.tokens_symbol != b.tokens_symbol)
+            || (self.selected[mine]
+                && (a.tokens_symbol != b.tokens_symbol || a.coloured != b.coloured))
         {
             return None;
         }
@@ -151,7 +153,7 @@ impl Search<'_> {
             self.sample.places[link.place],
         )?;
         let (a, b) = (&net.arcs[mine], &net.arcs[other]);
-        if a.weight_symbol != b.weight_symbol {
+        if a.weight_symbol != b.weight_symbol || a.colours != b.colours {
             return None;
         }
         if a.weight == b.weight {

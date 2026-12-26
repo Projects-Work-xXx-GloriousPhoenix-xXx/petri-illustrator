@@ -86,6 +86,28 @@ pub struct Arc {
     pub order: i32,
 }
 
+impl Arc {
+    /// Its weight: that of the plain tokens or of those of any colour, or if it is about tokens of
+    /// one colour only, theirs.
+    pub fn only_weight(&mut self) -> &mut i64 {
+        if self.weight == 0
+            && let Some(weight) = self.colours.of.values_mut().next()
+        {
+            return weight;
+        }
+        &mut self.weight
+    }
+
+    /// Makes its weights ones of a kind that counts tokens: positive.
+    pub fn make_positive(&mut self) {
+        for weight in self.colours.of.values_mut() {
+            *weight = weight.saturating_abs().max(1);
+        }
+        let least = i64::from(self.colours.any || self.colours.of.is_empty());
+        self.weight = self.weight.saturating_abs().max(least);
+    }
+}
+
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
 fn is_middle_layer(order: &i32) -> bool {
     *order == 0

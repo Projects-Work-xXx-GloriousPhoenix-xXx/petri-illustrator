@@ -1,6 +1,7 @@
 //! Adding, moving and deleting nodes and arcs.
 
 use super::super::batch::{Batch, Item};
+use super::super::colours;
 use super::super::fields::{
     TRANSITION_BINDS, at, bind_transition, bindings, channels, color, integer, names, number,
     parse_delay, probability, required, shared, text, tokens,
@@ -12,7 +13,7 @@ use crate::diagram;
 use crate::diagram::Node;
 use eframe::egui::Vec2;
 use petri_core::{Direction, Net, ObjectId, View};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Adds a place.
 pub(super) fn add_place(
@@ -23,6 +24,7 @@ pub(super) fn add_place(
 ) -> Result<(), String> {
     let known = known_symbols(net, whole);
     let known = known.as_slice();
+    let own = net.colours.clone();
 
     let object = owner(batch, net, op)?;
     let node = diagram::add_place(net, at(op)?);
@@ -34,6 +36,7 @@ pub(super) fn add_place(
     if let Some(v) = op.get("tokens") {
         place.initial_tokens = tokens(v)?;
     }
+    colours::tokens_of(op, &mut place.coloured, &colours::known_in(&own, whole))?;
     for (_, name) in bindings(op, &["tokens"], known)? {
         place.tokens_symbol = name;
     }
@@ -55,6 +58,7 @@ pub(super) fn add_transition(
 ) -> Result<(), String> {
     let known = known_symbols(net, whole);
     let known = known.as_slice();
+    let own = net.colours.clone();
 
     let object = owner(batch, net, op)?;
     let node = diagram::add_transition(net, at(op)?);
@@ -77,6 +81,7 @@ pub(super) fn add_transition(
     if let Some(p) = probability(op)? {
         transition.probability = p;
     }
+    colours::transition(op, transition, &colours::known_in(&own, whole))?;
     bind_transition(transition, bindings(op, &TRANSITION_BINDS, known)?);
     transition.object = object;
     batch.remember(op, Item::Transition(t.0 as usize))?;
@@ -94,12 +99,16 @@ pub(super) fn add_arc(
 ) -> Result<(), String> {
     let known = known_symbols(net, whole);
     let known = known.as_slice();
+    let own = net.colours.clone();
 
     let (from, to) = (
         batch.item(net, required(op, "from")?)?,
         batch.item(net, required(op, "to")?)?,
     );
-    let weight = integer(op, "weight")?.unwrap_or(1);
+    // Of single colours only, if nothing else is said.
+    let coloured = op.get("coloured").and_then(Value::as_object);
+    let usual = i64::from(op.get("any_colour").is_some() || coloured.is_none_or(Map::is_empty));
+    let weight = integer(op, "weight")?.unwrap_or(usual);
     let (place, transition, direction) = match (from, to) {
         (Item::Place(p), Item::Transition(t)) => (p, t, Direction::Input),
         (Item::Transition(t), Item::Place(p)) => (p, t, Direction::Output),
@@ -154,6 +163,7 @@ pub(super) fn add_arc(
     }
     if let Some(arc) = net.arcs.last_mut() {
         arc.color = color;
+        colours::arc(op, arc, &colours::known_in(&own, whole))?;
         for (_, name) in binds {
             arc.weight_symbol = name;
         }

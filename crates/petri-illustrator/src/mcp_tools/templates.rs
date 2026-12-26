@@ -33,9 +33,13 @@ impl App {
                 if document.template(&inner).is_none()
                     && let Some(t) = self.library.iter().find(|t| t.name == inner)
                 {
-                    document.templates.push(t.clone());
+                    let mut t = t.clone();
+                    crate::templates::bring_colours(&mut document, &mut t);
+                    document.templates.push(t);
                 }
             }
+            let mut stored = stored;
+            crate::templates::bring_colours(&mut document, &mut stored);
             document.templates.push(stored);
         }
         let index = document

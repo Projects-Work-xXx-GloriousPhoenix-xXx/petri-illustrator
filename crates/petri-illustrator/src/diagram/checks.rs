@@ -55,7 +55,7 @@ pub(crate) fn unfinished(
         a.direction == Direction::Input
             && registry
                 .get(&a.kind)
-                .is_some_and(|k| k.consumes(a.weight, u64::MAX) > 0)
+                .is_some_and(|k| k.consumes(a.weight.max(1), u64::MAX) > 0)
     };
     let mut no_input = Vec::new();
     let mut no_output = Vec::new();

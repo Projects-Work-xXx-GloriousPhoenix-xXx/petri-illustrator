@@ -97,6 +97,14 @@ pub(super) fn apply(
                  may still be bound to the model's parameters)"
             ));
         }
+        "set_token_colour" | "remove_token_colour" if batch.template => {
+            return Err(format!(
+                "`{kind}` is for the model itself: leave out `template` (a template's nets use \
+                 the model's colours of tokens)"
+            ));
+        }
+        "set_token_colour" => super::colours::set(net, op)?,
+        "remove_token_colour" => super::colours::remove(net, op)?,
         "set_model_parameter" => set_model_parameter(net, op)?,
         "remove_model_parameter" => {
             let name = required(op, "name")?;

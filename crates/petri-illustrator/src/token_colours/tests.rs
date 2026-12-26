@@ -1,0 +1,119 @@
+//! Tests of [`super`].
+
+use super::fields::{Of, of, set_of};
+use super::*;
+use crate::app::{App, Mode};
+use petri_core::{ColourValues, TransitionId};
+
+/// Two red orders and a blue one, and a desk that takes any.
+fn shop() -> Net {
+    let mut net = Net::new("shop");
+    for _ in 0..2 {
+        let colour = next_colour(&net);
+        net.colours.push(colour);
+    }
+    let queue = net.add_place("queue", 1);
+    let done = net.add_place("done", 0);
+    let serve = net.add_transition("serve", 0);
+    net[queue].coloured = [("red".into(), 2), ("blue".into(), 1)].into();
+    net.add_input(queue, serve, 1, "standard");
+    net.add_output(serve, done, 1);
+    net.arcs[0].colours.any = true;
+    net.arcs[1].colours.any = true;
+    net
+}
+
+fn app(net: Net) -> App {
+    let mut app = App::default();
+    app.load_new(net);
+    app
+}
+
+fn held(dots: &[Dot]) -> Vec<u64> {
+    dots.iter().map(|d| d.tokens).collect()
+}
+
+#[test]
+fn new_colours_have_names_of_their_own() {
+    let mut net = Net::new("n");
+    for _ in 0..20 {
+        let colour = next_colour(&net);
+        assert!(net.colour(&colour.name).is_none(), "{}", colour.name);
+        net.colours.push(colour);
+    }
+}
+
+#[test]
+fn what_an_arc_takes_is_chosen_from_the_list_and_keeps_its_number() {
+    let mut net = shop();
+    let colours = net.colours.clone();
+    let arc = &mut net.arcs[0];
+    arc.weight = 3;
+    arc.weight_symbol = Some("n".into());
+    assert_eq!(of(arc), Of::Any);
+    set_of(arc, &Of::One("blue".into()), &colours);
+    assert_eq!((arc.weight, arc.colours.of["blue"]), (0, 3));
+    assert_eq!(arc.weight_symbol, None);
+    set_of(arc, &Of::Several, &colours);
+    assert_eq!((of(arc), arc.colours.of["red"]), (Of::Several, 1));
+    set_of(arc, &Of::Plain, &colours);
+    assert_eq!((of(arc), arc.colours.is_empty()), (Of::Plain, true));
+}
+
+#[test]
+fn the_label_of_an_arc_shows_the_colours_and_not_ones() {
+    let net = shop();
+    let parts = arc_parts(&net.arcs[0], &net.colours);
+    assert_eq!(parts.len(), 1);
+    let mut arc = net.arcs[0].clone();
+    arc.colours.any = false;
+    assert!(arc_parts(&arc, &net.colours).is_empty());
+    arc.colours.of = [("blue".into(), 2), ("red".into(), 1)].into();
+    assert_eq!(arc_parts(&arc, &net.colours).len(), 3);
+    arc.weight = 0;
+    assert_eq!(arc_parts(&arc, &net.colours).len(), 2);
+}
+
+#[test]
+fn the_token_game_fires_with_the_colour_chosen_and_shows_it() {
+    let mut app = app(shop());
+    app.set_mode(Mode::Play);
+    let done = PlaceId(1);
+    assert_eq!(held(&app.dots_in(&app.marking, PlaceId(0))), [1, 2, 1]);
+    app.fire(TransitionId(0));
+    assert_eq!(held(&app.dots_in(&app.marking, done)), [1, 0, 0]);
+    app.fire(TransitionId(0));
+    assert_eq!(held(&app.dots_in(&app.marking, done)), [1, 1, 0]);
+}
+
+#[test]
+fn a_colour_preferred_by_the_transition_goes_first() {
+    let mut net = shop();
+    let own = ColourValues {
+        priority: Some(5),
+        ..ColourValues::default()
+    };
+    net.transitions[0].by_colour = [("blue".into(), own)].into();
+    let mut app = app(net);
+    app.set_mode(Mode::Play);
+    app.fire(TransitionId(0));
+    assert_eq!(held(&app.dots_in(&app.marking, PlaceId(1))), [0, 0, 1]);
+}
+
+#[test]
+fn a_copy_brings_the_colours_it_uses() {
+    let net = shop();
+    let all = crate::diagram::select_all(&net);
+    let fragment = crate::diagram::extract(&net, &all);
+    assert_eq!(fragment.colours, net.colours);
+    let mut other = Net::new("other");
+    other.colours.push(TokenColour {
+        name: "blue".into(),
+        color: Rgb([1, 2, 3]),
+    });
+    crate::diagram::merge(&mut other, &fragment, Vec2::ZERO);
+    // Its own blue stays as it is.
+    assert_eq!(other.colours[0].color, Rgb([1, 2, 3]));
+    assert_eq!(other.colours[1].name, "red");
+    assert_eq!(other.places[0].coloured["red"], 2);
+}

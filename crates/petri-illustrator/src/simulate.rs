@@ -119,6 +119,11 @@ impl SimPanel {
         (self.run.as_ref()).map_or(0, |run| run.firing_count_in(t, &self.chosen()))
     }
 
+    /// The same for each kind of tokens it takes (see [`Simulation::firing_kinds_in`]).
+    pub(crate) fn firing_kinds(&self, t: TransitionId) -> Vec<(Option<usize>, usize)> {
+        (self.run.as_ref()).map_or_else(Vec::new, |run| run.firing_kinds_in(t, &self.chosen()))
+    }
+
     /// The copies shown as the engine counts them, from 0.
     fn chosen(&self) -> impl Fn(ObjectId) -> u32 {
         |o| self.copies.get(&o).map_or(0, |n| n.saturating_sub(1))
@@ -323,7 +328,11 @@ impl SimPanel {
                 EventKind::End => tr("ends"),
                 EventKind::Interrupt => tr("is interrupted"),
             };
-            let copy = event.copy.map_or(String::new(), |n| format!(" #{n}"));
+            let mut copy = event.copy.map_or(String::new(), |n| format!(" #{n}"));
+            if let Some(kind) = event.kind_of_tokens {
+                let colour = crate::token_colours::kind_name(&net.colours, kind);
+                copy.push_str(&format!(" ({colour})"));
+            }
             self.trace
                 .push(format!("{:>10.3}  {name}{copy} {what}", event.time));
         }

@@ -314,7 +314,7 @@ impl App {
                         .on_hover_text(tr("Back to the initial marking"))
                         .clicked()
                     {
-                        self.marking = self.net.initial_marking();
+                        self.marking = petri_sim::initial_marking(&self.net, &self.registry);
                         self.fired = 0;
                         self.status = None;
                     }

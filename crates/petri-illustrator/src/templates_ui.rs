@@ -101,13 +101,16 @@ impl App {
         names.push(name.to_owned());
         let mut replaced = false;
         for t in names.iter().filter_map(|n| document.template(n)) {
+            // The colours of tokens it uses go with it, for nets that lack them.
+            let mut t = t.clone();
+            t.net.add_missing_colours(&document.colours);
             replaced = match self.library.iter_mut().find(|s| s.name == t.name) {
                 Some(stored) => {
-                    *stored = t.clone();
+                    *stored = t;
                     true
                 }
                 None => {
-                    self.library.push(t.clone());
+                    self.library.push(t);
                     false
                 }
             };
@@ -132,16 +135,18 @@ impl App {
                         .collect();
                 let mut index = 0;
                 self.change_document(|net| {
-                    for t in inner {
+                    for mut t in inner {
+                        templates::bring_colours(net, &mut t);
                         if net.template(&t.name).is_none() {
                             net.templates.push(t);
                         }
                     }
+                    let mut template = template;
+                    templates::bring_colours(net, &mut template);
                     if let Some(i) = net.templates.iter().position(|t| *t == template) {
                         index = i;
                         return;
                     }
-                    let mut template = template;
                     let base = template.name.clone();
                     let mut n = 2;
                     while net.template(&template.name).is_some() {

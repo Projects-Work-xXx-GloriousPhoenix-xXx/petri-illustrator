@@ -73,6 +73,19 @@ Delays (a number is a constant): {\"law\":\"constant\",\"value\":v}, \
 points; x and F do not decrease, F from 0 to 1). PetriObjModelPaint knows constant, uniform, \
 exponential and normal; the others are kept in PNML for this program only.
 
+COLOURED TOKENS: a model may tell kinds of tokens apart (types of parts, classes of clients) by \
+named colours, instead of a copy of the net for each kind. set_token_colour adds a colour; \
+places hold tokens of each (`coloured`) and plain ones (`tokens`). An arc is of plain tokens, of \
+single colours (`coloured`), or of any (`any_colour`): then a firing takes tokens of one colour, \
+the same through all such arcs of the transition (each token in the place as likely as another, \
+the more preferred colour first), and its output arcs with `any_colour` put tokens of that \
+colour. A resource that is not told apart (a free machine) stays plain. Such a transition may \
+have a delay and a priority of its own for a colour (`by_colour`); its channels are for all \
+colours together. A test arc (information, hold, inhibitor, dynamic-priority) of any colour \
+counts all tokens of the place. The `color` of an arc is only how its line is drawn and has \
+nothing to do with tokens. PetriObjModelPaint has no coloured tokens: use them when the task \
+tells kinds apart and the user did not ask for a model for that program.
+
 Probability (of a transition, 0 to 1, default 1): among enabled transitions of the same \
 priority, one is chosen at random with these probabilities, as in PetriObjModelPaint (1 is an \
 equal share; others are taken in proportion). For a branch: a place followed by transitions \

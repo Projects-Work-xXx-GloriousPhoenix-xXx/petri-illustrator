@@ -6,6 +6,7 @@ use petri_core::{Arc, ArcKindRegistry, Direction, Net, PlaceId, TransitionId};
 
 fn arc(place: u32, transition: u32, direction: Direction, kind: &str) -> Arc {
     Arc {
+        colours: petri_core::ArcColours::default(),
         place: PlaceId(place),
         transition: TransitionId(transition),
         direction,

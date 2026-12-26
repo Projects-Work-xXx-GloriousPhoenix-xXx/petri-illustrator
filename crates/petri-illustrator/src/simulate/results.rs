@@ -1,6 +1,7 @@
 //! The panel of a run: its settings and statistics.
 
 use super::{SimPanel, TRACE_LIMIT};
+use crate::diagram::place_id;
 use crate::i18n::{tr, trf};
 use eframe::egui;
 use eframe::egui::RichText;
@@ -145,6 +146,20 @@ impl SimPanel {
                     ui.weak(c.max.to_string());
                     ui.end_row();
                 }
+                // What it is made of, if tokens of a colour have been in it.
+                let coloured = (stats.kinds.iter().skip(1)).any(|k| k.places[i].max > 0);
+                for (kind, of) in stats.kinds.iter().enumerate().filter(|_| coloured) {
+                    let s = of.places[i];
+                    if s.max == 0 {
+                        continue;
+                    }
+                    let now = run.marking().of_kind(place_id(i), kind, net.places.len());
+                    of_kind(ui, net, kind);
+                    ui.weak(now.unwrap_or(0).to_string());
+                    ui.weak(format!("{:.4}", s.mean));
+                    ui.weak(s.max.to_string());
+                    ui.end_row();
+                }
             }
         });
         ui.separator();
@@ -179,6 +194,17 @@ impl SimPanel {
                         ui.label("");
                         ui.end_row();
                     }
+                    for (kind, of) in stats.kinds.iter().enumerate() {
+                        let Some(s) = of.transitions[i].filter(|s| s.ends > 0 || s.busy > 0.0)
+                        else {
+                            continue;
+                        };
+                        of_kind(ui, net, kind);
+                        ui.weak(format!("{:.4}", s.busy));
+                        ui.weak(s.ends.to_string());
+                        ui.weak(s.interrupts.to_string());
+                        ui.end_row();
+                    }
                 }
             });
         ui.separator();
@@ -200,6 +226,19 @@ fn counted_name(net: &Net, object: Option<petri_core::ObjectId>, name: &str) -> 
         Some(o) => format!("{}.{name}", net.object_label(o)),
         None => name.to_owned(),
     }
+}
+
+/// The head of the row for the tokens of one kind.
+fn of_kind(ui: &mut egui::Ui, net: &Net, kind: usize) {
+    use crate::token_colours::{kind_color, kind_name, named};
+    ui.horizontal(|ui| {
+        ui.add_space(12.0);
+        named(
+            ui,
+            kind_name(&net.colours, kind),
+            kind_color(&net.colours, kind),
+        );
+    });
 }
 
 /// The head of the row for one copy.

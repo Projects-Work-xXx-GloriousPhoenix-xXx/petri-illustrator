@@ -4,6 +4,7 @@ use super::{Drag, PICK_DISTANCE, Palette, Transform};
 use crate::app::{App, Mode, Tool};
 use crate::diagram::{ArcPath, Node, Selection};
 use crate::links::{Crossing, Drawing, Hopped, Line};
+use crate::token_colours::{arc_parts, draw_arc_tokens};
 use crate::{diagram, geometry};
 use eframe::egui;
 use eframe::egui::{Align2, Color32, FontId, Pos2, Shape, Stroke, Vec2};
@@ -197,7 +198,8 @@ impl App {
                 painter.line(points, band);
             }
             let stroke = self.arc_stroke(i, palette);
-            draw_arc(painter, tf, arc, path, &lines[i], stroke, palette);
+            let colours = self.token_colours();
+            draw_arc(painter, tf, arc, path, &lines[i], stroke, palette, colours);
         }
     }
 
@@ -234,7 +236,16 @@ impl App {
                 points: path.points.clone(),
                 arcs: Vec::new(),
             };
-            draw_arc(painter, tf, arc, path, &line, stroke, palette);
+            draw_arc(
+                painter,
+                tf,
+                arc,
+                path,
+                &line,
+                stroke,
+                palette,
+                self.token_colours(),
+            );
         }
     }
 
@@ -282,6 +293,7 @@ fn draw_hops(painter: &egui::Painter, line: &Hopped, points: &[Pos2], stroke: St
 
 /// Draws one arc, its kind shown by the line and the end (see [`draw_arc_line`]); a kind the
 /// editor has no style for is drawn as standard with its name next to it.
+#[allow(clippy::too_many_arguments)]
 fn draw_arc(
     painter: &egui::Painter,
     tf: Transform,
@@ -290,6 +302,7 @@ fn draw_arc(
     line: &Hopped,
     stroke: Stroke,
     palette: &Palette,
+    colours: &[petri_core::TokenColour],
 ) {
     let kind = match arc.direction {
         Direction::Input => arc.kind.as_str(),
@@ -304,7 +317,7 @@ fn draw_arc(
         points,
         dir,
         kind,
-        arc.weight,
+        arc.clone().only_weight().to_owned(),
         tf.view.zoom,
         stroke,
         palette.background,
@@ -319,6 +332,12 @@ fn draw_arc(
         );
     }
 
+    let parts = arc_parts(arc, colours);
+    if !parts.is_empty() {
+        let at = tf.to_screen(path.label);
+        draw_arc_tokens(painter, tf, at, normal, &parts, colours, palette.ink);
+        return;
+    }
     // A dynamic-priority arc shows its weight in the circle on the line.
     if arc.weight != 1 && kind != "dynamic-priority" {
         painter.text(

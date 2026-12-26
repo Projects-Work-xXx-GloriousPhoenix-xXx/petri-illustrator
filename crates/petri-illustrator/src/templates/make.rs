@@ -234,6 +234,15 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
     Some((net.templates.len() - 1, carried))
 }
 
+/// Gives `net` the colours of tokens that a template from the library brings, and it lacks.
+pub(crate) fn bring_colours(net: &mut Net, template: &mut Template) {
+    for colour in std::mem::take(&mut template.net.colours) {
+        if net.colour(&colour.name).is_none() {
+            net.colours.push(colour);
+        }
+    }
+}
+
 /// Removes template `index`; its instances stay as plain objects.
 pub(crate) fn remove_template(net: &mut Net, index: usize) {
     if index >= net.templates.len() {

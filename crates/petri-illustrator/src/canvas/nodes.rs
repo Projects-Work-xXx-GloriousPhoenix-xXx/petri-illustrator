@@ -5,6 +5,7 @@ use super::{Palette, Transform};
 use crate::app::{App, Mode};
 use crate::diagram::{Node, Selection};
 use crate::geometry::PLACE_RADIUS;
+use crate::token_colours::{Dot, draw_place_tokens, paint_dot};
 use crate::{diagram, geometry};
 use eframe::egui;
 use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -83,18 +84,15 @@ impl App {
                     } else {
                         self.net.resolve(id)
                     };
-                    let tokens = match self.mode {
+                    let dots = match self.mode {
                         // In a figure the tokens of a shared place are drawn at its owner.
-                        Mode::Edit if self.textbook && reference => 0,
-                        Mode::Edit => self.net.places[id.0 as usize].initial_tokens,
-                        Mode::Play => self.marking.get(id).unwrap_or(0),
-                        Mode::Simulate => running
-                            .as_ref()
-                            .map_or(self.net.places[id.0 as usize].initial_tokens, |m| {
-                                m.get(id).unwrap_or(0)
-                            }),
+                        Mode::Edit if self.textbook && reference => Vec::new(),
+                        Mode::Edit => self.starting_dots(id),
+                        Mode::Play => self.dots_in(&self.marking, id),
+                        Mode::Simulate => (running.as_ref())
+                            .map_or_else(|| self.starting_dots(id), |m| self.dots_in(m, id)),
                     };
-                    draw_tokens(painter, tf, center, tokens, palette.ink);
+                    draw_place_tokens(painter, tf, center, &dots, palette.ink);
                 }
                 Node::Transition(id) => {
                     let size = match node.shape(&self.net) {
@@ -121,7 +119,7 @@ impl App {
                         );
                     }
                     if self.mode == Mode::Simulate {
-                        draw_firings(painter, tf, rect, self.sim.firing_count(id) as u64, palette);
+                        draw_firings(painter, tf, rect, &self.firing_dots(id), palette);
                     }
                     if selected || hovered == Some(node) {
                         painter.rect_stroke(
@@ -159,6 +157,14 @@ impl App {
             #[allow(clippy::float_cmp)]
             if all || transition.probability != 1.0 {
                 lines.push((format!("r = {}", transition.probability), true));
+            }
+            for (name, own) in &transition.by_colour {
+                let mut parts = Vec::new();
+                parts.extend(own.delay.as_ref().map(delay_text));
+                parts.extend(own.priority.map(|p| format!("p = {p}")));
+                if !parts.is_empty() {
+                    lines.push((format!("{name}: {}", parts.join(", ")), true));
+                }
             }
             if let Some(dynamic) = self.dynamic_priority(id) {
                 lines.push((format!("D = {}", signed(dynamic)), true));
@@ -227,9 +233,10 @@ fn draw_firings(
     painter: &egui::Painter,
     tf: Transform,
     bar: Rect,
-    firings: u64,
+    dots: &[Dot],
     palette: &Palette,
 ) {
+    let firings: u64 = dots.iter().map(|d| d.tokens).sum();
     if firings == 0 {
         return;
     }
@@ -241,12 +248,15 @@ fn draw_firings(
     if firings <= 3 {
         #[allow(clippy::cast_precision_loss)]
         let first = -(firings as f32 - 1.0) / 2.0;
-        for i in 0..firings {
+        let colors = dots.iter().flat_map(|d| (0..d.tokens).map(|_| d.color));
+        for (i, color) in (0..firings).zip(colors) {
             #[allow(clippy::cast_precision_loss)]
             let offset = (first + i as f32) * tf.scale(9.0);
-            painter.circle_filled(
+            paint_dot(
+                painter,
                 bar.center() + along * offset,
                 tf.scale(2.6),
+                color,
                 palette.background,
             );
         }
@@ -287,77 +297,6 @@ pub(super) fn firings_label(
     };
     egui::epaint::TextShape::new(bar.center() - galley.size() / 2.0, galley, color)
         .with_angle_and_anchor(angle, Align2::CENTER_CENTER)
-}
-
-/// Where the dots of `tokens` tokens go, relative to the place's centre, in diagram units;
-/// empty above nine (then the number is drawn instead).
-fn token_dots(tokens: u64) -> Vec<Vec2> {
-    let fixed: &[(f32, f32)] = match tokens {
-        1 => &[(0.0, 0.0)],
-        2 => &[(-5.0, 0.0), (5.0, 0.0)],
-        3 => &[(0.0, -5.0), (-5.0, 4.0), (5.0, 4.0)],
-        4 => &[(-5.0, -5.0), (5.0, -5.0), (-5.0, 5.0), (5.0, 5.0)],
-        5 => &[
-            (-6.0, -6.0),
-            (6.0, -6.0),
-            (0.0, 0.0),
-            (-6.0, 6.0),
-            (6.0, 6.0),
-        ],
-        _ => &[],
-    };
-    if !fixed.is_empty() {
-        return fixed.iter().map(|&(x, y)| Vec2::new(x, y)).collect();
-    }
-    // 6–9: a ring (six or eight dots, starting at the top), with one in the middle for 7 and 9.
-    let (ring, middle, radius) = match tokens {
-        6 => (6, false, 8.5),
-        7 => (6, true, 9.0),
-        8 => (8, false, 9.5),
-        9 => (8, true, 10.0),
-        _ => return Vec::new(),
-    };
-    let mut dots: Vec<Vec2> = (0..ring)
-        .map(|i| {
-            #[allow(clippy::cast_precision_loss)]
-            let angle =
-                std::f32::consts::TAU * i as f32 / ring as f32 - std::f32::consts::FRAC_PI_2;
-            Vec2::angled(angle) * radius
-        })
-        .collect();
-    if middle {
-        dots.push(Vec2::ZERO);
-    }
-    dots
-}
-
-/// Up to nine tokens are drawn as dots, more as a number.
-fn draw_tokens(painter: &egui::Painter, tf: Transform, center: Pos2, tokens: u64, color: Color32) {
-    if tokens == 0 {
-        return;
-    }
-    let dots = token_dots(tokens);
-    if dots.is_empty() {
-        // Short text, so that it fits the circle: 1.5k, 100M, …
-        let text = crate::numbers::compact(tokens);
-        let size = match text.chars().count() {
-            0..=2 => 13.0,
-            3 => 11.5,
-            _ => 10.0,
-        };
-        painter.text(
-            center,
-            Align2::CENTER_CENTER,
-            text,
-            FontId::proportional(tf.scale(size).clamp(6.0, 30.0)),
-            color,
-        );
-        return;
-    }
-    let radius = if tokens > 5 { 2.6 } else { 3.2 };
-    for dot in dots {
-        painter.circle_filled(center + dot * tf.view.zoom, tf.scale(radius), color);
-    }
 }
 
 /// A dashed circle, for reference places.

@@ -130,7 +130,21 @@ impl TreeScreen {
 
     /// The marking of `node`, short.
     fn marking(&self, node: usize) -> String {
-        let of = |place: PlaceId| amount(self.tree.tokens(node, place));
+        let of = |place: PlaceId| {
+            let all = amount(self.tree.tokens(node, place));
+            // Which colours, if there are any.
+            let kinds: Vec<String> = (0..=self.net.colours.len())
+                .filter_map(|kind| {
+                    let tokens = self.tree.tokens_of(node, place, kind)?;
+                    let name = crate::token_colours::kind_name(&self.net.colours, kind);
+                    (tokens.iter().any(|&n| n > 0)).then(|| format!("{} {name}", amount(tokens)))
+                })
+                .collect();
+            match &kinds[..] {
+                [] => all,
+                kinds => kinds.join(" + "),
+            }
+        };
         if self.places.len() <= VECTOR_PLACES {
             let all: Vec<String> = self.places.iter().map(|&(p, _)| of(p)).collect();
             return format!("({})", all.join(", "));

@@ -32,46 +32,88 @@ pub fn enabled_by_preference(
     registry: &ArcKindRegistry,
 ) -> Result<Vec<TransitionId>, Error> {
     let mut found: Vec<TransitionId> = Vec::new();
-    for (t, _) in enabled_kinds(net, marking, registry)? {
-        if !found.contains(&t) {
-            found.push(t);
+    for choice in choices(net, marking, registry)? {
+        if !found.contains(&choice.transition) {
+            found.push(choice.transition);
         }
     }
     Ok(found)
 }
 
+/// A way a net may go on: a transition, and the tokens it fires with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice {
+    pub transition: TransitionId,
+    /// The kind of the tokens (0: plain, then the colours of the net), if it takes tokens of any
+    /// colour.
+    pub kind: Option<usize>,
+    /// The priority of its object, its dynamic and its static one.
+    pub preference: (i64, i64, i64),
+}
+
 /// Like [`enabled_by_preference`], each transition that takes tokens of any colour once for every
-/// kind it may fire with (0: plain, then the colours of the net).
+/// kind it may fire with.
 ///
 /// # Errors
 /// An unknown place or arc kind.
-pub fn enabled_kinds(
+pub fn choices(
     net: &Net,
     marking: &Marking,
     registry: &ArcKindRegistry,
-) -> Result<Vec<(TransitionId, Option<usize>)>, Error> {
+) -> Result<Vec<Choice>, Error> {
     let colours = net
         .has_coloured_tokens()
         .then(|| Unfolded::new(net, registry));
     let net = colours.as_ref().map_or(net, |c| &c.net);
-    let mut enabled = Vec::new();
+    let mut choices = Vec::new();
     for i in 0..net.transitions.len() {
         let t = TransitionId(id(i));
         if net.is_enabled(t, marking, registry)? {
-            let dynamic = net.dynamic_priority(t, marking, registry)?;
-            let fixed = net.transition(t)?.priority;
-            let of = colours
+            let (transition, kind) = colours
                 .as_ref()
                 .map_or((t, None), |c| (TransitionId(id(c.base(i))), c.kind(i)));
-            enabled.push(((net.object_priority(t), dynamic, fixed), of));
+            choices.push(Choice {
+                transition,
+                kind,
+                preference: (
+                    net.object_priority(t),
+                    net.dynamic_priority(t, marking, registry)?,
+                    net.transition(t)?.priority,
+                ),
+            });
         }
     }
-    enabled.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    Ok(enabled.into_iter().map(|(_, t)| t).collect())
+    choices.sort_by(|a, b| {
+        (b.preference.cmp(&a.preference)).then((a.transition, a.kind).cmp(&(b.transition, b.kind)))
+    });
+    Ok(choices)
+}
+
+/// The marking the net starts in: in a net with coloured tokens, of the net written out (see
+/// [`Unfolded`]), as the functions here take it.
+#[must_use]
+pub fn initial_marking(net: &Net, registry: &ArcKindRegistry) -> Marking {
+    Unfolded::new(net, registry).net.initial_marking()
+}
+
+/// The dynamic priority of `t` in a marking as [`initial_marking`] gives it.
+///
+/// # Errors
+/// An unknown place or arc kind.
+pub fn dynamic_priority(
+    net: &Net,
+    t: TransitionId,
+    marking: &Marking,
+    registry: &ArcKindRegistry,
+) -> Result<i64, Error> {
+    if !net.has_coloured_tokens() {
+        return net.dynamic_priority(t, marking, registry);
+    }
+    (Unfolded::new(net, registry).net).dynamic_priority(t, marking, registry)
 }
 
 /// Fires `t` by hand, with tokens of `kind` if it takes tokens of any colour (see
-/// [`enabled_kinds`]).
+/// [`choices`]).
 ///
 /// # Errors
 /// [`Error::NotEnabled`] if it may not fire so, or an unknown place or arc kind.

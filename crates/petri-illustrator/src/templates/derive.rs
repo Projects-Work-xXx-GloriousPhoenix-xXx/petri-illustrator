@@ -251,6 +251,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                     place.name.clone_from(&from.name);
                 }
                 place.initial_tokens = from.initial_tokens;
+                place.coloured.clone_from(&from.coloured);
                 place.tokens_symbol.clone_from(&from.tokens_symbol);
                 place.shared = from.shared;
                 place.label = from.label;
@@ -271,6 +272,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                     transition.set_turn(petri_core::View::Objects, &made, bar);
                 }
                 transition.delay = from.delay.clone();
+                transition.by_colour.clone_from(&from.by_colour);
                 transition.channels = from.channels;
                 transition.probability = from.probability;
                 transition.symbols.clone_from(&from.symbols);
@@ -385,6 +387,7 @@ fn derive_arcs(
             Some(w) => {
                 if let Some(w) = w.take() {
                     arc.weight = w.weight;
+                    arc.colours = w.colours;
                     arc.weight_symbol = w.weight_symbol;
                     arc.bends.objects = w.bends.objects;
                     arc.color = w.color;

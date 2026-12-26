@@ -1,10 +1,9 @@
 //! Coloured tokens.
 
 use super::close;
-use crate::{Simulation, enabled_kinds, fire};
+use crate::{Simulation, choices, fire, initial_marking};
 use petri_core::{
     ArcKindRegistry, ColourValues, Delay, Error, Net, PlaceId, Rgb, TokenColour, TransitionId,
-    Unfolded,
 };
 
 /// Red and blue orders in one queue, a server that takes them, and what it has served.
@@ -154,8 +153,10 @@ fn a_counted_object_keeps_the_colours_apart() {
 fn firing_by_hand_takes_the_colour_chosen() {
     let (net, [_, _, done], serve) = shop(1, 1);
     let registry = ArcKindRegistry::with_builtins();
-    let mut marking = Unfolded::new(&net, &registry).net.initial_marking();
-    let kinds = enabled_kinds(&net, &marking, &registry).unwrap();
+    let mut marking = initial_marking(&net, &registry);
+    let kinds: Vec<_> = (choices(&net, &marking, &registry).unwrap().iter())
+        .map(|c| (c.transition, c.kind))
+        .collect();
     assert_eq!(kinds, [(serve, Some(1)), (serve, Some(2))]);
     fire(&net, serve, Some(2), &mut marking, &registry).unwrap();
     assert_eq!(marking.of_kind(done, 2, 3), Some(1));

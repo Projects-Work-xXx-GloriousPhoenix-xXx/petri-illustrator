@@ -164,12 +164,26 @@ fn color_button(
     let mut new = None;
     egui::Popup::menu(&layout.response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show(|ui| new = chooser(ui, color, usual.hint));
+        .show(|ui| new = chooser(ui, color, Some(usual.hint)));
     new
 }
 
+/// A swatch that opens the window of colours; returns the one chosen. There is no usual one.
+pub(crate) fn swatch_button(ui: &mut egui::Ui, color: Rgb) -> Option<Rgb> {
+    let response = swatch(ui, color, false);
+    let mut new = None;
+    egui::Popup::menu(&response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| new = chooser(ui, Some(Some(color)), None));
+    new.flatten()
+}
+
 /// The window of a colour button.
-fn chooser(ui: &mut egui::Ui, color: Option<Option<Rgb>>, usual: &str) -> Option<Option<Rgb>> {
+fn chooser(
+    ui: &mut egui::Ui,
+    color: Option<Option<Rgb>>,
+    usual: Option<&str>,
+) -> Option<Option<Rgb>> {
     let mut new = None;
     let is = |c: Rgb| color == Some(Some(c));
     let caption = |ui: &mut egui::Ui, text: &str| {
@@ -177,10 +191,11 @@ fn chooser(ui: &mut egui::Ui, color: Option<Option<Rgb>>, usual: &str) -> Option
     };
     // The width of the palette's row.
     ui.set_max_width(12.0 * SWATCH + 11.0 * GAP);
-    if ui
-        .selectable_label(color == Some(None), tr("Default"))
-        .on_hover_text(usual)
-        .clicked()
+    if let Some(usual) = usual
+        && ui
+            .selectable_label(color == Some(None), tr("Default"))
+            .on_hover_text(usual)
+            .clicked()
     {
         new = Some(None);
     }

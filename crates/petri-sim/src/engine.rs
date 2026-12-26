@@ -244,6 +244,22 @@ impl Simulation {
         })
     }
 
+    /// The same for each kind of tokens it takes, if it takes tokens of any colour (0: plain, then
+    /// the colours of the net).
+    #[must_use]
+    pub fn firing_kinds_in(
+        &self,
+        t: TransitionId,
+        chosen: &dyn Fn(ObjectId) -> u32,
+    ) -> Vec<(Option<usize>, usize)> {
+        let Some(copy) = self.transitions.within(t.0 as usize, chosen) else {
+            return Vec::new();
+        };
+        (self.colours.variants(copy).iter())
+            .map(|&v| (self.colours.kind(v), self.firings[v].len()))
+            .collect()
+    }
+
     /// The firings in progress of all copies of `t`.
     fn firings_of(&self, t: TransitionId) -> impl Iterator<Item = &Firing> {
         self.written(t.0 as usize).flat_map(|i| &self.firings[i])

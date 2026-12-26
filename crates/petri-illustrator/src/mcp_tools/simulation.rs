@@ -1,8 +1,10 @@
 //! `simulate_model`: runs and their statistics.
 
+use super::colours;
 use super::fields::number;
 use super::{place_name, round, transition_name};
 use crate::app::App;
+use crate::diagram;
 use crate::mcp::Output;
 use serde_json::{Value, json};
 
@@ -31,6 +33,7 @@ impl App {
         let mut ends: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
         let mut interrupted: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
         let mut last = None;
+        let mut kinds: Vec<Vec<petri_sim::KindStats>> = Vec::new();
         let mut stats_last = petri_sim::Statistics::default();
         for run in 0..runs {
             let mut sim = petri_sim::Simulation::new(&net, &self.registry, seed + run)
@@ -70,10 +73,11 @@ impl App {
                 #[allow(clippy::cast_precision_loss)]
                 interrupted[i].push(s.interrupts as f64);
             }
-            last = Some(sim.marking().as_slice().to_vec());
+            last = Some(sim.marking().clone());
+            kinds.push(stats.kinds.clone());
             stats_last = stats;
         }
-        let last = last.unwrap_or_default();
+        let last = last.ok_or("there was no run")?;
         let summary = |values: &[f64]| -> Value {
             #[allow(clippy::cast_precision_loss)]
             let n = values.len() as f64;
@@ -104,8 +108,19 @@ impl App {
                     "name": place_name(&net, i),
                     "mean_tokens": summary(&place_means[i]),
                     "max_tokens": place_max[i],
-                    "tokens_at_end": last.get(i),
+                    "tokens_at_end": last.get(diagram::place_id(i)),
                 });
+                if let Some(held) = colours::at_end(&net, &last, i) {
+                    row["colours_at_end"] = held;
+                    let held = (0..=net.colours.len()).filter_map(|kind| {
+                        let of = || kinds.iter().map(|run| run[kind].places[i]);
+                        let most = of().map(|s| s.max).max().filter(|&m| m > 0)?;
+                        let means: Vec<f64> = of().map(|s| s.mean).collect();
+                        let row = json!({ "mean_tokens": summary(&means), "max_tokens": most });
+                        Some((colours::kind_name(&net, kind).to_owned(), row))
+                    });
+                    row["by_colour"] = Value::Object(held.collect());
+                }
                 let s = stats_last.places[i];
                 if let Some(c) = s.copies {
                     row["copies"] = json!(c.count);
@@ -127,6 +142,19 @@ impl App {
                 });
                 if interrupted[i].iter().any(|&n| n > 0.0) {
                     row["interrupted"] = summary(&interrupted[i]);
+                }
+                if (kinds.iter().flatten()).any(|kind| kind.transitions[i].is_some()) {
+                    let of_kinds = (0..=net.colours.len()).filter_map(|kind| {
+                        let of: Option<Vec<_>> =
+                            kinds.iter().map(|run| run[kind].transitions[i]).collect();
+                        let of = of?;
+                        let busy: Vec<f64> = of.iter().map(|s| s.busy).collect();
+                        #[allow(clippy::cast_precision_loss)]
+                        let ends: Vec<f64> = of.iter().map(|s| s.ends as f64).collect();
+                        let row = json!({ "busy": summary(&busy), "firings": summary(&ends) });
+                        Some((colours::kind_name(&net, kind).to_owned(), row))
+                    });
+                    row["by_colour"] = Value::Object(of_kinds.collect());
                 }
                 let s = stats_last.transitions[i];
                 if let Some(c) = s.copies {

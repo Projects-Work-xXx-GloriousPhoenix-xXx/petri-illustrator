@@ -10,6 +10,7 @@ use petri_core::{Arc, ArcKindRegistry, Delay, Direction, Net, PlaceId, Transitio
 
 fn arc(net: &mut Net, p: PlaceId, t: TransitionId, direction: Direction) {
     net.arcs.push(Arc {
+        colours: petri_core::ArcColours::default(),
         place: p,
         transition: t,
         direction,

@@ -125,7 +125,7 @@ impl App {
         self.before_template = None;
         self.saved = net.clone();
         self.changed.take();
-        self.marking = net.initial_marking();
+        self.marking = petri_sim::initial_marking(&net, &self.registry);
         self.net = net;
         self.path = path;
         self.selection.clear();

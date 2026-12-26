@@ -40,6 +40,7 @@ impl App {
                 ui.end_row();
             });
             crate::symbols_ui::parameters_section(ui, &mut self.net);
+            crate::token_colours::colours_section(ui, &mut self.net);
             self.object_priorities(ui);
         }
         ui.label(trf!(
@@ -72,6 +73,7 @@ impl App {
         }
         let mut reverse = false;
         let in_objects = self.shows_objects();
+        let colours = self.token_colours().to_vec();
         let delete = match selection {
             Selection::Node(Node::Place(id))
                 if self.net.places[id.0 as usize].reference.is_some() =>
@@ -119,6 +121,7 @@ impl App {
                         },
                     );
                     ui.end_row();
+                    crate::token_colours::place_fields(ui, place, &colours);
                     if in_template || place.object.is_some() {
                         let hint = shared_hint();
                         ui.label(tr("Shared")).on_hover_text(hint);
@@ -154,6 +157,7 @@ impl App {
                 let objects = object_names(&self.net);
                 let names = self.symbol_names();
                 let (view, made) = (self.net.view, self.net.views_made());
+                let any = self.net.takes_any_colour(id, &self.registry);
                 let transition = &mut self.net.transitions[id.0 as usize];
                 properties_ui::header(ui, tr("Transition"), &transition.name, paint_transition);
                 let symbols = &mut transition.symbols;
@@ -231,6 +235,9 @@ impl App {
                     );
                     ui.end_row();
                 });
+                if any {
+                    crate::token_colours::transition_fields(ui, transition, &colours);
+                }
                 properties_ui::group(ui, "transition", tr("Look"), |ui| {
                     ui.label(tr("Label")).on_hover_text(tr(
                         "Where the name is drawn; auto avoids arcs and other nodes",
@@ -292,13 +299,19 @@ impl App {
                     ui.end_row();
                 });
                 properties_ui::group(ui, "arc", tr("Tokens"), |ui| {
-                    ui.label(tr("Weight"));
                     let before = arc.weight;
-                    let range = if signed {
-                        i64::MIN..=i64::MAX
-                    } else {
-                        1..=i64::MAX
+                    // With tokens of single colours there may be no plain ones.
+                    let none = !arc.colours.any && !arc.colours.of.is_empty();
+                    let range = match (signed, none) {
+                        (true, _) => i64::MIN..=i64::MAX,
+                        (false, true) => 0..=i64::MAX,
+                        (false, false) => 1..=i64::MAX,
                     };
+                    ui.label(if none {
+                        tr("Plain tokens")
+                    } else {
+                        tr("Weight")
+                    });
                     let weight = &mut arc.weight;
                     bound_field(
                         ui,
@@ -320,10 +333,11 @@ impl App {
                         },
                     );
                     // Zero means nothing for a dynamic-priority arc: step over it.
-                    if arc.weight == 0 {
+                    if arc.weight == 0 && !none {
                         arc.weight = if before > 0 { -1 } else { 1 };
                     }
                     ui.end_row();
+                    crate::token_colours::arc_fields(ui, arc, &colours, signed);
                     ui.label(tr("Kind"));
                     match arc.direction {
                         Direction::Input => {
@@ -366,8 +380,8 @@ impl App {
                         .registry
                         .get(&arc.kind)
                         .is_some_and(|k| k.signed_weight());
-                if !signed_now && arc.weight < 1 {
-                    arc.weight = arc.weight.saturating_abs().max(1);
+                if !signed_now {
+                    arc.make_positive();
                 }
                 ui.horizontal(|ui| {
                     if ui
