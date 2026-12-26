@@ -71,6 +71,14 @@ impl Net {
             || self.arcs.iter().any(|a| !a.colours.is_empty())
     }
 
+    /// Whether it lists colours of tokens or has anything about them, in the templates too.
+    #[must_use]
+    pub fn knows_colours(&self) -> bool {
+        !self.colours.is_empty()
+            || self.has_coloured_tokens()
+            || self.templates.iter().any(|t| t.net.knows_colours())
+    }
+
     /// All tokens `place` starts with, of every colour.
     #[must_use]
     pub fn all_tokens(&self, place: PlaceId) -> u64 {
@@ -140,6 +148,35 @@ impl Net {
         self.stop_when.colour_removed(name);
         for template in &mut self.templates {
             template.net.remove_colour(name);
+        }
+    }
+
+    /// Gives up the colours, in the templates too: every token becomes a plain one, and an arc is
+    /// of as many plain tokens as it was of all colours together. A number bound to a symbol that
+    /// is more than the symbol now is not bound any more.
+    pub fn make_plain(&mut self) {
+        self.colours.clear();
+        for place in &mut self.places {
+            let more = (place.coloured.values()).fold(0_u64, |sum, &n| sum.saturating_add(n));
+            place.coloured.clear();
+            if more > 0 {
+                place.initial_tokens = place.initial_tokens.saturating_add(more);
+                place.tokens_symbol = None;
+            }
+        }
+        for transition in &mut self.transitions {
+            transition.by_colour.clear();
+        }
+        for arc in &mut self.arcs {
+            let of = std::mem::take(&mut arc.colours).of;
+            if !of.is_empty() {
+                arc.weight = (of.values()).fold(arc.weight, |sum, &n| sum.saturating_add(n));
+                arc.weight_symbol = None;
+            }
+        }
+        self.stop_when.colours_given_up();
+        for template in &mut self.templates {
+            template.net.make_plain();
         }
     }
 

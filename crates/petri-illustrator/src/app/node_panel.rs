@@ -40,7 +40,9 @@ impl App {
                 ui.end_row();
             });
             crate::symbols_ui::parameters_section(ui, &mut self.net);
-            crate::token_colours::colours_section(ui, &mut self.net);
+            if self.colours_shown() {
+                crate::token_colours::colours_section(ui, &mut self.net);
+            }
             self.object_priorities(ui);
         }
         ui.label(trf!(

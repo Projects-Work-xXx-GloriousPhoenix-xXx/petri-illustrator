@@ -247,6 +247,11 @@ impl Group {
         });
     }
 
+    /// All tokens are plain now: each side counts them all.
+    pub(crate) fn colours_given_up(&mut self) {
+        self.each_mut(&mut |side| side.colour = OfColour::All);
+    }
+
     pub(crate) fn place_removed(&mut self, id: PlaceId) {
         self.change(&mut |what| match what {
             Quantity::Tokens(p) if p == id => Quantity::Unset,

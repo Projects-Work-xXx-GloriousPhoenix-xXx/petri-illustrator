@@ -335,6 +335,7 @@ impl App {
             self.view.pan = rect.size() / 2.0;
             changed = true;
         }
+        changed |= self.colours_switch(ui, rect, home.rect);
         let zoom_text = format!("{:.0}%", self.view.zoom * 100.0);
         let zoom = floating(ui, rect, Align2::RIGHT_BOTTOM, &zoom_text, paint_zoom)
             .on_hover_text(tr("Fit the net to the window (F)"));

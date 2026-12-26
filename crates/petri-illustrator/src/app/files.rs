@@ -37,7 +37,7 @@ impl App {
 
     /// Whether a window waits for an answer: the keys are for it, not for the net.
     pub(crate) fn asks(&self) -> bool {
-        self.asks_to_save() || self.new_document.is_some()
+        self.asks_to_save() || self.new_document.is_some() || self.colours_off_asked
     }
 
     pub(crate) fn request_new(&mut self, ctx: &egui::Context, new: crate::new_ui::NewDocument) {

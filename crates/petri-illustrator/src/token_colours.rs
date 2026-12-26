@@ -6,6 +6,7 @@
 
 mod drawing;
 mod fields;
+mod switch;
 #[cfg(test)]
 mod tests;
 
@@ -75,7 +76,7 @@ pub(crate) fn colours_section(ui: &mut egui::Ui, net: &mut Net) {
     };
     egui::CollapsingHeader::new(title)
         .id_salt("net-token-colours")
-        .default_open(!net.colours.is_empty())
+        .default_open(true)
         .show(ui, |ui| {
             ui.label(
                 RichText::new(tr(

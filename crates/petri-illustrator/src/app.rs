@@ -200,6 +200,10 @@ pub(crate) struct App {
     pub(crate) show_zero_parameters: bool,
     /// Always show the links of reference places, not only of the selected or hovered ones.
     pub(crate) show_links: bool,
+    /// Coloured tokens are offered though the net has none yet.
+    pub(crate) colours_on: bool,
+    /// The question whether to give up the colours of the net is open.
+    pub(crate) colours_off_asked: bool,
     /// How crossing lines are drawn.
     pub(crate) crossings: petri_core::CrossingStyle,
     /// How large the marks where they cross are.
@@ -275,6 +279,8 @@ impl Default for App {
             home_requested: false,
             show_zero_parameters: false,
             show_links: false,
+            colours_on: false,
+            colours_off_asked: false,
             crossings: petri_core::CrossingStyle::default(),
             crossing_size: crate::links::MARK_SIZE,
             link_crossings: petri_core::CrossingStyle::default(),

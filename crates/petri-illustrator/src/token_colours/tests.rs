@@ -125,3 +125,29 @@ fn a_copy_brings_the_colours_it_uses() {
     assert_eq!(other.colours[1].name, "red");
     assert_eq!(other.places[0].coloured["red"], 2);
 }
+
+#[test]
+fn the_switch_hides_colours_and_makes_the_tokens_plain() {
+    let mut app = App::default();
+    assert!(!app.colours_shown());
+    app.colours_on = true;
+    app.load_new(Net::new("another"));
+    assert!(!app.colours_shown());
+
+    let mut net = shop();
+    net.arcs[1].colours.any = false;
+    net.arcs[1].colours.of = [("red".into(), 2), ("blue".into(), 1)].into();
+    net.transitions[0].by_colour = [("red".into(), ColourValues::default())].into();
+    app.load_new(net.clone());
+    assert!(app.colours_shown());
+    app.colours_off();
+    assert!(!app.colours_shown() && !app.net.knows_colours());
+    assert_eq!(app.net.places[0].initial_tokens, 4);
+    assert_eq!((app.net.arcs[0].weight, app.net.arcs[1].weight), (1, 4));
+    assert!(app.net.transitions[0].by_colour.is_empty());
+    assert!(app.net.validate(&app.registry).is_ok());
+    // One step of undo brings everything back, the switch too.
+    assert!(app.step_history(false));
+    assert_eq!(app.net.places, net.places);
+    assert!(app.colours_shown());
+}

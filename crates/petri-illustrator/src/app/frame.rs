@@ -159,6 +159,7 @@ impl eframe::App for App {
         self.new_window(&ctx);
         self.unsaved_dialog(&ctx);
         self.draft_window(&ctx);
+        self.colours_off_window(&ctx);
         self.copies_window(&ctx);
         self.export_window(&ctx);
         self.code_window(&ctx);

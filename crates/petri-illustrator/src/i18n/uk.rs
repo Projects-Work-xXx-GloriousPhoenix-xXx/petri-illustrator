@@ -1662,6 +1662,28 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "AI assistant: {tool} failed: {e}",
         "ШІ-асистент: {tool} не вдалося: {e}",
     ),
+    (
+        "Coloured tokens are on: click to do without them",
+        "Кольорові маркери ввімкнено: натисніть, щоб обійтися без них",
+    ),
+    (
+        "Coloured tokens: kinds of tokens the net tells apart. Click to turn them on",
+        "Кольорові маркери: види маркерів, які мережа розрізняє. Натисніть, щоб увімкнути",
+    ),
+    ("Turn coloured tokens off?", "Вимкнути кольорові маркери?"),
+    (
+        "All tokens of the net become plain black ones, as many as there are now, and the arcs take and put as many plain ones. The list of the colours and the delays and priorities set by colour are removed.",
+        "Усі маркери мережі стануть звичайними чорними, у тій самій кількості, а дуги братимуть і кластимуть стільки ж звичайних. Список кольорів, а також затримки й пріоритети за кольорами буде вилучено.",
+    ),
+    (
+        "Turning them on again does not bring the colours back.",
+        "Повторне ввімкнення не поверне кольори.",
+    ),
+    ("Turn off", "Вимкнути"),
+    (
+        "Undo (Ctrl+Z) takes this step back",
+        "Скасування (Ctrl+Z) повертає цей крок",
+    ),
     ("Token colours", "Кольори маркерів"),
     ("Token colours ({a})", "Кольори маркерів ({a})"),
     (
