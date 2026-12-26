@@ -29,6 +29,14 @@ pub(crate) fn flush_list() -> egui::style::StyleModifier {
     })
 }
 
+/// A heading of a part of such a list, in line with the options under it.
+pub(crate) fn list_heading(ui: &mut egui::Ui, title: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(ui.spacing().button_padding.x);
+        ui.weak(title);
+    });
+}
+
 /// A heading of a side section with an (i) beside it telling what the section is.
 pub(crate) fn section_heading(ui: &mut egui::Ui, title: &str, about: &str) {
     ui.horizontal(|ui| {

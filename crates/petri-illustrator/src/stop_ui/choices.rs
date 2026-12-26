@@ -2,7 +2,7 @@
 
 use crate::i18n::{tr, trf};
 use crate::token_colours::choose_of_colour;
-use crate::tools_ui::{dropdown, field};
+use crate::tools_ui::{dropdown, field, list_heading};
 use crate::tree_ui::names;
 use eframe::egui;
 use petri_core::{Direction, Measure, Net, OfColour, PlaceId, Quantity, TokenColour, TransitionId};
@@ -94,7 +94,7 @@ impl Choices {
     fn nodes(&self, ui: &mut egui::Ui, what: &mut Quantity) {
         // Room for the headings beside the bar that scrolls the list.
         ui.set_min_width(230.0);
-        ui.weak(tr("Tokens in a place"));
+        list_heading(ui, tr("Tokens in a place"));
         for (p, name) in &self.places {
             ui.selectable_value(what, Quantity::Tokens(*p), name);
         }
@@ -102,13 +102,13 @@ impl Choices {
             return;
         }
         ui.separator();
-        ui.weak(tr("Firings in progress"));
+        list_heading(ui, tr("Firings in progress"));
         for (t, _) in &self.transitions {
             let of = Quantity::Firing(*t);
             ui.selectable_value(what, of, self.name(of));
         }
         ui.separator();
-        ui.weak(tr("Ended firings"));
+        list_heading(ui, tr("Ended firings"));
         for (t, _) in &self.transitions {
             let of = Quantity::Ended(*t);
             ui.selectable_value(what, of, self.name(of));
@@ -156,6 +156,7 @@ impl Choices {
                 .show_ui(ui, |ui| {
                     if time {
                         ui.selectable_value(&mut side.what, Quantity::Time, tr("Time"));
+                        ui.separator();
                     }
                     self.nodes(ui, &mut side.what);
                 })
