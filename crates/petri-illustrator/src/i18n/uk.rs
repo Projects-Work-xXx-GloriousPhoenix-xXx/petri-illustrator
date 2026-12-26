@@ -474,8 +474,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ),
     ("Orientation", "Орієнтація"),
     (
-        "Standing or lying bar (R turns the selected transition)",
-        "Вертикальна чи горизонтальна риска (R повертає виділений перехід)",
+        "Standing or lying bar in this view (R turns the selected transition)",
+        "Вертикальна чи горизонтальна риска в цьому вигляді (R повертає виділений перехід)",
     ),
     ("Vertical", "Вертикально"),
     ("Horizontal", "Горизонтально"),

@@ -595,7 +595,13 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
         let label = n.label(model);
         match n {
             crate::diagram::Node::Place(p) => net.places[p.0 as usize].label = label,
-            crate::diagram::Node::Transition(t) => net.transitions[t.0 as usize].label = label,
+            crate::diagram::Node::Transition(t) => {
+                let t = &mut net.transitions[t.0 as usize];
+                t.label = label;
+                t.orientation = t.turn(model.view);
+                t.layouts.net_turn = None;
+                t.layouts.folded_turn = None;
+            }
         }
     }
     net.remove_places(&references);
