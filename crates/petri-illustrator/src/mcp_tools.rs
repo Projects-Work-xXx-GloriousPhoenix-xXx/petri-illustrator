@@ -162,7 +162,7 @@ fn tools() -> Vec<Tool> {
 - add_place {key?, name?, tokens?, shared?, x, y, object?}\n\
 - add_transition {key?, name?, x, y, delay?, priority?, probability?, channels?, object?}\n\
 - add_arc {key?, from, to, weight?, kind?, color?}: place → transition is an input arc (kind standard or information; the special kinds inhibitor, hold, dynamic-priority only after asking the user, see the instructions); transition → place an output arc.\n\
-- update {item, name?, tokens?, shared?, x?, y?, label?, orientation?, bends?, color?, order?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: shared (true or false) of a place in an object with a count: one place for all its copies (a common buffer or counter) and not one in each; for an instance, set it in the template. count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target, at multiples of 10 as the window sets them, so that parts of a line are level and upright and the user can go on by hand; give the first and the last the x or y of the node they are next to ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); order of an arc, a whole number (0 at first): where lines cross, the arc of the higher order is drawn over the other; line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program), color?: \"#rrggbb\" or null (the usual blue), the same in every view}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
+- update {item, name?, tokens?, shared?, x?, y?, label?, orientation?, bends?, color?, order?, line?, size?, delay?, priority?, probability?, channels? (null: no limit), weight?, kind?, folded?, parent?, count?, values?, copies?, rotation?, bind?}: shared (true or false) of a place in an object with a count: one place for all its copies (a common buffer or counter) and not one in each; for an instance, set it in the template. count: how many of an object there are (see the instructions). copies: for an instance with a count, a list with an entry per copy, {parameter name: value} of the values it has of its own ({} or no entry: those of values); a number for a delay is its mean, the law staying; a value may be the name of a model parameter, which it then follows (t1, t2...); the first copy is the object itself, so its entry goes to values; the list replaces the old one ([]: all alike). parent puts an object inside another (an object id, or null for the top level); nesting groups objects and does not change the firing rules (each object keeps its own priority). values of an instance's parameters, by parameter name (null: the template's own; a number for a delay is its mean, the law staying). rotation turns an instance's layout around its centre, in degrees clockwise (any angle; a turned instance's nodes are rounded to the 20-unit grid, transitions to the nearest orientation); to change the shape of every instance, move the nodes in its template. bind {field: model parameter name, or null to free it} binds fields to model parameters: tokens of a place; delay (its mean), priority, probability, channels of a transition; weight of an arc. add_place, add_transition and add_arc take bind too. How it is drawn, in the view shown: label, where a node's name is (auto, north, north-east, east, south-east, south, south-west, west, north-west; the net view has its own, objects and folded share one); orientation of a transition's bar (vertical or horizontal; each view its own); bends of an arc, [[x, y], ...], the points its line goes through from its source to its target, at multiples of 10 as the window sets them, so that parts of a line are level and upright and the user can go on by hand; give the first and the last the x or y of the node they are next to ([]: straight; the net view has its own); color of an arc, \"#rrggbb\" (null: the default ink), the same in every view and in the pictures (all arcs of an instance take theirs from its template); order of an arc, a whole number (0 at first): where lines cross, the arc of the higher order is drawn over the other; line of a reference place, the link's line in the objects or folded view: {bends?: points from the reference on, from?, to?: where it leaves the box of the reference and reaches the other one, {side: left, right, top or bottom, along: distance from the middle of the side, down or right} or null (chosen by the program), color?: \"#rrggbb\" or null (the usual blue), the same in every view}, fields left out staying; size of an object's box in the folded view, [width, height], its top left corner staying (no smaller than its names and ports need; null: chosen by the program). In the net view these may be set for nodes and arcs of instances too; elsewhere set them in the template.\n\
 - set_model_parameter {name, value?, rename?}: adds a model parameter or changes its value or name (bindings follow a rename); remove_model_parameter {name}: its fields keep the value.\n\
 - move {items, dx, dy}: nodes or whole objects.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
@@ -177,6 +177,7 @@ fn tools() -> Vec<Tool> {
 - rename_model {name}\n\
 - set_stop_condition {condition (as until of simulate_model; null: none)}: the condition kept with the net, to which the user can wind a run.\n\
 - arrange {items?}: lays out the nodes (all of the net without items; objects count with all their members) left to right along the flow, on the grid; Petri objects as whole blocks, instances keeping their template's shape; in the folded view the boxes, in columns and in line, what is inside them staying as it is. Moves nothing else.\n\
+- add_template {name}: an empty template, to be drawn by edit_model with `template`; it needs instances only once it is a finished object. rename_template {template, name}. remove_template {template}: its instances stay, as plain objects. detach {object}: makes one instance a plain object, which no longer follows its template.\n\
 - with `template`, also: set_input {place, input}, set_parameter {item, field (delay, priority, channels, tokens, weight), on, name?} (an item in an object of the template: the value reaches every instance of that object's template there).",
             schema: || {
                 json!({
@@ -271,9 +272,23 @@ fn tools() -> Vec<Tool> {
             },
         },
         Tool {
+            name: "change_library",
+            title: "Change the library",
+            description: "Keeps a template of the net in the library, for other nets (one of the same name there is replaced), or removes one from it (nets that use it keep their copy). The library is the user's, for all nets, and undo does not bring it back: change it only when they ask.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "keep": { "type": "string", "description": "Name of a template of the net." },
+                        "remove": { "type": "string", "description": "Name of a template of the library." },
+                    },
+                })
+            },
+        },
+        Tool {
             name: "simulate_model",
             title: "Simulate",
-            description: "Runs the timed simulation from the initial marking up to `time` (statistics measured after `warmup`) and returns, per place, the mean and largest number of tokens and the marking at the end; per transition, how busy it was (mean firings in progress) and how many firings ended. Of an object with a count these are of all its copies together; `one_copy` gives the mean, least and most over the copies (of the last run). With `until`, a run stops when that condition comes true (`time` is then the latest end); `until` of the answer says in how many runs it did, and when, and the statistics are up to that moment. With runs > 1, the means and standard deviations over runs with seeds seed, seed+1, …",
+            description: "Runs the timed simulation from the initial marking up to `time` (statistics measured after `warmup`) and returns, per place (`places`: id, name), the mean and largest number of tokens and the marking at the end (mean_tokens, max_tokens, tokens_at_end); per transition (`transitions`), how busy it was (`busy`: mean firings in progress), how many `firings` ended and how many were `interrupted` (by a hold arc; only if any were). With runs > 1 these are {mean, sd}. Of an object with a count these are of all its copies together; `one_copy` gives the mean, least and most over the copies (of the last run). With `until`, a run stops when that condition comes true (`time` is then the latest end); `until` of the answer says in how many runs it did, and when, and the statistics are up to that moment. With runs > 1, the means and standard deviations over runs with seeds seed, seed+1, …",
             schema: || {
                 json!({
                     "type": "object",
@@ -1359,7 +1374,18 @@ fn update_line(net: &mut Net, p: usize, v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn parameter_value(target: ParameterTarget, v: &Value) -> Result<ParameterValue, String> {
+/// The value of a parameter as given. A number for a delay is its mean: the law stays that of
+/// the `usual` value, as in the window.
+fn parameter_value(
+    target: ParameterTarget,
+    v: &Value,
+    usual: Option<&ParameterValue>,
+) -> Result<ParameterValue, String> {
+    if let (ParameterTarget::Delay { .. }, Some(mean), Some(usual)) = (target, v.as_f64(), usual) {
+        return usual.with_number(mean).ok_or_else(|| {
+            format!("the law of this delay cannot have a mean of {mean}: give the whole law")
+        });
+    }
     Ok(match target {
         ParameterTarget::Delay { .. } => ParameterValue::Delay(parse_delay(v)?),
         ParameterTarget::Priority { .. } | ParameterTarget::Weight { .. } => {
@@ -1413,17 +1439,17 @@ fn set_copies(net: &mut Net, whole: &Net, i: usize, copies: &Value) -> Result<()
             let parameter = (template.parameters.iter())
                 .find(|p| p.name == *key)
                 .ok_or_else(|| format!("`{}` has no parameter `{key}`", template.name))?;
+            let usual = (net.objects[i].values.get(key).cloned())
+                .or_else(|| crate::templates::template_value(&template, parameter));
             let (value, symbol) = if let Some(symbol) = v.as_str() {
-                let usual = (net.objects[i].values.get(key).cloned())
-                    .or_else(|| crate::templates::template_value(&template, parameter))
-                    .ok_or_else(|| format!("parameter `{key}` sets nothing"))?;
+                let usual = usual.ok_or_else(|| format!("parameter `{key}` sets nothing"))?;
                 let n = number(symbol)?;
                 let value = usual.with_number(n).ok_or_else(|| {
                     format!("parameter `{key}`: the value {n} of `{symbol}` does not fit")
                 })?;
                 (value, Some(symbol.to_owned()))
             } else {
-                let value = parameter_value(parameter.target, v)
+                let value = parameter_value(parameter.target, v, usual.as_ref())
                     .map_err(|e| format!("parameter `{key}`: {e}"))?;
                 (value, None)
             };
@@ -1489,6 +1515,23 @@ fn link_copies(net: &mut Net, reference: usize, own: &[Option<usize>]) -> Result
         crate::copies_ui::set_target(net, p, k, to);
     }
     Ok(())
+}
+
+/// The index of the template an operation names.
+fn template_index(net: &Net, op: &Value) -> Result<usize, String> {
+    let name = required(op, "template")?;
+    (net.templates.iter())
+        .position(|t| t.name == name)
+        .ok_or_else(|| format!("the net has no template `{name}`"))
+}
+
+/// The name an operation gives a template, if it is free.
+fn new_template_name(net: &Net, op: &Value) -> Result<String, String> {
+    let name = required(op, "name")?.trim();
+    if name.is_empty() || net.template(name).is_some() {
+        return Err(format!("the name `{name}` is empty or taken"));
+    }
+    Ok(name.to_owned())
 }
 
 /// Applies one operation of a batch to `net` (the document, or with `template`, a template).
@@ -1844,7 +1887,11 @@ fn apply(
                             if value.is_null() {
                                 net.objects[i].values.remove(key);
                             } else {
-                                let v = parameter_value(parameter.target, value)
+                                let usual =
+                                    (net.objects[i].values.get(key).cloned()).or_else(|| {
+                                        crate::templates::template_value(&template, parameter)
+                                    });
+                                let v = parameter_value(parameter.target, value, usual.as_ref())
                                     .map_err(|e| format!("parameter `{key}`: {e}"))?;
                                 net.objects[i].values.insert(key.clone(), v);
                             }
@@ -2099,6 +2146,40 @@ fn apply(
         "rename_model" => {
             required(op, "name")?.clone_into(&mut net.name);
         }
+        "add_template" | "rename_template" | "remove_template" if batch.template => {
+            return Err(format!(
+                "`{kind}` is for the model itself: leave out `template`"
+            ));
+        }
+        "add_template" => {
+            let name = new_template_name(net, op)?;
+            net.templates.push(Template {
+                net: Net::new(name.clone()),
+                name,
+                ..Template::default()
+            });
+        }
+        "rename_template" => {
+            let k = template_index(net, op)?;
+            if text(op, "name").map(str::trim) != Some(net.templates[k].name.as_str()) {
+                let name = new_template_name(net, op)?;
+                crate::templates::rename_template(net, k, &name);
+            }
+        }
+        "remove_template" => {
+            let k = template_index(net, op)?;
+            crate::templates::remove_template(net, k);
+        }
+        "detach" => {
+            let name = required(op, "object")?;
+            let o = ObjectId(index(batch.object(net, name)?));
+            if crate::templates::instance_root(net, o) != Some(o) {
+                return Err(format!(
+                    "`{name}` is not a template instance of its own: nothing to detach"
+                ));
+            }
+            crate::templates::unlink(net, o);
+        }
         "arrange" => {
             let mut nodes = Vec::new();
             if op.get("items").is_some() {
@@ -2314,6 +2395,7 @@ impl App {
                 | "reachability_tree"
                 | "find_repeats"
                 | "object_code"
+                | "change_library"
                 | "render_model"
                 | "export_pictures"
         );
@@ -2342,6 +2424,7 @@ impl App {
             "list_templates" => Ok(Output::Json(self.tool_templates())),
             "insert_template" => self.tool_insert(args),
             "make_template" => self.tool_make_template(args),
+            "change_library" => self.tool_library(args),
             "simulate_model" => self.tool_simulate(args),
             "reachability_tree" => self.tool_tree(args),
             "find_repeats" => self.tool_find_repeats(args),
@@ -2907,24 +2990,39 @@ impl App {
             .and_then(Value::as_bool)
             .unwrap_or(false)
         {
-            let document = self.document();
-            let inner = crate::templates::inner_templates(&document.templates, &template.name);
-            for t in inner
-                .iter()
-                .filter_map(|n| document.template(n))
-                .chain(std::iter::once(&template))
-            {
-                match self.library.iter_mut().find(|s| s.name == t.name) {
-                    Some(stored) => *stored = t.clone(),
-                    None => self.library.push(t.clone()),
-                }
-            }
+            self.keep_in_library(&template.name);
         }
         Ok(Output::Json(json!({
             "template": template.name,
             "dropped_arcs": carried.dropped_arcs,
             "revision": revision(&self.document()),
         })))
+    }
+
+    fn tool_library(&mut self, args: &Value) -> Result<Output, String> {
+        let (keep, remove) = (text(args, "keep"), text(args, "remove"));
+        if keep.is_none() && remove.is_none() {
+            return Err("`keep` or `remove` (the name of a template) is required".to_owned());
+        }
+        if let Some(name) = remove
+            && !self.library.iter().any(|t| t.name == name)
+        {
+            return Err(format!("the library has no template `{name}`"));
+        }
+        if let Some(name) = keep {
+            let document = self.document();
+            let template = (document.template(name))
+                .ok_or_else(|| format!("the net has no template `{name}`"))?;
+            if let Some(problem) = crate::templates_ui::unfinished(&self.registry, template) {
+                return Err(format!("`{name}` is not finished: {problem}"));
+            }
+            self.keep_in_library(name);
+        }
+        if let Some(name) = remove {
+            self.library.retain(|t| t.name != name);
+        }
+        let names: Vec<&str> = self.library.iter().map(|t| t.name.as_str()).collect();
+        Ok(Output::Json(json!({ "library": names })))
     }
 
     fn tool_simulate(&mut self, args: &Value) -> Result<Output, String> {
@@ -2949,6 +3047,7 @@ impl App {
         let mut place_max = vec![0_u64; net.places.len()];
         let mut busy: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
         let mut ends: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
+        let mut interrupted: Vec<Vec<f64>> = vec![Vec::new(); net.transitions.len()];
         let mut last = None;
         let mut stats_last = petri_sim::Statistics::default();
         for run in 0..runs {
@@ -2986,6 +3085,8 @@ impl App {
                 busy[i].push(s.busy);
                 #[allow(clippy::cast_precision_loss)]
                 ends[i].push(s.ends as f64);
+                #[allow(clippy::cast_precision_loss)]
+                interrupted[i].push(s.interrupts as f64);
             }
             last = Some(sim.marking().as_slice().to_vec());
             stats_last = stats;
@@ -3042,6 +3143,9 @@ impl App {
                     "busy": summary(&busy[i]),
                     "firings": summary(&ends[i]),
                 });
+                if interrupted[i].iter().any(|&n| n > 0.0) {
+                    row["interrupted"] = summary(&interrupted[i]);
+                }
                 let s = stats_last.transitions[i];
                 if let Some(c) = s.copies {
                     row["copies"] = json!(c.count);
@@ -4777,5 +4881,105 @@ pub(crate) mod tests {
         );
         assert!(export_files("no-such-file.pnml", folder.to_str().unwrap()).is_err());
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn templates_are_added_renamed_removed_and_instances_detached() {
+        let mut app = built();
+        call(&mut app, "make_template", json!({ "object": "Server" })).unwrap();
+        call(
+            &mut app,
+            "insert_template",
+            json!({ "template": "Server", "name": "Second", "x": 400, "y": 300 }),
+        )
+        .unwrap();
+        let edit =
+            |app: &mut App, op: Value| call(app, "edit_model", json!({ "operations": [op] }));
+        let err = edit(&mut app, json!({ "op": "add_template", "name": "Server" })).unwrap_err();
+        assert!(err.contains("taken"), "{err}");
+        edit(&mut app, json!({ "op": "add_template", "name": "Empty" })).unwrap();
+        assert!(app.document().template("Empty").is_some());
+        edit(
+            &mut app,
+            json!({ "op": "rename_template", "template": "Server", "name": "Desk" }),
+        )
+        .unwrap();
+        let of_desk = |app: &App| {
+            let net = app.document();
+            (net.objects.iter())
+                .filter(|o| o.template.as_deref() == Some("Desk"))
+                .count()
+        };
+        assert_eq!(of_desk(&app), 2);
+        edit(&mut app, json!({ "op": "detach", "object": "Second" })).unwrap();
+        assert_eq!(of_desk(&app), 1);
+        let err = edit(&mut app, json!({ "op": "detach", "object": "Second" })).unwrap_err();
+        assert!(err.contains("not a template instance"), "{err}");
+        let nodes = app.document().transitions.len();
+        edit(
+            &mut app,
+            json!({ "op": "remove_template", "template": "Desk" }),
+        )
+        .unwrap();
+        assert!(app.document().template("Desk").is_none());
+        assert_eq!(
+            (of_desk(&app), app.document().transitions.len()),
+            (0, nodes)
+        );
+    }
+
+    #[test]
+    fn the_library_keeps_and_loses_a_template() {
+        let mut app = built();
+        app.library.clear();
+        call(&mut app, "make_template", json!({ "object": "Server" })).unwrap();
+        assert!(call(&mut app, "change_library", json!({})).is_err());
+        assert!(call(&mut app, "change_library", json!({ "keep": "Nothing" })).is_err());
+        let kept = call(&mut app, "change_library", json!({ "keep": "Server" })).unwrap();
+        assert_eq!(kept["library"], json!(["Server"]));
+        // A script that fails leaves the library as it was too.
+        call(
+            &mut app,
+            "run_script",
+            json!({ "script": r#"make_template(#{ object: "Generator", library: true }); throw "no""# }),
+        )
+        .unwrap_err();
+        assert_eq!(app.library.len(), 1);
+        let left = call(&mut app, "change_library", json!({ "remove": "Server" })).unwrap();
+        assert_eq!(left["library"], json!([]));
+        assert!(call(&mut app, "change_library", json!({ "remove": "Server" })).is_err());
+    }
+
+    #[test]
+    fn a_number_for_a_delay_keeps_its_law() {
+        use petri_core::{Delay, ParameterValue};
+        let mut app = built();
+        call(&mut app, "make_template", json!({ "object": "Generator" })).unwrap();
+        call(&mut app, "edit_model", json!({
+            "template": "Generator",
+            "operations": [{ "op": "set_parameter", "item": "Emit", "field": "delay", "on": true, "name": "t" }],
+        }))
+        .unwrap();
+        call(&mut app, "edit_model", json!({
+            "operations": [{ "op": "update", "item": "Generator", "count": 2, "values": { "t": 5 }, "copies": [{}, { "t": 7 }] }],
+        }))
+        .unwrap();
+        let net = app.document();
+        let o = net.objects.iter().find(|o| o.name == "Generator").unwrap();
+        let exponential = |mean| ParameterValue::Delay(Delay::Exponential { mean });
+        assert_eq!(o.values["t"], exponential(5.0));
+        assert_eq!(o.copies[1]["t"], exponential(7.0));
+    }
+
+    #[test]
+    fn a_script_error_about_a_reserved_word_says_what_to_do() {
+        let mut app = built();
+        let err = call(
+            &mut app,
+            "run_script",
+            json!({ "script": "simulate_model(#{ time: 10, until: 1 })" }),
+        )
+        .unwrap_err();
+        assert!(err.contains("goes in quotes"), "{err}");
     }
 }

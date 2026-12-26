@@ -22,7 +22,7 @@ enum TemplateSource {
 }
 
 /// What keeps `template` from being a finished Petri object, as one sentence, or `None`.
-fn template_unfinished(
+pub(crate) fn unfinished(
     registry: &petri_core::ArcKindRegistry,
     template: &Template,
 ) -> Option<String> {
@@ -311,7 +311,7 @@ impl App {
             return;
         };
         let name = template.name.clone();
-        if let Some(problem) = template_unfinished(&self.registry, &template) {
+        if let Some(problem) = unfinished(&self.registry, &template) {
             self.error(trf!(
                 "{name} is not finished, so it is not kept: {problem}.",
                 name,
@@ -319,25 +319,36 @@ impl App {
             ));
             return;
         }
-        // The templates its instances are made of go along, for nets that lack them.
-        for inner in templates::inner_templates(&document.templates, &name) {
-            if let Some(t) = document.template(&inner).cloned() {
-                match self.library.iter_mut().find(|s| s.name == inner) {
-                    Some(stored) => *stored = t,
-                    None => self.library.push(t),
-                }
-            }
-        }
-        if let Some(stored) = self.library.iter_mut().find(|t| t.name == name) {
-            *stored = template;
+        if self.keep_in_library(&name) {
             self.info(trf!("{name} updated in the library.", name));
         } else {
-            self.library.push(template);
             self.info(trf!(
                 "{name} kept in the library: it is there for every net now.",
                 name
             ));
         }
+    }
+
+    /// Keeps template `name` of the net in the library, with the templates its instances are
+    /// made of, for nets that lack them. Whether it replaced one there.
+    pub(crate) fn keep_in_library(&mut self, name: &str) -> bool {
+        let document = self.document();
+        let mut names = templates::inner_templates(&document.templates, name);
+        names.push(name.to_owned());
+        let mut replaced = false;
+        for t in names.iter().filter_map(|n| document.template(n)) {
+            replaced = match self.library.iter_mut().find(|s| s.name == t.name) {
+                Some(stored) => {
+                    *stored = t.clone();
+                    true
+                }
+                None => {
+                    self.library.push(t.clone());
+                    false
+                }
+            };
+        }
+        replaced
     }
 
     /// Places an instance of a dragged template at `at`; a library template is first added to
@@ -720,7 +731,7 @@ impl App {
             return;
         }
         if let Some(template) = self.document().templates.get(index)
-            && let Some(problem) = template_unfinished(&self.registry, template)
+            && let Some(problem) = unfinished(&self.registry, template)
         {
             let name = template.name.clone();
             self.error(trf!("{name} is not finished, so it has no instances yet: {problem}. Open it and finish it first.", name, problem = crate::i18n::problem(&problem)));
