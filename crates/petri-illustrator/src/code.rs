@@ -317,9 +317,10 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
     // The places outside that it works with: the arguments that come first.
     let mut place_names: HashMap<PlaceId, String> = HashMap::new();
     let mut outside = Vec::new();
-    let references = places
-        .iter()
-        .filter_map(|p| net.places[p.0 as usize].reference);
+    let references = places.iter().flat_map(|p| {
+        let place = &net.places[p.0 as usize];
+        (place.reference.into_iter()).chain(place.copy_references.iter().copied().flatten())
+    });
     for p in references.chain(arcs.iter().map(|a| a.place)) {
         if !places.contains(&p) && !place_names.contains_key(&p) {
             let name = w.names.give(snake(net.place_name(p), "place"));
@@ -366,6 +367,18 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
             if made.count != 1 {
                 let _ = writeln!(body, "    net[{name}].count = {};", made.count);
             }
+            let mut own: Vec<&str> = (net.copy_values(o).iter())
+                .map(|(parameter, _)| parameter.name.as_str())
+                .collect();
+            own.dedup();
+            if !own.is_empty() {
+                // They need the template, which the code does not make.
+                let _ = writeln!(
+                    body,
+                    "    // Not here: its copies have values of their own for {}.",
+                    own.join(", ")
+                );
+            }
         }
         for o in &objects {
             let parent = net.objects[o.0 as usize].parent;
@@ -408,6 +421,21 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                     "    net[{}].reference = Some({});",
                     place_names[p], place_names[&to]
                 );
+                let own = &net.places[p.0 as usize].copy_references;
+                if !own.is_empty() {
+                    let own: Vec<String> = (own.iter())
+                        .map(|to| match to {
+                            Some(to) => format!("Some({})", place_names[to]),
+                            None => "None".to_owned(),
+                        })
+                        .collect();
+                    let _ = writeln!(
+                        body,
+                        "    net[{}].copy_references = vec![{}];",
+                        place_names[p],
+                        own.join(", ")
+                    );
+                }
             }
         }
         for t in &transitions {

@@ -8,6 +8,7 @@ mod arc_wheel;
 mod canvas;
 mod code;
 mod colors_ui;
+mod copies_ui;
 mod diagram;
 mod export;
 mod geometry;

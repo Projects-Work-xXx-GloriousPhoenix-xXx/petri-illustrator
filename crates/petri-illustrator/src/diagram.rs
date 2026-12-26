@@ -357,7 +357,15 @@ pub(crate) fn shared_places(net: &Net) -> std::collections::HashSet<PlaceId> {
     if net.view == petri_core::View::Net {
         return std::collections::HashSet::new();
     }
-    net.places.iter().filter_map(|p| p.reference).collect()
+    stood_for(net)
+}
+
+/// Places that reference places stand for, in any copy of their objects.
+pub(crate) fn stood_for(net: &Net) -> std::collections::HashSet<PlaceId> {
+    (net.places.iter())
+        .filter_map(|p| p.reference)
+        .chain((0..net.places.len()).flat_map(|i| net.other_references(place_id(i))))
+        .collect()
 }
 
 /// Places linked by a reference: (the reference, the place its line goes to: the one it stands
@@ -457,6 +465,11 @@ fn join(net: &mut Net, from: PlaceId, to: PlaceId) -> Link {
             // Its line stays where it went.
             place.line.to = place.line.to.or(Some(from));
         }
+        for own in &mut place.copy_references {
+            if *own == Some(from) {
+                *own = Some(to);
+            }
+        }
     }
     let same_name = net.places[to.0 as usize].name == net.places[from.0 as usize].name;
     let a = &mut net.places[from.0 as usize];
@@ -508,6 +521,7 @@ pub(crate) fn unlink(net: &mut Net, p: PlaceId) {
     }
     let place = &mut net.places[p.0 as usize];
     place.reference = None;
+    place.copy_references.clear();
     place.line = petri_core::LinkLine::default();
     place.name = name;
     place.initial_tokens = 0;
@@ -617,9 +631,27 @@ pub(crate) fn duplicate_object(net: &mut Net, o: ObjectId, offset: Vec2) -> Opti
         .into_iter()
         .map(Selection::Node)
         .collect();
-    let fragment = extract(net, &items);
+    let mut fragment = extract(net, &items);
+    // A reference to a place outside may have a name of its own; pasting knows the place by its
+    // name, so it is called so on the way.
+    let mut names = Vec::new();
+    for place in &mut fragment.places {
+        if let Some(r) = place.reference.filter(|r| r.0 & OUTSIDE != 0) {
+            let there = net.places[(r.0 & !OUTSIDE) as usize].name.clone();
+            let own = std::mem::replace(&mut place.name, there);
+            names.push((own != place.name).then_some(own));
+        } else {
+            names.push(None);
+        }
+    }
+    let first = net.places.len();
     // The copies keep the ids of the objects they came from, for now.
     let added = merge(net, &fragment, offset);
+    for (place, own) in net.places[first..].iter_mut().zip(names) {
+        if let Some(own) = own {
+            place.name = own;
+        }
+    }
     // A copy of the object and of each object inside it, outer ones first; the copy lies
     // beside the original, the ones inside it inside the copy.
     let mut inner: Vec<ObjectId> = (0..net.objects.len())
@@ -673,6 +705,24 @@ fn source_and_target(arc: &Arc) -> (Node, Node) {
         Direction::Input => (place, transition),
         Direction::Output => (transition, place),
     }
+}
+
+/// The arcs that copies of counted objects have to places of their own (see
+/// [`petri_core::Place::copy_references`]), straight ones, besides those drawn: each with the
+/// index of the arc it is a copy of.
+pub(crate) fn arcs_of_copies(net: &Net) -> Vec<(usize, Arc)> {
+    let mut found = Vec::new();
+    for (i, arc) in net.arcs.iter().enumerate() {
+        for place in net.other_references(arc.place) {
+            let arc = Arc {
+                place,
+                bends: petri_core::ArcBends::default(),
+                ..arc.clone()
+            };
+            found.push((i, arc));
+        }
+    }
+    found
 }
 
 /// Paths of all arcs, by arc index. Arcs between the same place and transition are drawn as
@@ -1099,6 +1149,9 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
         }
     }
     for place in &mut fragment.places {
+        for own in place.copy_references.iter_mut().flatten() {
+            *own = (places.get(own).copied()).unwrap_or(PlaceId(OUTSIDE | own.0));
+        }
         if let Some(target) = place.reference {
             if !places.contains_key(&target) && place.name.trim().is_empty() {
                 // Standing for a place outside the copy: named after it, so that pasting can
@@ -1203,6 +1256,21 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
         } else {
             free_name(&place.name, net.places.iter().map(|p| p.name.as_str()))
         };
+        // The links of copies: to places of the copy, or outside it as the reference itself.
+        let there = reference.is_some_and(|r| (r.0 as usize) < place_base);
+        let copy_references = (place.copy_references.iter())
+            .map(|own| {
+                own.and_then(|r| {
+                    let outside = PlaceId(r.0 & !OUTSIDE);
+                    if r.0 & OUTSIDE != 0 {
+                        (there && (outside.0 as usize) < place_base).then_some(outside)
+                    } else {
+                        ((r.0 as usize) < fragment.places.len())
+                            .then(|| place_id(place_base + r.0 as usize))
+                    }
+                })
+            })
+            .collect();
         let object = object(place.object, net);
         let mut line = place.line.clone();
         line.to = line.to.map(|p| place_id(place_base + p.0 as usize));
@@ -1220,6 +1288,7 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
                 ..petri_core::Layouts::default()
             },
             reference,
+            copy_references,
             object,
             ..place.clone()
         });

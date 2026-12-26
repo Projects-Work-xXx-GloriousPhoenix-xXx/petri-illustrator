@@ -537,7 +537,12 @@ impl App {
                 let names: Vec<&str> = screen.places.iter().map(|(_, n)| n.as_str()).collect();
                 ui.weak(format!("M = ({})", names.join(", ")));
             }
-            if screen.net.objects.iter().any(|o| o.count > 1) {
+            // Those that differ are not taken together.
+            let alike = |i: usize| {
+                let o = petri_core::ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
+                screen.net.objects[i].count > 1 && !screen.net.copies_differ(o)
+            };
+            if (0..screen.net.objects.len()).any(alike) {
                 ui.weak(tr(
                     "Copies of an object ×N are alike: only how many are in a state counts, not \
                      which. Their tokens are given together",

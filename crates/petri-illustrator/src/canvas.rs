@@ -216,6 +216,7 @@ impl App {
         draw_grid(&painter, rect, tf, &palette);
         draw_origin(&painter, rect, tf, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, false, &[], None);
+        self.draw_arcs_of_copies(&painter, tf, &palette);
         self.draw_arcs(&painter, tf, &paths, &arcs, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, true, &links.ports, None);
         self.draw_links(&painter, tf, &lines, &palette);
@@ -1202,6 +1203,7 @@ impl App {
             if frames {
                 self.draw_links(painter, tf, &lines, &palette);
             }
+            self.draw_arcs_of_copies(painter, tf, &palette);
             self.draw_arcs(painter, tf, &paths, &arcs, &palette);
             self.draw_frames(
                 painter,
@@ -1635,6 +1637,36 @@ impl App {
         }
     }
 
+    /// In the view of the net, the arcs of copies that go to places of their own: weak ones.
+    fn draw_arcs_of_copies(&self, painter: &egui::Painter, tf: Transform, palette: &Palette) {
+        if self.net.view != petri_core::View::Net {
+            return;
+        }
+        let (from, arcs): (Vec<usize>, Vec<Arc>) =
+            diagram::arcs_of_copies(&self.net).into_iter().unzip();
+        if arcs.is_empty() {
+            return;
+        }
+        let mut net = self.net.clone();
+        net.arcs = arcs;
+        let paths = diagram::arc_paths(&net);
+        let lines: Vec<&[Pos2]> = paths.iter().map(|p| p.points.as_slice()).collect();
+        let lines = crate::links::with_crossings(&lines, crate::links::Crossings::Plain);
+        for (i, (arc, path)) in net.arcs.iter().zip(&paths).enumerate() {
+            if path.points.len() < 2 {
+                continue;
+            }
+            let selected = self.is_selected(Selection::Arc(from[i]));
+            let color = if selected {
+                palette.accent
+            } else {
+                (arc.color).map_or(palette.ink, crate::colors_ui::shown)
+            };
+            let stroke = Stroke::new(1.4, color.gamma_multiply(0.45));
+            draw_arc(painter, tf, arc, path, &lines[i], stroke, palette);
+        }
+    }
+
     fn draw_arc_preview(
         &self,
         painter: &egui::Painter,
@@ -1734,7 +1766,12 @@ impl App {
                             painter.circle_stroke(center, radius - tf.scale(2.2), inner);
                         }
                     }
-                    let id = self.net.resolve(id);
+                    let id = if self.mode == Mode::Simulate {
+                        let shown = |o| self.sim.copy(&self.net, o) as usize - 1;
+                        self.net.resolve_in(id, |o| Some(shown(o)))
+                    } else {
+                        self.net.resolve(id)
+                    };
                     let tokens = match self.mode {
                         // In a figure the tokens of a shared place are drawn at its owner.
                         Mode::Edit if self.textbook && reference => 0,
@@ -1794,11 +1831,18 @@ impl App {
         if let Node::Transition(id) = node {
             let transition = &self.net.transitions[id.0 as usize];
             let all = self.show_zero_parameters;
-            if all || transition.delay.mean() != 0.0 {
+            // What the copies of its object differ in is called by the parameter's name, or in
+            // a run, has the value of the copy shown.
+            let (delay, priority) = self.of_copies(id);
+            if let Some(delay) = delay {
+                lines.push((delay, true));
+            } else if all || transition.delay.mean() != 0.0 {
                 lines.push((delay_text(&transition.delay), true));
             }
             // A priority of 0 too where it decides a conflict, as against a higher one.
-            if all || transition.priority != 0 || diagram::priority_decides(&self.net, id) {
+            if let Some(priority) = priority {
+                lines.push((priority, true));
+            } else if all || transition.priority != 0 || diagram::priority_decides(&self.net, id) {
                 lines.push((format!("p = {}", transition.priority), true));
             }
             #[allow(clippy::float_cmp)]
@@ -1810,6 +1854,58 @@ impl App {
             }
         }
         lines
+    }
+
+    /// The lines of the delay and the priority of `t` where the copies of an object around it
+    /// have some of their own.
+    fn of_copies(&self, t: TransitionId) -> (Option<String>, Option<String>) {
+        use petri_core::{Element, ParameterTarget, ParameterValue};
+        let (mut delay, mut priority) = (None, None);
+        let transition = &self.net.transitions[t.0 as usize];
+        let around = (transition.object.into_iter()).chain(
+            transition
+                .object
+                .into_iter()
+                .flat_map(|o| self.net.ancestors(o)),
+        );
+        for o in around {
+            if self.net.objects[o.0 as usize].copies.is_empty() {
+                continue;
+            }
+            for (parameter, own) in self.net.copy_values(o) {
+                if own.element != Element::Transition(t) {
+                    continue;
+                }
+                let shown = (self.mode == Mode::Simulate).then(|| {
+                    let copy = self.sim.copy(&self.net, o) as usize - 1;
+                    own.values.get(copy).copied().flatten()
+                });
+                match parameter.target {
+                    ParameterTarget::Delay { .. } => {
+                        let laws: Vec<_> = std::iter::once(&transition.delay)
+                            .chain(own.values.iter().flatten().filter_map(|v| match v {
+                                ParameterValue::Delay(d) => Some(d),
+                                _ => None,
+                            }))
+                            .collect();
+                        delay = Some(match shown {
+                            None => delay_named(&laws, &parameter.name),
+                            Some(Some(ParameterValue::Delay(d))) => delay_text(d),
+                            Some(_) => delay_text(&transition.delay),
+                        });
+                    }
+                    ParameterTarget::Priority { .. } => {
+                        priority = Some(match shown {
+                            None => format!("p = {}", parameter.name),
+                            Some(Some(ParameterValue::Number(n))) => format!("p = {n}"),
+                            Some(_) => format!("p = {}", transition.priority),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (delay, priority)
     }
 
     /// The dynamic priority of `t` in the marking shown, while running and if an arc gives it
@@ -2057,6 +2153,24 @@ pub(crate) fn delay_text(delay: &Delay) -> String {
             (Some(a), Some(b)) => format!("d = emp({}…{})", a[0], b[0]),
             _ => "d = emp()".to_owned(),
         },
+    }
+}
+
+/// The delay of a transition whose copies have laws `laws`: with the name of the parameter in
+/// place of the mean where they differ in nothing else, as `d = exp(t)`.
+fn delay_named(laws: &[&Delay], name: &str) -> String {
+    let first = laws.first().and_then(|d| d.with_mean(0.0));
+    let alike = first.is_some() && laws.iter().all(|d| d.with_mean(0.0) == first);
+    match laws.first() {
+        Some(Delay::Uniform { spread, .. }) if alike && *spread != 0.0 => {
+            format!("d = unif({name}, {spread})")
+        }
+        Some(Delay::Exponential { .. }) if alike => format!("d = exp({name})"),
+        Some(Delay::Normal { deviation, .. }) if alike && *deviation != 0.0 => {
+            format!("d = norm({name}, {deviation})")
+        }
+        Some(Delay::Erlang { shape, .. }) if alike => format!("d = erl({name}, {shape})"),
+        _ => format!("d = {name}"),
     }
 }
 

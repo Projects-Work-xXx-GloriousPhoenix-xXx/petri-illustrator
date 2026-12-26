@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Delay, Error, Net, PlaceId, TransitionId};
+use crate::{Delay, Error, Net, ObjectId, ParameterValue, PlaceId, TransitionId};
 
 /// A named number of the model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -83,6 +83,20 @@ impl Delay {
             Self::Empirical { .. } => return None,
         }
         Some(law)
+    }
+}
+
+impl ParameterValue {
+    /// This value with another number in it: the mean of a delay, or the value itself. `None`
+    /// if the number does not fit it.
+    #[must_use]
+    pub fn with_number(&self, n: f64) -> Option<Self> {
+        Some(match self {
+            Self::Delay(law) => Self::Delay(law.with_mean(n).filter(Delay::is_valid)?),
+            Self::Number(_) => Self::Number(whole(n)?),
+            Self::Tokens(_) => Self::Tokens(whole(n)?),
+            Self::Channels(_) => Self::Channels(Some(whole::<u32>(n).filter(|&c| c > 0)?)),
+        })
     }
 }
 
@@ -174,6 +188,31 @@ impl Net {
                 }
             }
         }
+        for i in 0..self.objects.len() {
+            for (k, bound) in self.objects[i].copy_symbols.clone().iter().enumerate() {
+                for (parameter, name) in bound {
+                    let object = &self.objects[i];
+                    let values = match k {
+                        0 => Some(&object.values),
+                        k => object.copies.get(k),
+                    };
+                    let Some(value) = values.and_then(|v| v.get(parameter)) else {
+                        continue;
+                    };
+                    match self.bound(name, "value", |n| value.with_number(n)) {
+                        Ok(value) => {
+                            let object = &mut self.objects[i];
+                            let values = match k {
+                                0 => &mut object.values,
+                                k => &mut object.copies[k],
+                            };
+                            values.insert(parameter.clone(), value);
+                        }
+                        Err(e) => note(Err(e)),
+                    }
+                }
+            }
+        }
         first
     }
 
@@ -199,6 +238,7 @@ impl Net {
         self.places.iter().any(|p| p.tokens_symbol.is_some())
             || self.transitions.iter().any(|t| !t.symbols.is_empty())
             || self.arcs.iter().any(|a| a.weight_symbol.is_some())
+            || (self.objects.iter()).any(|o| o.copy_symbols.iter().any(|c| !c.is_empty()))
     }
 
     /// The fields bound to the symbol `name`, for showing where it is used.
@@ -216,6 +256,13 @@ impl Net {
                 .collect(),
             arcs: (0..self.arcs.len())
                 .filter(|&i| is(&self.arcs[i].weight_symbol))
+                .collect(),
+            objects: (0..self.objects.len())
+                .filter(|&i| {
+                    let mut bound = self.objects[i].copy_symbols.iter();
+                    bound.any(|c| c.values().any(|n| n == name))
+                })
+                .map(|i| ObjectId(crate::net::index(i)))
                 .collect(),
         }
     }
@@ -257,6 +304,15 @@ impl Net {
         for arc in &mut self.arcs {
             f(&mut arc.weight_symbol);
         }
+        for bound in self.objects.iter_mut().flat_map(|o| &mut o.copy_symbols) {
+            for (parameter, name) in std::mem::take(bound) {
+                let mut name = Some(name);
+                f(&mut name);
+                if let Some(name) = name {
+                    bound.insert(parameter, name);
+                }
+            }
+        }
         for template in &mut self.templates {
             template.net.each_binding(f);
         }
@@ -270,13 +326,15 @@ pub struct SymbolUses {
     pub transitions: Vec<TransitionId>,
     /// Indices into [`Net::arcs`].
     pub arcs: Vec<usize>,
+    /// Objects whose copies have values bound to it.
+    pub objects: Vec<ObjectId>,
 }
 
 impl SymbolUses {
     /// How many fields use the symbol, counting a node once.
     #[must_use]
     pub fn count(&self) -> usize {
-        self.places.len() + self.transitions.len() + self.arcs.len()
+        self.places.len() + self.transitions.len() + self.arcs.len() + self.objects.len()
     }
 }
 

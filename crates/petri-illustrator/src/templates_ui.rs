@@ -690,9 +690,16 @@ impl App {
         let old = std::mem::replace(&mut t.parameters[parameter].name, name.clone());
         let template_name = t.name.clone();
         for o in templates::instances(document, &template_name) {
-            let values = &mut document.objects[o.0 as usize].values;
-            if let Some(v) = values.remove(&old) {
-                values.insert(name.clone(), v);
+            let object = &mut document.objects[o.0 as usize];
+            for bound in &mut object.copy_symbols {
+                if let Some(symbol) = bound.remove(&old) {
+                    bound.insert(name.clone(), symbol);
+                }
+            }
+            for values in std::iter::once(&mut object.values).chain(&mut object.copies) {
+                if let Some(v) = values.remove(&old) {
+                    values.insert(name.clone(), v);
+                }
             }
         }
     }
@@ -1175,6 +1182,10 @@ impl App {
                 && *n == 0
             {
                 *n = 1;
+            }
+            // A value set here no longer follows a model parameter (see the table of copies).
+            if reset || value != own.clone().unwrap_or_else(|| default.clone()) {
+                crate::copies_ui::set_symbol(&mut self.net, o, &parameter.name, 0, None);
             }
             let values = &mut self.net.objects[o.0 as usize].values;
             if reset {

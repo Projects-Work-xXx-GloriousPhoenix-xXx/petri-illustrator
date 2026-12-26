@@ -5,7 +5,9 @@
 //! so a place shared with something outside a counted object is one place for all the copies,
 //! whichever side it is drawn on.
 
-use petri_core::{Arc, Net, ObjectId, PlaceId, TransitionId};
+use std::collections::HashMap;
+
+use petri_core::{Arc, CopyValues, Element, Net, ObjectId, Parameter, PlaceId, TransitionId};
 
 /// The most nodes a net may have once its copies are written out.
 pub(crate) const MOST_NODES: usize = 200_000;
@@ -57,6 +59,17 @@ impl Origins {
     /// The counted objects node `i` is copied with, outermost first, and their counts.
     pub(crate) fn around(&self, i: usize) -> &[(ObjectId, u32)] {
         &self.around[i]
+    }
+
+    /// Which copy of `object`, from 0, copy `k` of node `i` is in.
+    fn copy_in(&self, i: usize, mut k: usize, object: ObjectId) -> Option<usize> {
+        for &(o, count) in self.around[i].iter().rev() {
+            if o == object {
+                return Some(k % count as usize);
+            }
+            k /= count as usize;
+        }
+        None
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -120,7 +133,17 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         }
     }
     for arc in &net.arcs {
-        join(arc.place, net.transitions[arc.transition.0 as usize].object);
+        let object = net.transitions[arc.transition.0 as usize].object;
+        join(arc.place, object);
+        // Where the copies of the arc go each to a place of its own, each of those is joined.
+        for place in net.other_references(arc.place) {
+            join(place, object);
+        }
+    }
+    for i in 0..net.places.len() {
+        for place in net.other_references(PlaceId(crate::id(i))) {
+            join(place, net.places[i].object);
+        }
     }
 
     let place_counts: Vec<usize> = (net.places.iter().zip(&depth))
@@ -160,30 +183,73 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
             .collect(),
     );
 
+    // What the copies have of their own, by the element it is of.
+    let mut own: HashMap<Element, Vec<(&Parameter, CopyValues)>> = HashMap::new();
+    for i in 0..net.objects.len() {
+        for (parameter, values) in net.copy_values(ObjectId(crate::id(i))) {
+            (own.entry(values.element).or_default()).push((parameter, values));
+        }
+    }
+    // Those of copy `k` of `element`, which is copied as node `i` of `origins` is.
+    let own_values = |element: Element, origins: &Origins, i: usize, k: usize| -> Vec<_> {
+        (own.get(&element).into_iter().flatten())
+            .filter_map(|(parameter, values)| {
+                let copy = origins.copy_in(i, k, values.object)?;
+                Some((parameter.target, (*values.values.get(copy)?)?))
+            })
+            .collect()
+    };
+
     let mut full = Net::new(net.name.clone());
     full.objects.clone_from(&net.objects);
-    for &i in &places.of {
-        let mut place = net.places[i as usize].clone();
+    for (copy, &i) in places.of.iter().enumerate() {
+        let (i, k) = (i as usize, copy - places.first[i as usize]);
+        let mut place = net.places[i].clone();
+        place.copy_references.clear();
+        for (_, value) in own_values(Element::Place(PlaceId(crate::id(i))), &places, i, k) {
+            value.set_place(&mut place);
+        }
         if place.reference.take().is_some() {
             place.initial_tokens = 0;
         }
         full.places.push(place);
     }
-    for &i in &transitions.of {
-        full.transitions.push(net.transitions[i as usize].clone());
+    for (copy, &i) in transitions.of.iter().enumerate() {
+        let (i, k) = (i as usize, copy - transitions.first[i as usize]);
+        let mut transition = net.transitions[i].clone();
+        let element = Element::Transition(TransitionId(crate::id(i)));
+        for (target, value) in own_values(element, &transitions, i, k) {
+            value.set_transition(target, &mut transition);
+        }
+        full.transitions.push(transition);
     }
-    for arc in &net.arcs {
-        let from = transitions.copies(arc.transition.0 as usize);
-        let to = places.copies(net.resolve(arc.place).0 as usize);
-        // The place is copied with the outer ones of the objects the transition is copied with,
-        // so each copy of it goes with as many copies of the transition, one after another.
-        let each = from.len() / to.len().max(1);
-        for (k, t) in from.enumerate() {
-            full.arcs.push(Arc {
+    for (a, arc) in net.arcs.iter().enumerate() {
+        let t = arc.transition.0 as usize;
+        let from = transitions.copies(t);
+        let usual = places.copies(net.resolve_in(arc.place, |_| None).0 as usize);
+        let differ = !net.other_references(arc.place).is_empty()
+            || (net.places[arc.place.0 as usize].reference)
+                .is_some_and(|r| !net.other_references(r).is_empty());
+        for (k, copy) in from.clone().enumerate() {
+            let to = if differ {
+                let place = net.resolve_in(arc.place, |o| transitions.copy_in(t, k, o));
+                places.copies(place.0 as usize)
+            } else {
+                usual.clone()
+            };
+            // The place is copied with the outer ones of the objects the transition is copied
+            // with, so each copy of it goes with as many copies of the transition, one after
+            // another.
+            let each = from.len() / to.len().max(1);
+            let mut arc = Arc {
                 place: PlaceId(crate::id(to.start + k / each.max(1))),
-                transition: TransitionId(crate::id(t)),
+                transition: TransitionId(crate::id(copy)),
                 ..arc.clone()
-            });
+            };
+            for (_, value) in own_values(Element::Arc(a), &transitions, t, k) {
+                value.set_arc(&mut arc);
+            }
+            full.arcs.push(arc);
         }
     }
     Some(Expanded {
@@ -253,6 +319,100 @@ mod tests {
         // The same model with the shared places drawn inside the objects that use them.
         net.objects[bank.0 as usize].count = u32::MAX;
         assert!(expand(&net).is_none());
+    }
+
+    /// Desk ×3 inside a bank ×2: each desk serves at its own speed, takes from the one queue and
+    /// puts into a tray of its own, one of the bank's or one outside it.
+    #[test]
+    fn copies_have_values_and_links_of_their_own() {
+        use petri_core::{Delay, ParameterTarget, ParameterValue, Template};
+        let mut net = Net::new("n");
+        let bank = net.add_object("Bank", 0);
+        let desk = net.add_object("Desk", 0);
+        net.objects[desk.0 as usize].parent = Some(bank);
+        net.objects[bank.0 as usize].count = 2;
+        net.objects[desk.0 as usize].count = 3;
+        let [queue, north, south] = ["Queue", "North", "South"].map(|n| net.add_place(n, 0));
+        net.places[south.0 as usize].object = Some(bank);
+        let free = net.add_place("Free", 1);
+        let input = net.add_place("", 0);
+        let output = net.add_place("", 0);
+        for (role, p) in [(0, free), (1, input), (2, output)] {
+            net.places[p.0 as usize].object = Some(desk);
+            net.places[p.0 as usize].role = Some(role);
+        }
+        net.places[input.0 as usize].reference = Some(queue);
+        net.places[output.0 as usize].reference = Some(north);
+        // A place inside the desk itself is no place to link its copies to.
+        net.places[output.0 as usize].copy_references = vec![None, Some(south), Some(free)];
+        let serve = net.add_transition("Serve", 0);
+        net.transitions[serve.0 as usize].object = Some(desk);
+        net.transitions[serve.0 as usize].role = Some(3);
+        net.add_input(input, serve, 1, "standard");
+        net.add_input(free, serve, 1, "standard");
+        net.add_output(serve, output, 1);
+        let parameter = |name: &str, target| petri_core::Parameter {
+            name: name.to_owned(),
+            target,
+            objects: Vec::new(),
+        };
+        net.templates.push(Template {
+            name: "Desk".to_owned(),
+            parameters: vec![
+                parameter("t", ParameterTarget::Delay { transition: 3 }),
+                parameter("free", ParameterTarget::Tokens { place: 0 }),
+                parameter(
+                    "out",
+                    ParameterTarget::Weight {
+                        place: 2,
+                        transition: 3,
+                        direction: petri_core::Direction::Output,
+                    },
+                ),
+            ],
+            ..Template::default()
+        });
+        let own = |name: &str, value| (name.to_owned(), value);
+        let o = &mut net.objects[desk.0 as usize];
+        o.template = Some("Desk".to_owned());
+        let slow = Delay::Constant { value: 5.0 };
+        o.copies = vec![
+            [own("t", ParameterValue::Delay(slow.clone()))].into(),
+            [own("free", ParameterValue::Tokens(4))].into(),
+            [own("out", ParameterValue::Number(7))].into(),
+            // Past the count: not used.
+            [own("free", ParameterValue::Tokens(9))].into(),
+        ];
+        let registry = petri_core::ArcKindRegistry::with_builtins();
+        net.validate(&registry).unwrap();
+
+        let full = expand(&net).unwrap();
+        // One queue and one North, two Souths, six desks.
+        let all = |p: PlaceId| full.places.copies(p.0 as usize);
+        assert_eq!([queue, north, south].map(|p| all(p).len()), [1, 1, 2]);
+        let slow_ones: Vec<bool> = (full.net.transitions.iter())
+            .map(|t| t.delay == slow)
+            .collect();
+        assert_eq!(slow_ones, [true, false, false, true, false, false]);
+        let tokens: Vec<u64> = (all(free))
+            .map(|p| full.net.places[p].initial_tokens)
+            .collect();
+        assert_eq!(tokens, [1, 4, 1, 1, 4, 1]);
+        let out: Vec<(usize, i64)> = (full.net.arcs.iter())
+            .filter(|a| a.direction == petri_core::Direction::Output)
+            .map(|a| (a.place.0 as usize, a.weight))
+            .collect();
+        let (n, s) = (all(north).start, all(south).start);
+        assert_eq!(out, [(n, 1), (s, 1), (n, 7), (n, 1), (s + 1, 1), (n, 7)]);
+        full.net.validate(&registry).unwrap();
+
+        net.objects[desk.0 as usize].copies[0].insert("out".to_owned(), ParameterValue::Number(-1));
+        assert!(net.validate(&registry).is_err());
+        // As one object it has what it has by itself.
+        net.objects[desk.0 as usize].count = 1;
+        net.validate(&registry).unwrap();
+        let one = expand(&net).unwrap();
+        assert!(one.net.transitions.iter().all(|t| t.delay != slow));
     }
 
     /// A place in the counted object that another object refers to is one for all copies too.

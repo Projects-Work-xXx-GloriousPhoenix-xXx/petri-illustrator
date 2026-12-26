@@ -536,6 +536,8 @@ fn apply(net: &mut Net, nodes: &[Node], target: ParameterTarget, value: Paramete
 /// template that is gone become plain objects. Returns the nodes and objects it removed, so that
 /// a selection can follow.
 pub(crate) fn derive_all(net: &mut Net) -> Removed {
+    // First of the values of parameters, which the instances then take.
+    let _ = net.apply_symbols();
     derive_templates(net);
     let removed = derive_instances(net);
     // Fields bound to symbols take their values last, over the instances' own values. A
@@ -573,6 +575,8 @@ fn derive_instances(net: &mut Net) -> Removed {
             if net.template(&name).is_none() {
                 net.objects[i].template = None;
                 net.objects[i].values.clear();
+                net.objects[i].copies.clear();
+                net.objects[i].copy_symbols.clear();
             } else {
                 let gone = derive(net, object, None);
                 // Objects removed before this one moved it down.
@@ -631,6 +635,8 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
         to.parent = Some(parent);
         to.template.clone_from(&from.template);
         to.values.clone_from(&from.values);
+        to.copies.clone_from(&from.copies);
+        to.copy_symbols.clone_from(&from.copy_symbols);
         objects.insert(object_id(k), o);
     }
 
@@ -748,6 +754,16 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 // the name of the place it stands for.
                 let same = reference.is_some_and(|r| net.place_name(r) == from.name);
                 let place = &mut net.places[t.0 as usize];
+                if !input {
+                    place.copy_references = (from.copy_references.iter())
+                        .map(|own| match counterpart.get(&Node::Place((*own)?))? {
+                            Node::Place(p) => Some(*p),
+                            Node::Transition(_) => None,
+                        })
+                        .collect();
+                } else if reference.is_none() {
+                    place.copy_references.clear();
+                }
                 if same {
                     place.name.clear();
                 } else {
@@ -1359,6 +1375,7 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
             let mut place = net.places[outside.0 as usize].clone();
             place.object = None;
             place.reference = None;
+            place.copy_references.clear();
             place.line = petri_core::LinkLine::default();
             place.role = Some(*next_role);
             place.position = net.places[near.0 as usize].position;
@@ -1370,7 +1387,7 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
         })
     };
     // References to places inside it, fixed once every place has its copy.
-    let mut references: Vec<(PlaceId, PlaceId)> = Vec::new();
+    let mut references: Vec<(PlaceId, PlaceId, PlaceId)> = Vec::new();
     for &n in &mine {
         let home = n.object(net).and_then(|m| copies.get(&m).copied());
         let node_role = if keeps_role(net, n) {
@@ -1387,10 +1404,11 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
                 place.object = home;
                 place.role = node_role;
                 place.reference = None;
+                place.copy_references.clear();
                 place.line = petri_core::LinkLine::default();
                 let at = diagram::place_id(pattern.places.len());
                 match net.places[p.0 as usize].reference {
-                    Some(target) if inside(net, target) => references.push((at, target)),
+                    Some(target) if inside(net, target) => references.push((at, target, p)),
                     Some(target) if home.is_none() => {
                         // A place of its own that stands for a place outside: an input, called
                         // as the reference was (its own name, or its place's).
@@ -1431,10 +1449,16 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
         };
         map.insert(n, copy);
     }
-    for (at, target) in references {
-        if let Some(Node::Place(c)) = map.get(&Node::Place(target)) {
-            pattern.places[at.0 as usize].reference = Some(*c);
-        }
+    for (at, target, from) in references {
+        let inside = |p: PlaceId| match map.get(&Node::Place(p)) {
+            Some(Node::Place(c)) => Some(*c),
+            _ => None,
+        };
+        let place = &mut pattern.places[at.0 as usize];
+        place.reference = inside(target);
+        place.copy_references = (net.places[from.0 as usize].copy_references.iter())
+            .map(|own| own.and_then(inside))
+            .collect();
     }
     let mut carried = Carried::default();
     for arc in &net.arcs {
@@ -1527,6 +1551,7 @@ pub(crate) fn adopt_linked_copies(net: &mut Net) {
                 Node::Place(p) => {
                     let mut place = net.places[p.0 as usize].clone();
                     place.object = None;
+                    place.copy_references.clear();
                     place.line = petri_core::LinkLine::default();
                     if let Some(r) = place.reference
                         && Node::Place(r).object(net) != Some(first)
@@ -1600,6 +1625,8 @@ pub(crate) fn remove_template(net: &mut Net, index: usize) {
             if object.template.as_deref() == Some(name.as_str()) {
                 object.template = None;
                 object.values.clear();
+                object.copies.clear();
+                object.copy_symbols.clear();
             }
         }
     }
@@ -1632,6 +1659,8 @@ pub(crate) fn unlink(net: &mut Net, object: ObjectId) {
     if let Some(o) = net.objects.get_mut(object.0 as usize) {
         o.template = None;
         o.values.clear();
+        o.copies.clear();
+        o.copy_symbols.clear();
     }
 }
 

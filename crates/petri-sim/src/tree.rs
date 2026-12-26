@@ -8,7 +8,7 @@
 //! - Without inhibitor arcs and priorities, a place that can get any number of tokens gets
 //!   [`OMEGA`] of them (Karp and Miller), and the tree is finite. With them that rule does not
 //!   hold, so the markings are written out one by one.
-//! - The copies of a counted object are alike: markings that differ only in which copy is which
+//! - The copies of a counted object are alike unless they have values or links of their own: markings that differ only in which copy is which
 //!   are one, and so are the firings of copies in the same state.
 //! - With priorities, a transition does not fire where the more preferred ones, which start
 //!   before it, take the tokens it needs.
@@ -397,7 +397,8 @@ fn copies_of(net: &Net, places: &Origins) -> Vec<(ObjectId, Vec<Copies>)> {
     let count = |o: ObjectId| net.objects[o.0 as usize].count as usize;
     let mut objects: Vec<(usize, ObjectId)> = (0..net.objects.len())
         .map(|i| ObjectId(id(i)))
-        .filter(|&o| count(o) > 1)
+        // Copies that differ do not stand for each other.
+        .filter(|&o| count(o) > 1 && !net.copies_differ(o))
         .map(|o| (net.ancestors(o).len(), o))
         .collect();
     objects.sort_by_key(|&(depth, _)| std::cmp::Reverse(depth));
@@ -547,6 +548,28 @@ mod tests {
         assert_eq!(whole.nodes[1].by, Some((TransitionId(0), 200)));
         let on = whole.tokens(1, PlaceId(0));
         assert_eq!((on.len(), on.iter().sum::<u64>()), (200, 199));
+    }
+
+    /// Two machines, the second with another place to go to: which one went matters.
+    #[test]
+    fn copies_that_differ_are_told_apart() {
+        let mut net = Net::new("n");
+        let o = net.add_object("Machine", 0);
+        net.objects[0].count = 2;
+        let [a, b] = ["A", "B"].map(|n| net.add_place(n, 0));
+        let ready = net.add_place("ready", 1);
+        let done = net.add_place("", 0);
+        let t = net.add_transition("t", 0);
+        for p in [ready, done] {
+            net.places[p.0 as usize].object = Some(o);
+        }
+        net.transitions[t.0 as usize].object = Some(o);
+        net.places[done.0 as usize].reference = Some(a);
+        net.add_input(ready, t, 1, "standard");
+        net.add_output(t, done, 1);
+        assert_eq!(states(&tree(&net, false, 100)), 3);
+        net.places[done.0 as usize].copy_references = vec![None, Some(b)];
+        assert_eq!(states(&tree(&net, false, 100)), 4);
     }
 
     /// Two halls of two machines: a hall has 0, 1 or 2 on, and the halls are alike.

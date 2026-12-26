@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArcKindRegistry, Error, Rgb, Symbol, TransitionSymbols};
+use crate::{ArcKindRegistry, Element, Error, Rgb, Symbol, TransitionSymbols};
 
 /// Index of a place in its [`Net`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -30,7 +30,8 @@ pub struct PetriObject {
     /// counts, not the objects around it.
     #[serde(default)]
     pub priority: i64,
-    /// How many of this object there are, all alike: a run has as many copies of it, each with
+    /// How many of this object there are, alike but for `copies` and
+    /// [`Place::copy_references`]: a run has as many copies of it, each with
     /// its own tokens and its own random delays. What it shares with places outside it is one
     /// for all the copies. Inside another counted object, as many in each copy of that.
     #[serde(default = "one_object", skip_serializing_if = "is_one_object")]
@@ -53,6 +54,14 @@ pub struct PetriObject {
     /// without a value here has the template's value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, ParameterValue>,
+    /// For a counted instance: the values its copies have of their own, over `values`, by copy.
+    /// Copies past the end of the list have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<BTreeMap<String, ParameterValue>>,
+    /// The symbols the numbers in those values are bound to (see [`Net::apply_symbols`]), by
+    /// copy and parameter; of the first copy, those of `values`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copy_symbols: Vec<BTreeMap<String, String>>,
     /// For an instance: how far its template's layout is turned, in degrees, clockwise on the
     /// screen. Not used by the firing rules.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -372,6 +381,11 @@ pub struct Place {
     /// another object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<PlaceId>,
+    /// For a reference place in a counted object: the places it stands for in the copies of the
+    /// innermost one around it, by copy; `None`, or no entry, for a copy where it stands for
+    /// `reference`. See [`Net::resolve_in`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copy_references: Vec<Option<PlaceId>>,
     /// For a reference place: how its link is drawn.
     #[serde(default, skip_serializing_if = "LinkLine::is_empty")]
     pub line: LinkLine,
@@ -824,6 +838,7 @@ impl Net {
             label: LabelPosition::Auto,
             object: None,
             reference: None,
+            copy_references: Vec::new(),
             line: LinkLine::default(),
             role: None,
             tokens_symbol: None,
@@ -898,6 +913,13 @@ impl Net {
                 Some(r) if *r > id => r.0 -= 1,
                 _ => {}
             }
+            for own in &mut place.copy_references {
+                match own {
+                    Some(r) if *r == id => *own = None,
+                    Some(r) if *r > id => r.0 -= 1,
+                    _ => {}
+                }
+            }
             match &mut place.line.to {
                 Some(r) if *r == id => place.line = LinkLine::default(),
                 Some(r) if *r > id => r.0 -= 1,
@@ -919,6 +941,8 @@ impl Net {
             collapsed: false,
             template: None,
             values: BTreeMap::new(),
+            copies: Vec::new(),
+            copy_symbols: Vec::new(),
             rotation: 0.0,
             folded_offset: None,
             folded_size: None,
@@ -1251,7 +1275,11 @@ impl Net {
                     return Err(Error::BadReference(id));
                 }
             }
+            if (place.copy_references.iter().flatten()).any(|r| r.0 as usize >= self.places.len()) {
+                return Err(Error::BadReference(id));
+            }
         }
+        self.validate_copies(registry)?;
         for t in &self.transitions {
             if let Some(o) = t.object
                 && o.0 as usize >= self.objects.len()
@@ -1276,6 +1304,37 @@ impl Net {
                     kind: arc.kind.clone(),
                     weight: arc.weight,
                 });
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks the values that copies have of their own.
+    fn validate_copies(&self, registry: &ArcKindRegistry) -> Result<(), Error> {
+        for i in 0..self.objects.len() {
+            for (_, own) in self.copy_values(ObjectId(index(i))) {
+                for value in own.values.into_iter().flatten() {
+                    match (own.element, value) {
+                        (Element::Transition(t), ParameterValue::Delay(d)) if !d.is_valid() => {
+                            return Err(Error::InvalidDelay(t));
+                        }
+                        (Element::Transition(t), ParameterValue::Channels(Some(0))) => {
+                            return Err(Error::NoChannels(t));
+                        }
+                        (Element::Arc(a), &ParameterValue::Number(weight)) => {
+                            let arc = &self.arcs[a];
+                            let signed = arc.direction == Direction::Input
+                                && (registry.get(&arc.kind)).is_some_and(|k| k.signed_weight());
+                            if weight == 0 || (weight < 0 && !signed) {
+                                return Err(Error::InvalidWeight {
+                                    kind: arc.kind.clone(),
+                                    weight,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
         Ok(())
