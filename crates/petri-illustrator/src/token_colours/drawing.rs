@@ -17,6 +17,18 @@ pub(super) fn color_of(colours: &[TokenColour], name: &str) -> Rgb {
     (colours.iter().find(|c| c.name == name)).map_or(Rgb([0x80; 3]), |c| c.color)
 }
 
+/// What is said of each colour, in the order of the model's list.
+pub(super) fn in_order<T: Copy>(
+    of: &std::collections::BTreeMap<String, T>,
+    colours: &[TokenColour],
+) -> Vec<(Rgb, T)> {
+    let mut all: Vec<(&String, T)> = of.iter().map(|(name, &value)| (name, value)).collect();
+    all.sort_by_key(|(name, _)| colours.iter().position(|c| c.name == **name));
+    (all.into_iter())
+        .map(|(name, value)| (color_of(colours, name), value))
+        .collect()
+}
+
 /// One token. A coloured one has a thin outline, so that it is seen on any background.
 pub(crate) fn paint_dot(
     painter: &egui::Painter,
@@ -161,6 +173,16 @@ pub(crate) struct Part {
     of: Of,
 }
 
+#[cfg(test)]
+impl Part {
+    pub(super) fn color(&self) -> Option<Rgb> {
+        match self.of {
+            Of::Colour(color) => color,
+            Of::Any => None,
+        }
+    }
+}
+
 /// What the label of `arc` shows, if it is about more than plain tokens.
 pub(crate) fn arc_parts(arc: &Arc, colours: &[TokenColour]) -> Vec<Part> {
     if arc.colours.is_empty() {
@@ -181,8 +203,8 @@ pub(crate) fn arc_parts(arc: &Arc, colours: &[TokenColour]) -> Vec<Part> {
     } else if arc.weight != 0 {
         parts.push(part(arc.weight, Of::Colour(None)));
     }
-    let of = arc.colours.of.iter();
-    parts.extend(of.map(|(name, &w)| part(w, Of::Colour(Some(color_of(colours, name))))));
+    let of = in_order(&arc.colours.of, colours).into_iter();
+    parts.extend(of.map(|(color, w)| part(w, Of::Colour(Some(color)))));
     parts
 }
 
@@ -208,7 +230,7 @@ pub(crate) fn draw_arc_tokens(
 const DOT: f32 = 0.36;
 
 /// The room between a number and its dot, and between two parts.
-const NEAR: f32 = 0.12;
+const NEAR: f32 = 0.28;
 const APART: f32 = 0.45;
 
 fn row_width(painter: &egui::Painter, parts: &[Part], size: f32) -> f32 {

@@ -190,8 +190,9 @@ impl App {
             color: None,
             tokens: place.initial_tokens,
         }];
-        dots.extend(place.coloured.iter().map(|(name, &tokens)| Dot {
-            color: Some(drawing::color_of(colours, name)),
+        let coloured = drawing::in_order(&place.coloured, colours).into_iter();
+        dots.extend(coloured.map(|(color, tokens)| Dot {
+            color: Some(color),
             tokens,
         }));
         dots

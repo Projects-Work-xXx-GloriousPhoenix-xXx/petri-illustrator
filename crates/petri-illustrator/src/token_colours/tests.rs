@@ -60,6 +60,12 @@ fn what_an_arc_takes_is_chosen_from_the_list_and_keeps_its_number() {
     assert_eq!((of(arc), arc.colours.is_empty()), (Of::Plain, true));
 }
 
+fn net_order(parts: &[super::drawing::Part], colours: &[TokenColour]) {
+    let shown: Vec<_> = parts.iter().map(super::drawing::Part::color).collect();
+    let list: Vec<_> = colours.iter().map(|c| Some(c.color)).collect();
+    assert_eq!(shown, list);
+}
+
 #[test]
 fn the_label_of_an_arc_shows_the_colours_and_not_ones() {
     let net = shop();
@@ -71,7 +77,9 @@ fn the_label_of_an_arc_shows_the_colours_and_not_ones() {
     arc.colours.of = [("blue".into(), 2), ("red".into(), 1)].into();
     assert_eq!(arc_parts(&arc, &net.colours).len(), 3);
     arc.weight = 0;
-    assert_eq!(arc_parts(&arc, &net.colours).len(), 2);
+    // In the order of the list, not of the names.
+    let red_first = arc_parts(&arc, &net.colours);
+    net_order(&red_first, &net.colours);
 }
 
 #[test]
