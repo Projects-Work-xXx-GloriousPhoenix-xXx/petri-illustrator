@@ -134,14 +134,15 @@ impl Choices {
         (text.size().x.ceil() + around + 2.0).min(MOST)
     }
 
-    /// The left side of a comparison, its name in a box `width` wide, or as wide as
-    /// it needs.
+    /// A side of a comparison, its name in a box `width` wide, or as wide as it needs; `time`:
+    /// whether it may be the time.
     pub(super) fn pick(
         &self,
         ui: &mut egui::Ui,
         salt: egui::Id,
         side: &mut Measure,
         width: Option<f32>,
+        time: bool,
     ) {
         field(ui, |ui| {
             if let Some(width) = width {
@@ -153,54 +154,14 @@ impl Choices {
                 .truncate()
                 .selected_text(self.name(side.what))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut side.what, Quantity::Time, tr("Time"));
+                    if time {
+                        ui.selectable_value(&mut side.what, Quantity::Time, tr("Time"));
+                    }
                     self.nodes(ui, &mut side.what);
                 })
                 .response
                 .on_hover_text(self.name(side.what));
         });
         self.colour(ui, salt, side);
-    }
-
-    /// The right side, if it is not a number; while it is one, only the arrow of the list.
-    pub(super) fn pick_other(
-        &self,
-        ui: &mut egui::Ui,
-        salt: egui::Id,
-        than: &mut Option<Measure>,
-        width: Option<f32>,
-    ) {
-        let now = than.as_ref().map(|side| side.what);
-        let mut what = now.unwrap_or_default();
-        let mut number = false;
-        field(ui, |ui| {
-            if let Some(width) = width.filter(|_| now.is_some()) {
-                ui.set_max_width(width);
-            }
-            let list = dropdown(salt).height(LIST).truncate();
-            let list = match now {
-                Some(what) => list
-                    .width(width.unwrap_or(NAME))
-                    .selected_text(self.name(what)),
-                None => list.width(16.0).selected_text(""),
-            };
-            let shown = list.show_ui(ui, |ui| {
-                number = ui.selectable_label(now.is_none(), tr("A number")).clicked();
-                self.nodes(ui, &mut what);
-            });
-            shown.response.on_hover_text(match now {
-                Some(what) => self.name(what),
-                None => tr("Compare with another place or transition, not with a number").into(),
-            });
-        });
-        if number {
-            *than = None;
-        } else if what != now.unwrap_or_default() {
-            than.get_or_insert_default().what = what;
-        }
-        // One just chosen gets its colour in the next frame, when the row has room for it.
-        if let Some(side) = than.as_mut().filter(|_| now.is_some()) {
-            self.colour(ui, salt, side);
-        }
     }
 }

@@ -1034,7 +1034,7 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("{name}: in progress", "{name}: триває"),
     ("Firings in progress", "Поточні спрацювання"),
     ("Ended firings", "Завершені спрацювання"),
-    ("A number", "Число"),
+    ("Compare with a number", "Порівняти з числом"),
     ("True now", "Зараз справджується"),
     ("Not true now", "Зараз не справджується"),
     ("+ Condition", "+ Умова"),

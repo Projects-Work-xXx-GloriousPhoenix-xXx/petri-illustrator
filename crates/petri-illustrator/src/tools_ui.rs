@@ -19,7 +19,7 @@ pub(crate) use lists::{flush_list, list_row, quiet_button, row_icons, section_he
 pub(crate) use paint::{
     PaintFn, paint_arc, paint_arrange, paint_bookmark, paint_cross, paint_home, paint_object,
     paint_pause, paint_place, paint_plus, paint_reset, paint_run, paint_select, paint_step,
-    paint_transition, paint_warning, paint_zoom,
+    paint_swap, paint_transition, paint_warning, paint_zoom,
 };
 pub(crate) use segments::{action_button, check, dropdown, field, number, quiet_icon};
 

@@ -8,8 +8,8 @@ mod choices;
 use choices::Choices;
 
 use crate::tools_ui::{
-    action_button, dropdown, field, number, paint_cross, paint_step, quiet_button, quiet_icon,
-    section_heading,
+    action_button, dropdown, field, number, paint_cross, paint_step, paint_swap, quiet_button,
+    quiet_icon, section_heading,
 };
 
 /// `condition` with reference places replaced by the places they stand for.
@@ -57,6 +57,17 @@ fn amount(ui: &mut egui::Ui, test: &mut Test) {
     number(ui, value);
 }
 
+/// The button that puts another place or transition in place of the number, or a number back.
+fn swap(ui: &mut egui::Ui, two: bool) -> bool {
+    let hint = if two {
+        tr("Compare with a number")
+    } else {
+        tr("Compare with another place or transition, not with a number")
+    };
+    let button = quiet_icon(ui, paint_swap, hint);
+    button.on_hover_text(hint).clicked()
+}
+
 /// The rows of `group`; `value` gives the quantities in a run.
 fn rows(
     ui: &mut egui::Ui,
@@ -71,15 +82,13 @@ fn rows(
         let on = value.map(|value| condition.holds(value));
         match condition {
             Condition::Test(test) => {
-                // As the row was when it began: a choice made in it shows from the next frame on,
-                // so that no list is drawn twice.
                 let two = test.than.is_some();
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     lamp(ui, on);
                     let left = two.then(|| choices.width(ui, &test.left));
                     let right = test.than.as_ref().map(|side| choices.width(ui, side));
-                    choices.pick(ui, salt.with("what"), &mut test.left, left);
+                    choices.pick(ui, salt.with("what"), &mut test.left, left, true);
                     field(ui, |ui| {
                         dropdown(salt.with("sign"))
                             .width(40.0)
@@ -90,14 +99,16 @@ fn rows(
                                 }
                             });
                     });
-                    if test.left.what == Quantity::Time {
-                        test.than = None;
-                    }
-                    if !two {
+                    if let Some(side) = &mut test.than {
+                        choices.pick(ui, salt.with("than"), side, right, false);
+                    } else {
                         amount(ui, test);
                     }
-                    if test.left.what != Quantity::Time {
-                        choices.pick_other(ui, salt.with("than"), &mut test.than, right);
+                    if test.left.what == Quantity::Time {
+                        // The time is compared with a number only.
+                        test.than = None;
+                    } else if swap(ui, two) {
+                        test.than = (!two).then(Measure::default);
                     }
                     if quiet_icon(ui, paint_cross, tr("Remove")).clicked() {
                         gone = Some(i);
@@ -342,9 +353,11 @@ mod tests {
         let far = egui::pos2(900.0, 900.0);
         let shown = click(&mut net, far);
         let number = shown.iter().find(|(text, _)| text == "77").unwrap().1;
-        // The arrow has no text: it is to the right of the number.
-        let list = click(&mut net, number + Vec2::new(40.0, 0.0));
-        assert!(list.iter().any(|(text, _)| text == "A number"), "{list:?}");
+        // The button has no text: it is to the right of the number.
+        let row = click(&mut net, number + Vec2::new(38.0, 0.0));
+        assert!(row.iter().all(|(text, _)| text != "77"), "{row:?}");
+        let side = row.iter().find(|(text, _)| text == "Choose…").unwrap().1;
+        let list = click(&mut net, side);
         let place = list.iter().rfind(|(text, _)| text == "P").unwrap().1;
         click(&mut net, place);
         let Condition::Test(test) = &net.stop_when.of[0] else {
