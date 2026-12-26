@@ -151,7 +151,7 @@ fn spread(places: &[Rect], sizes: &[Vec2], loose: &[bool], axis: usize) -> Vec<f
         let edges = (a.min[axis] - b.min[axis])
             .abs()
             .min((a.max[axis] - b.max[axis]).abs());
-        off.min(edges) <= (least * 0.3).max(GRID)
+        off.min(edges) <= (least * 0.25).max(GRID)
     };
     let mut lines: Vec<Vec<usize>> = Vec::new();
     for i in order {
@@ -231,6 +231,23 @@ fn spread(places: &[Rect], sizes: &[Vec2], loose: &[bool], axis: usize) -> Vec<f
     middles
 }
 
+/// The middles of boxes of these `sizes` put in columns and rows (these may be fractions): each
+/// column as wide as its widest box, boxes in one row in line.
+pub(crate) fn in_columns(cells: &[(usize, f32)], sizes: &[Vec2]) -> Vec<Pos2> {
+    // Far more to the side than down: only boxes of one column keep apart downwards. Rows a third
+    // of a step from each other or nearer are in line.
+    let places: Vec<Rect> = (cells.iter())
+        .map(|&(column, row)| {
+            #[allow(clippy::cast_precision_loss)]
+            let at = Pos2::new(column as f32 * 1.0e5, row * 3.0 * GRID);
+            Rect::from_center_size(at, Vec2::splat(1.0))
+        })
+        .collect();
+    let loose = vec![false; cells.len()];
+    let [x, y] = [0, 1].map(|axis| spread(&places, sizes, &loose, axis));
+    x.into_iter().zip(y).map(|(x, y)| Pos2::new(x, y)).collect()
+}
+
 /// Lays the nodes out in the view of the net as in `from`, which shows the objects, less the
 /// empty strips across the whole drawing that parted them. So each object keeps its shape, and
 /// what was in line stays in line.
@@ -288,7 +305,7 @@ mod tests {
         for row in 0..2_u8 {
             for column in 0..3_u8 {
                 let x = 600.0 * f32::from(column);
-                let y = 500.0 * f32::from(row) + 20.0 * f32::from(column);
+                let y = 500.0 * f32::from(row) + 20.0 * f32::from(column % 2);
                 let t = add_transition(&mut net, Pos2::new(x, y));
                 let p = add_place(&mut net, Pos2::new(x + 100.0, y));
                 let o = make_object(&mut net, &[t, p]);
