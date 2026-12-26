@@ -136,33 +136,42 @@ pub(crate) fn draw_place_tokens(
             let at = center + Vec2::new(x, 6.5) * tf.view.zoom;
             paint_dot(painter, at, tf.scale(2.2), dot.color, ink);
         }
-        let font = FontId::proportional(tf.scale(11.0).clamp(6.0, 26.0));
         let at = center - Vec2::new(0.0, 3.5) * tf.view.zoom;
         let text = crate::numbers::compact(total);
+        let size = match text.chars().count() {
+            0..=4 => 11.0,
+            5 => 9.0,
+            _ => 8.0,
+        };
+        let font = FontId::proportional(tf.scale(size).clamp(6.0, 26.0));
         painter.text(at, Align2::CENTER_CENTER, text, font, ink);
         return;
     }
     let (size, line, room) = match dots.len() {
-        1 => (11.0, 0.0, 33.0),
-        2 => (9.5, 10.0, 31.0),
-        _ => (8.0, 8.5, 28.0),
+        1 => (11.0, 0.0, 30.0),
+        2 => (9.5, 10.0, 29.0),
+        _ => (8.0, 8.5, 27.0),
     };
     #[allow(clippy::cast_precision_loss)]
     let first = -line * (dots.len() - 1) as f32 / 2.0;
-    for (i, dot) in dots.iter().enumerate() {
+    let rows: Vec<[Part; 1]> = (dots.iter())
+        .map(|dot| {
+            let tokens = crate::numbers::compact(dot.tokens);
+            let of = Of::Colour(dot.color);
+            [Part { tokens, of }]
+        })
+        .collect();
+    // Long text is made smaller, to stay inside the circle, all lines alike.
+    let size = tf.scale(size);
+    let widest = (rows.iter())
+        .map(|row| row_width(painter, row, size))
+        .fold(1.0, f32::max);
+    let size = size * (tf.scale(room) / widest).min(1.0);
+    for (i, row) in rows.iter().enumerate() {
         #[allow(clippy::cast_precision_loss)]
         let y = first + line * i as f32;
         let at = center + Vec2::new(0.0, y) * tf.view.zoom;
-        let part = Part {
-            tokens: crate::numbers::compact(dot.tokens),
-            of: Of::Colour(dot.color),
-        };
-        // Long text is made smaller, to stay inside the circle.
-        let size = tf.scale(size);
-        let parts = [part];
-        let width = row_width(painter, &parts, size);
-        let size = size * (tf.scale(room) / width).min(1.0);
-        draw_parts(painter, at, &parts, size, ink, &[]);
+        draw_parts(painter, at, row, size, ink, &[]);
     }
 }
 
