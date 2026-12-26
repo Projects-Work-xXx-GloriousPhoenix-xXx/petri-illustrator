@@ -175,7 +175,7 @@ async function showEditor(id) {
       <div class="row">
         <label>Рівень<input name="level" pattern="[A-Z]" maxlength="1" placeholder="B"><small>Одна велика латинська літера</small></label>
         <label>Номер<input name="number" type="number" min="1" step="1" placeholder="12"></label>
-        <label>Інша позначка<input name="label" placeholder="Лаб. 5, завд. 1"><small>Замість рівня з номером</small></label>
+        <label>Інша позначка<input name="label" placeholder="5.1"><small>Замість рівня з номером: лабораторна, крапка, завдання</small></label>
       </div>
       <label id="tickets">Білети<input name="tickets" placeholder="3.1, 40.2">
         <small>Де трапляється задача: номер білета, крапка, номер завдання в ньому</small></label>

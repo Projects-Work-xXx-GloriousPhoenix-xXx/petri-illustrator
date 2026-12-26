@@ -73,8 +73,15 @@ function markdown(source) {
   return out.join("\n");
 }
 
-// "B11" of the level and the number, or a mark of another form.
-const markOf = (t) => t.label || `${t.level}${t.number ?? ""}`;
+// A lab task's own two numbers, however its mark is written: "5.1", "Лаб. 5, завд. 1".
+const labNumbers = (t) => (t.section === "labs" && t.label.match(/^\D*(\d+)\D+(\d+)\D*$/)?.slice(1)) || null;
+// "B11" of the level and the number, "5.1" of a lab task, or a mark of another form.
+const markOf = (t) => labNumbers(t)?.join(".") || t.label || `${t.level}${t.number ?? ""}`;
+function markHtml(t) {
+  const mark = markOf(t), lab = labNumbers(t);
+  const words = lab ? ` title="Лабораторна ${lab[0]}, завдання ${lab[1]}"` : "";
+  return mark ? `<span class="label"${words}>${escapeHtml(mark)}</span>` : "";
+}
 const several = (t) => t.solutions.length > 1;
 const ticketOf = (place) => Number(place.split(".")[0]);
 const byTicket = (a, b) => ticketOf(a) - ticketOf(b) || a.localeCompare(b);
@@ -132,15 +139,14 @@ async function showList(section) {
     const q = search.value.trim().toLowerCase();
     const shown = tasks.filter((t) =>
       groups.every((g) => !g.chosen.size || g.of(t).some((v) => g.chosen.has(v))) &&
-      (!q || [t.title, markOf(t), t.condition, ...t.tags, ...t.solutions.map((s) => s.name)].join(" ").toLowerCase().includes(q)));
+      (!q || [t.title, markOf(t), t.label, t.condition, ...t.tags, ...t.solutions.map((s) => s.name)].join(" ").toLowerCase().includes(q)));
     list.innerHTML = shown.map((t) => {
       const [first] = t.solutions;
       const picture = first && first.pictures[0];
-      const mark = markOf(t);
       return `<li><a class="card" href="#/${encodeURIComponent(t.id)}">
         <span class="thumb">${picture ? `<img src="${escapeHtml(first.file(picture.file))}" alt="" loading="lazy">` : ""}</span>
         <span class="card-text">
-          <span class="card-head">${mark ? `<span class="label">${escapeHtml(mark)}</span>` : ""}<span class="muted">${solutionsText(t)}</span></span>
+          <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
           <span class="card-title">${escapeHtml(t.title)}</span>
           ${t.tickets.length ? `<span class="muted">${ticketsText(t)}</span>` : ""}
           <span class="muted">${t.tags.map(escapeHtml).join(" · ")}</span>
@@ -192,7 +198,6 @@ async function showTask(id, chosen) {
   if (!t) throw new Error(`немає задачі «${id}»`);
   document.title = `${t.title} — Бібліотека розв'язків`;
   const section = sectionOf(t);
-  const mark = markOf(t);
   const at = Math.min(Math.max(Number(chosen) || 1, 1), t.solutions.length) - 1;
   const solution = t.solutions[at];
   const tabs = several(t) ? `
@@ -204,7 +209,7 @@ async function showTask(id, chosen) {
     <div class="about">
       <p class="crumbs"><a href="#/${section.id}">← ${escapeHtml(section.title)}</a>
         ${session.get() ? `<a href="#/edit/${encodeURIComponent(id)}">Змінити</a>` : ""}</p>
-      ${mark ? `<span class="label">${escapeHtml(mark)}</span>` : ""}
+      ${markHtml(t)}
       <h1>${escapeHtml(t.title)}</h1>
       ${t.tickets.length ? `<p class="muted">${ticketsText(t)}</p>` : ""}
       <p class="muted">${t.tags.map(escapeHtml).join(" · ")}</p>
