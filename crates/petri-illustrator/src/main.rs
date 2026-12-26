@@ -25,6 +25,7 @@ mod mcp_script;
 mod mcp_tools;
 mod new_ui;
 mod numbers;
+mod positions_ui;
 mod properties_ui;
 mod repeats;
 mod repeats_ui;

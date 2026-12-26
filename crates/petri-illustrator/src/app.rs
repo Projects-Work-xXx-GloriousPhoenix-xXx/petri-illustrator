@@ -1767,6 +1767,7 @@ impl App {
                     view_label_picker(ui, view, &mut place.label, &mut place.layouts);
                     ui.end_row();
                 });
+                self.node_position(ui, Node::Place(id));
                 self.node_arc_colors(ui, Node::Place(id));
                 ui.add_space(6.0);
                 if in_objects {
@@ -1882,6 +1883,7 @@ impl App {
                     }
                     ui.end_row();
                 });
+                self.node_position(ui, Node::Transition(id));
                 self.node_arc_colors(ui, Node::Transition(id));
                 ui.add_space(6.0);
                 ui.button(tr("Delete transition")).clicked()
@@ -2124,8 +2126,12 @@ impl App {
         let Some(arc) = self.net.arcs.get(index) else {
             return;
         };
+        let mut points = diagram::bends(&self.net, arc);
+        let bent = !points.is_empty();
+        if crate::positions_ui::bends(ui, &mut points) {
+            diagram::set_bends(&mut self.net, index, &points);
+        }
         ui.add_space(6.0);
-        let bent = !diagram::bends(&self.net, arc).is_empty();
         if ui
             .add_enabled(bent, egui::Button::new(tr("Straighten")))
             .on_hover_text(tr("Take out all bends"))
@@ -2182,6 +2188,11 @@ impl App {
         let mut delete = false;
         let view = self.net.view;
         let route = self.net.places[reference.0 as usize].line.route_mut(view);
+        let mut points: Vec<egui::Pos2> = route.bends.iter().map(|&b| b.into()).collect();
+        if crate::positions_ui::bends(ui, &mut points) {
+            route.bends = points.into_iter().map(Into::into).collect();
+        }
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             if (ui.add_enabled(!route.bends.is_empty(), egui::Button::new(tr("Straighten"))))
                 .on_hover_text(tr("Take out all bends"))

@@ -17,7 +17,8 @@ use crate::links::{Drawing, Handle, Hopped, Line, Port};
 const GRID: f32 = 20.0;
 /// The radius of the dot where lines cross, if crossings are drawn so.
 const CROSSING_DOT: f32 = 4.0;
-const SNAP: f32 = 10.0;
+/// What is dragged goes by steps of this.
+pub(crate) const SNAP: f32 = 10.0;
 pub(crate) const MIN_ZOOM: f32 = 0.2;
 const MAX_ZOOM: f32 = 5.0;
 /// How close the pointer must be to pick a node or an arc, in screen pixels.

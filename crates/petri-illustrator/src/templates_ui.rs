@@ -963,6 +963,10 @@ impl App {
                     self.instance_shared(ui, o, p);
                 }
                 self.instance_label(ui, o, n);
+                // In the views of the objects it is where its template has it.
+                if self.net.view == petri_core::View::Net {
+                    self.node_position(ui, n);
+                }
                 self.node_arc_colors(ui, n);
             }
             Selection::Object(_) | Selection::Link(_) => {}
