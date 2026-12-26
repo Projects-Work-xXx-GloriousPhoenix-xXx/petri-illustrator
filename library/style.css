@@ -1,5 +1,6 @@
 /* The colours of Petri Illustrator: panels, and a canvas with its grid. */
 :root {
+  --page: #ececec;
   --canvas: #ffffff;
   --grid: #f1f1f1;
   --panel: #f8f8f8;
@@ -20,6 +21,7 @@
   color: var(--text);
 }
 :root[data-theme="dark"] {
+  --page: #121212;
   --canvas: #0a0a0a;
   --grid: #171717;
   --panel: #1b1b1b;
@@ -37,8 +39,9 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }
-body, .thumb, .canvas {
+body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: var(--page); }
+/* The grid is the sign of a drawing: only under the pictures. */
+.thumb, .canvas {
   background: linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 20px 20px,
     linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 20px 20px, var(--canvas);
 }
