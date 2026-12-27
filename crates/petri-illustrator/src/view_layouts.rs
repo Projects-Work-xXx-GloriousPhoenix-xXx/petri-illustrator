@@ -57,6 +57,16 @@ pub(crate) fn take(net: &mut Net, view: View) -> bool {
             .map(|a| Node::Place(a.place).position(&from) - at_transition(&from, a))
             .collect();
         lay_net(net, &from);
+        // The copies of objects ×N go beside each other again.
+        for p in &mut net.places {
+            p.layouts.copies.clear();
+        }
+        for t in &mut net.transitions {
+            t.layouts.copies.clear();
+        }
+        for arc in &mut net.arcs {
+            arc.bends.copies.clear();
+        }
         for (i, before) in before.into_iter().enumerate() {
             let kept = (apart(net, &net.arcs[i]) - before).length() < 0.01;
             let bends = &mut net.arcs[i].bends;

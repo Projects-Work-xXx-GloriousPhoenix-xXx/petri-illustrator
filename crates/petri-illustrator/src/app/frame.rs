@@ -4,7 +4,7 @@ use super::{
     App, CROSSING_SIZE_KEY, CROSSINGS_KEY, EXACT_MOVES_KEY, EXPORT_CROSSINGS_KEY,
     EXPORT_LANGUAGE_KEY, EXPORT_LINK_CROSSINGS_KEY, LANGUAGE_KEY, LIBRARY_KEY,
     LINK_CROSSING_SIZE_KEY, LINK_CROSSINGS_KEY, Mode, Pending, RECENT_KEY, SHOW_LINKS_KEY,
-    SHOW_ZERO_KEY, THEME_KEY,
+    SHOW_ZERO_KEY, THEME_KEY, Tool,
 };
 use crate::i18n;
 use crate::i18n::trf;
@@ -16,7 +16,11 @@ impl App {
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-        if self.mode == Mode::Edit {
+        if !self.can_draw() {
+            self.tool = Tool::Select;
+            self.arc_from = None;
+        }
+        if self.mode == Mode::Edit && self.can_draw() {
             // The buttons with the same gap on both sides: the panel's width is theirs, the two
             // margins, and the separator line at its right edge.
             let gap = crate::tools_ui::RAIL_GAP;
@@ -35,7 +39,7 @@ impl App {
         }
         // The side panels keep the same margin at the top as at the sides.
         let side = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(8));
-        if self.shows_objects() {
+        if self.shows_templates_panel() {
             egui::Panel::left("templates")
                 .resizable(true)
                 .frame(side)

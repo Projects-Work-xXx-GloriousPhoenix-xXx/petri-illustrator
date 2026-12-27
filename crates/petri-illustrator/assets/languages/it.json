@@ -1,5 +1,8 @@
 {
   "texts": {
+    "The Folded view only shows the model: draw in the Objects view.": "La vista compressa mostra soltanto il modello: disegni nella vista Oggetti.",
+    "Here the copies of objects ×N can be moved, renamed and coloured. The net itself is changed in the Objects view.": "Qui le copie degli oggetti ×N si possono spostare, rinominare e colorare. La rete stessa si modifica nella vista Oggetti.",
+    "Started anew: the Petri net view runs every copy as nodes of its own.": "Ricominciato: nella vista della rete di Petri ogni copia ha nodi propri.",
     "Select": "Selezione",
     "Place": "Posto",
     "Transition": "Transizione",

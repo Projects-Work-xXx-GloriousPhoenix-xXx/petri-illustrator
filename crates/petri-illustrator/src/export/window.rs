@@ -325,7 +325,10 @@ impl crate::app::App {
         let unfolded = crate::views::in_view(document, petri_core::View::Objects);
         let mut pictures = Vec::new();
         if settings.net && document.has_view(petri_core::View::Net) {
-            self.net = fused(&crate::views::in_view(document, petri_core::View::Net));
+            let net = crate::views::in_view(document, petri_core::View::Net);
+            // With the copies of objects ×N, as the canvas shows them.
+            let net = crate::net_copies::drawn(&net).map_or(net, |(net, _)| net);
+            self.net = fused(&net);
             // Fused, the net has no references to hide: draw it as a plain net.
             self.net.view = petri_core::View::Objects;
             let picture = self.picture(ctx, "", None, settings.textbook, false);
@@ -376,12 +379,12 @@ impl crate::app::App {
                 self.net = template.net.clone();
                 self.stash = Some(document.clone());
                 self.tab = Some(i);
-                let instances: Vec<&str> = crate::templates::instances(document, &template.name)
+                let instances: Vec<String> = crate::templates::instances(document, &template.name)
                     .into_iter()
-                    .map(|o| document.objects[o.0 as usize].name.as_str())
+                    .map(|o| document.objects[o.0 as usize].label())
                     .collect();
                 let mut header = vec![template.name.clone()];
-                match instances.len() {
+                match crate::templates::how_many(document, &template.name) {
                     0 => {}
                     1 => header.push(trf!("1 instance: {a}", a = instances[0])),
                     n => header.push(trf!("{n} instances: {a}", n, a = instances.join(", "))),

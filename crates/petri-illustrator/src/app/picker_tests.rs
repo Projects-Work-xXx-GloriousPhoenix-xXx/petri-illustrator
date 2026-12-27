@@ -26,6 +26,21 @@ fn the_view_of_the_net_has_no_tabs_of_templates() {
 }
 
 #[test]
+fn templates_are_listed_beside_the_objects_only() {
+    use petri_core::View;
+    let mut app = super::App::default();
+    app.net.views = vec![View::Net, View::Objects, View::Folded];
+    for (view, shown) in [
+        (View::Net, false),
+        (View::Objects, true),
+        (View::Folded, false),
+    ] {
+        app.net.view = view;
+        assert_eq!(app.shows_templates_panel(), shown, "{view:?}");
+    }
+}
+
+#[test]
 fn every_label_direction_gets_its_arrow_turned_its_way() {
     use LabelPosition as L;
     let expected = [

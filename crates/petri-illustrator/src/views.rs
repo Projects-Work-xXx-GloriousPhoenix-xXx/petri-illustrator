@@ -17,10 +17,10 @@ use std::collections::HashMap;
 
 pub(crate) use settle::{frames_and_nodes, make_room, mend_folded, overlaps, settle, settle_views};
 
-fn layouts(net: &Net, n: Node) -> Layouts {
+fn layouts(net: &Net, n: Node) -> &Layouts {
     match n {
-        Node::Place(id) => net.places[id.0 as usize].layouts,
-        Node::Transition(id) => net.transitions[id.0 as usize].layouts,
+        Node::Place(id) => &net.places[id.0 as usize].layouts,
+        Node::Transition(id) => &net.transitions[id.0 as usize].layouts,
     }
 }
 
@@ -144,10 +144,17 @@ pub(crate) fn remove(net: &mut Net, view: View) -> bool {
         layouts.set(view, None);
         if view == View::Net {
             layouts.net_label = None;
+            layouts.copies.clear();
         }
     }
     match view {
-        View::Net => net.arcs.iter_mut().for_each(|a| a.bends.net = None),
+        View::Net => {
+            for arc in &mut net.arcs {
+                arc.bends.net = None;
+                arc.bends.copies.clear();
+            }
+            net.crossings.retain(|c| c.view != View::Net);
+        }
         View::Folded => {
             for o in &mut net.objects {
                 o.folded_offset = None;

@@ -11,6 +11,11 @@ impl App {
         self.tab.is_some() || self.net.has_view(petri_core::View::Objects)
     }
 
+    /// The whole net: that behind the copies drawn, or the one shown.
+    fn whole(&self) -> &petri_core::Net {
+        self.stash.as_ref().unwrap_or(&self.net)
+    }
+
     /// Whether the tabs of the net and of its templates are over the canvas. The view of the net
     /// has none, but a template opened from it has, to go back by.
     pub(super) fn shows_tabs(&self) -> bool {
@@ -20,6 +25,29 @@ impl App {
     /// Whether what is shown has Petri objects: the view of the net is one of nodes and arcs only.
     pub(crate) fn shows_objects(&self) -> bool {
         self.tab.is_some() || self.net.view != petri_core::View::Net
+    }
+
+    /// Whether the panel of templates and objects is on the left: where their contents are shown,
+    /// so not beside the boxes of the folded view.
+    pub(super) fn shows_templates_panel(&self) -> bool {
+        self.tab.is_some() || self.net.view == petri_core::View::Objects
+    }
+
+    /// Whether nodes, arcs and objects are drawn here: the folded view only shows what the model is
+    /// made of.
+    pub(crate) fn can_draw(&self) -> bool {
+        self.tab.is_some() || self.net.view != petri_core::View::Folded
+    }
+
+    /// Says where to draw instead, if not here.
+    pub(crate) fn refuses_drawing(&mut self) -> bool {
+        if self.can_draw() {
+            return false;
+        }
+        self.info(tr(
+            "The Folded view only shows the model: draw in the Objects view.",
+        ));
+        true
     }
 
     /// The drawings of the net that the user has made, each with its own layout, and a ＋ for
@@ -59,7 +87,7 @@ impl App {
                 if label.clicked() {
                     self.show_view(view);
                 }
-                let removable = editing && crate::views::removable(&self.net, view);
+                let removable = editing && crate::views::removable(self.whole(), view);
                 label.context_menu(|ui| {
                     if self.take_layout_button(ui, view) {
                         take = Some(view);
@@ -97,7 +125,9 @@ impl App {
             self.take_layout(view);
         }
         if let Some(view) = remove {
-            crate::views::remove(&mut self.net, view);
+            self.change_document(|net| {
+                crate::views::remove(net, view);
+            });
             self.view_changed();
         }
     }
@@ -119,7 +149,7 @@ impl App {
                 tr("Each object keeps its shape; the room between them goes."),
             ),
         };
-        let can = self.mode == Mode::Edit && crate::view_layouts::can_take(&self.net, view);
+        let can = self.mode == Mode::Edit && crate::view_layouts::can_take(self.whole(), view);
         ui.add_enabled(can, egui::Button::new(name))
             .on_hover_text(trf!(
                 "{hint} Lines bent by hand in this view are straightened. Undo puts it back.",
@@ -133,17 +163,22 @@ impl App {
 
     /// Lays `view` out from another view (see [`crate::view_layouts`]) and shows it.
     pub(crate) fn take_layout(&mut self, view: petri_core::View) {
-        if self.mode != Mode::Edit || !crate::view_layouts::take(&mut self.net, view) {
+        if self.mode != Mode::Edit || !crate::view_layouts::can_take(self.whole(), view) {
             return;
         }
+        self.change_document(|net| {
+            crate::view_layouts::take(net, view);
+        });
         self.view_changed();
         self.info(tr("Layout taken (Ctrl+Z puts it back)."));
     }
 
     /// Adds `view` to those the net has, and shows it.
     pub(crate) fn add_view(&mut self, view: petri_core::View) {
-        crate::views::add(&mut self.net, view);
+        let copies = self.copies_drawn();
+        self.change_document(|net| crate::views::add(net, view));
         self.view_changed();
+        self.restart_for_copies(copies);
     }
 
     /// Shows one of the three drawings of the net (see [`crate::views`]).
@@ -151,8 +186,10 @@ impl App {
         if self.net.view == view {
             return;
         }
-        crate::views::show(&mut self.net, view);
+        let copies = self.copies_drawn();
+        self.change_document(|net| crate::views::show(net, view));
         self.view_changed();
+        self.restart_for_copies(copies);
     }
 
     pub(crate) fn view_changed(&mut self) {

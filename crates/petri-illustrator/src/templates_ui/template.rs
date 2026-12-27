@@ -41,9 +41,9 @@ impl App {
             self.synced = self.net.clone();
         }
         let document = self.stash.as_ref().unwrap_or(&self.net);
-        let instances: Vec<&str> = templates::instances(document, &template.name)
+        let instances: Vec<String> = templates::instances(document, &template.name)
             .into_iter()
-            .map(|o| document.objects[o.0 as usize].name.as_str())
+            .map(|o| document.objects[o.0 as usize].label())
             .collect();
         ui.label(
             RichText::new(if instances.is_empty() {

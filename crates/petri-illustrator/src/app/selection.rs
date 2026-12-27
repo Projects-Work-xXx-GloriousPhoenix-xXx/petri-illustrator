@@ -73,6 +73,9 @@ impl App {
             self.info(no_objects());
             return;
         }
+        if self.refuses_drawing() {
+            return;
+        }
         // Selected objects go inside the new one whole (not those inside another selected one);
         // selected nodes outside them become its own.
         let net = &self.net;

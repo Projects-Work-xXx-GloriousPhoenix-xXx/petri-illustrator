@@ -36,7 +36,7 @@ impl App {
                 }
                 document
             }
-            _ => self.net.clone(),
+            _ => self.model_of_copies().unwrap_or_else(|| self.net.clone()),
         }
     }
 
@@ -46,6 +46,8 @@ impl App {
             Some(i) if i < document.templates.len() => {
                 self.net = document.templates[i].net.clone();
                 self.stash = Some(document);
+                self.copies_from = None;
+                self.synced = self.net.clone();
             }
             _ => {
                 if self.tab.take().is_some()
@@ -55,9 +57,9 @@ impl App {
                 }
                 self.stash = None;
                 self.net = document;
+                self.draw_copies();
             }
         }
-        self.synced = self.net.clone();
     }
 
     /// Shows template `tab` on the canvas, or the net for `None`.
@@ -127,8 +129,9 @@ impl App {
         self.before_template = None;
         self.saved = net.clone();
         self.changed.take();
-        self.marking = petri_sim::initial_marking(&net, &self.registry);
         self.net = net;
+        self.draw_copies();
+        self.marking = petri_sim::initial_marking(&self.net, &self.registry);
         self.path = path;
         self.selection.clear();
         self.drag = None;
@@ -215,6 +218,10 @@ impl App {
             return;
         }
         let expected = std::mem::take(&mut self.expected);
+        if self.copies_drawn() {
+            self.keep_copies();
+            return;
+        }
         self.net.tidy_crossings();
         if let Some(i) = self.tab {
             if let Some(document) = self.stash.as_mut()

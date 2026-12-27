@@ -14,13 +14,15 @@ mod tests;
 use crate::{Error, Symbol};
 use serde::{Deserialize, Serialize};
 
-pub use arc::{Arc, ArcBends, Direction};
+pub use arc::{Arc, ArcBends, ArcLook, Direction};
 pub use colours::{ArcColours, ColourValues, TokenColour, Unfolded};
 pub use crossing::{CrossingLook, CrossingStyle, LineId};
 pub use marking::Marking;
 pub use node::{Delay, Place, PlaceId, Transition, TransitionId};
 pub use object::{ObjectId, Parameter, ParameterTarget, ParameterValue, PetriObject, Template};
-pub use view::{LabelPosition, Layouts, LinkLine, Orientation, PortSpot, Route, Side, View};
+pub use view::{
+    CopyLook, LabelPosition, Layouts, LinkLine, Orientation, PortSpot, Route, Side, View,
+};
 
 /// A place/transition net. Ids are indices: removing a node shifts the ids of the nodes after it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

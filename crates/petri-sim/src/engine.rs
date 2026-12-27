@@ -131,6 +131,7 @@ impl Simulation {
             net,
             places,
             transitions,
+            ..
         } = expand(net).ok_or(SimError::TooManyCopies)?;
         let mut colours = Unfolded::new(&net, registry);
         let net = std::mem::take(&mut colours.net);

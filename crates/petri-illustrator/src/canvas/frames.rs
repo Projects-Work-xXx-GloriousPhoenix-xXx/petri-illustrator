@@ -115,6 +115,34 @@ impl App {
         }
     }
 
+    /// Behind the box of an object ×N the edges of one or two more, as in a stack of cards; under
+    /// the arcs and links, which end at the box itself.
+    fn draw_stacks(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        frames: &[Frame],
+        palette: &Palette,
+    ) {
+        for frame in frames.iter().filter(|f| f.collapsed) {
+            let color = if self.is_selected(Selection::Object(frame.object)) {
+                palette.accent
+            } else {
+                palette.ink
+            };
+            let count = self.net.objects[frame.object.0 as usize].count;
+            for rect in diagram::stacked(frame.rect, count) {
+                painter.rect(
+                    Rect::from_min_max(tf.to_screen(rect.min), tf.to_screen(rect.max)),
+                    tf.scale(6.0),
+                    palette.node_fill,
+                    Stroke::new(1.2, color),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+    }
+
     /// Frames of open objects (`collapsed` false, under the arcs), or the boxes of collapsed
     /// ones (`collapsed` true, over the arcs that reach them).
     #[allow(clippy::too_many_arguments)]
@@ -131,6 +159,9 @@ impl App {
         use crate::export::{Anchor, Text};
         let font = FontId::proportional(tf.scale(13.0).clamp(7.0, 28.0));
         let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
+        if !collapsed {
+            self.draw_stacks(painter, tf, frames, palette);
+        }
         for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
             let object = &self.net.objects[frame.object.0 as usize];
             let name = object.label();

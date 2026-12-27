@@ -77,6 +77,9 @@ impl App {
         }
         for tool in Tool::ALL {
             if pressed(tool.key()) {
+                if tool != Tool::Select && self.refuses_drawing() {
+                    continue;
+                }
                 self.tool = tool;
                 self.arc_from = None;
                 // Held, A brings up the wheel of arc kinds (its repeats keep the first press).
@@ -144,6 +147,7 @@ impl App {
             };
             // Not where there are no objects: only a Petri net.
             if self.allows_objects()
+                && self.can_draw()
                 && item(ui, any, tr("Make Petri object"), "Ctrl+G")
                     .on_hover_text(tr(
                         "Put the selected nodes and objects into a new Petri object",
@@ -174,7 +178,7 @@ impl App {
                 self.copy(ui.ctx());
                 ui.close();
             }
-            if item(ui, any, tr("Duplicate"), "Ctrl+D").clicked() {
+            if self.can_draw() && item(ui, any, tr("Duplicate"), "Ctrl+D").clicked() {
                 self.duplicate();
                 ui.close();
             }
@@ -234,6 +238,9 @@ impl App {
 
     /// Pastes a fragment from the clipboard, centred under the pointer if it is on the canvas.
     fn paste(&mut self, text: &str, pointer: Option<Pos2>) {
+        if self.refuses_drawing() {
+            return;
+        }
         let Ok(fragment) = petri_io::from_json(text) else {
             self.info(tr("The clipboard holds no part of a net."));
             return;
@@ -264,6 +271,9 @@ impl App {
 
     /// Copies the selected nodes next to themselves.
     fn duplicate(&mut self) {
+        if self.refuses_drawing() {
+            return;
+        }
         let fragment = diagram::extract(&self.net, &self.selection);
         if fragment.places.is_empty() && fragment.transitions.is_empty() {
             return;

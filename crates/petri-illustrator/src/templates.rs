@@ -121,6 +121,18 @@ pub(crate) fn instances(net: &Net, template: &str) -> Vec<ObjectId> {
         .collect()
 }
 
+/// How many instances of the template there are in a run: an object ×N is N of them, and one inside
+/// other counted objects is there in each of their copies.
+pub(crate) fn how_many(net: &Net, template: &str) -> u64 {
+    let copies = |o: ObjectId| u64::from(net.objects[o.0 as usize].count);
+    (instances(net, template).into_iter())
+        .map(|o| {
+            (net.ancestors(o).into_iter())
+                .fold(copies(o), |n, outer| n.saturating_mul(copies(outer)))
+        })
+        .fold(0, u64::saturating_add)
+}
+
 /// Whether `node` is a node of an instance (or of an object inside one): its structure comes
 /// from a template.
 pub(crate) fn in_instance(net: &Net, node: Node) -> bool {

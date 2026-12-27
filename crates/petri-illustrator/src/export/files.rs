@@ -103,7 +103,7 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
         // Drawn as a plain net: with the bends of the view it was in, whatever it shows then.
         arc.bends = petri_core::ArcBends {
             objects: arc.bends.get(model.view).to_vec(),
-            net: None,
+            ..petri_core::ArcBends::default()
         };
     }
     net.move_crossings(&|p| Some(model.resolve(p)), &Some);
