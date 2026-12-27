@@ -149,10 +149,17 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
 
     // Where the instance is: around a node it shares with the template, or at `origin`. Its
     // template's layout is turned by its rotation: a node of the template goes where `at` says.
+    // A turned layout is rounded to the grid from that node on, not on the sheet: it is the same
+    // wherever the instance is moved.
     let turn = Turn::new(net.objects[object.0 as usize].rotation);
     let center = pattern_center(pattern);
+    let first = (template_nodes.first()).map_or(center, |s| s.position(pattern));
+    let around = |at: Pos2| {
+        let to = at + turn.apply(first - center);
+        (first, turn.snap(to.to_vec2()).to_pos2())
+    };
     let (from, to) = match origin {
-        Some(at) => (center, at),
+        Some(at) => around(at),
         None => template_nodes
             .iter()
             .find_map(|&s| {
@@ -166,17 +173,14 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 for &n in &mine {
                     bounds.extend_with(n.position(net));
                 }
-                (
-                    center,
-                    if bounds.is_finite() {
-                        bounds.center()
-                    } else {
-                        center
-                    },
-                )
+                around(if bounds.is_finite() {
+                    bounds.center()
+                } else {
+                    center
+                })
             }),
     };
-    let at = |s: Pos2| turn.snap(to + turn.apply(s - from));
+    let at = |s: Pos2| to + turn.snap(turn.apply(s - from));
 
     let mut created: HashSet<Node> = HashSet::new();
     // A node of the instance for every node of the template, in the object it belongs in.
