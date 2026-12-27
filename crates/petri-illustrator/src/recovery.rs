@@ -13,6 +13,7 @@ mod tests;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
 use petri_core::Net;
@@ -141,7 +142,11 @@ impl Recovery {
         let started = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let at = folder.join(format!("{started}-{}.json", std::process::id()));
+        // Of several in one process, as in the tests, each has a name of its own even when they
+        // start at the same moment.
+        static STARTED: AtomicU32 = AtomicU32::new(0);
+        let nth = STARTED.fetch_add(1, Ordering::Relaxed);
+        let at = folder.join(format!("{started}-{}-{nth}.json", std::process::id()));
         Self {
             found: if offer { abandoned(folder) } else { Vec::new() },
             own: lock(&at).map(|lock| Own { at, _lock: lock }),
