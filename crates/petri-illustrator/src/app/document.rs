@@ -78,6 +78,12 @@ impl App {
         match (self.tab, tab) {
             (None, Some(_)) => {
                 self.net_view = Some(self.view);
+                // Templates belong with the objects: back from one is to that view.
+                let objects = petri_core::View::Objects;
+                if document.view != objects && document.has_view(objects) {
+                    crate::views::show(&mut document, objects);
+                    self.net_view = None;
+                }
                 self.before_template = Some(document.clone());
                 self.fit_requested = true;
             }
@@ -87,8 +93,9 @@ impl App {
                 {
                     crate::views::make_room(&mut document, &before);
                 }
-                if let Some(view) = self.net_view.take() {
-                    self.view = view;
+                match self.net_view.take() {
+                    Some(view) => self.view = view,
+                    None => self.fit_requested = true,
                 }
             }
             _ => self.fit_requested = true,
@@ -152,7 +159,7 @@ impl App {
         }
     }
 
-    pub(super) fn undo(&mut self) {
+    pub(crate) fn undo(&mut self) {
         self.step_history(false);
     }
 

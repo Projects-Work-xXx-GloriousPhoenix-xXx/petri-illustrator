@@ -54,7 +54,7 @@ impl App {
     }
 
     /// The templates of the whole net.
-    fn all_templates(&self) -> &[Template] {
+    pub(crate) fn all_templates(&self) -> &[Template] {
         match &self.stash {
             Some(net) => &net.templates,
             None => &self.net.templates,

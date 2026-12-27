@@ -173,6 +173,28 @@ pub(super) fn duplicate_object(net: &mut Net, batch: &mut Batch, op: &Value) -> 
     Ok(())
 }
 
+/// Makes instances of one template one object ×N, the first of them.
+pub(super) fn merge_objects(net: &mut Net, batch: &mut Batch, op: &Value) -> Result<(), String> {
+    if net.view == petri_core::View::Net {
+        return Err("objects are merged in the objects view: show_view first".to_owned());
+    }
+    let names = names(op, "objects")?;
+    let mut objects = Vec::new();
+    for name in &names {
+        let object = ObjectId(index(batch.object(net, name)?));
+        if objects.contains(&object) {
+            return Err(format!("`{name}` is given twice"));
+        }
+        objects.push(object);
+    }
+    crate::templates::take_in(net, &objects)?;
+    for name in &names[1..] {
+        let object = batch.item(net, name)?;
+        batch.remove(net, object, true)?;
+    }
+    Ok(())
+}
+
 /// Makes an instance a plain object.
 pub(super) fn detach(net: &mut Net, batch: &mut Batch, op: &Value) -> Result<(), String> {
     let name = required(op, "object")?;

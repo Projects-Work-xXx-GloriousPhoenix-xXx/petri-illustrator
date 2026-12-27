@@ -1,6 +1,6 @@
 //! The menu bar, the toolbar and their shortcuts.
 
-use super::{App, MODE_SHORTCUTS, Mode, Pending, no_objects};
+use super::{App, MODE_SHORTCUTS, Mode, Pending};
 use crate::i18n::{tr, trf};
 use crate::numbers::{self, Notation};
 use crate::tools_ui::{action_button, paint_pause, paint_reset, paint_run, paint_step};
@@ -147,22 +147,27 @@ impl App {
                     self.redo();
                 }
                 ui.separator();
-                let delete = ui.add_enabled(
-                    editing && !self.selection.is_empty(),
-                    egui::Button::new(tr("Delete")).shortcut_text("Del"),
-                );
+                let can_draw = self.can_draw();
+                let delete = ui
+                    .add_enabled(
+                        editing
+                            && (can_draw || self.selected_bend().is_some())
+                            && !self.selection.is_empty(),
+                        egui::Button::new(tr("Delete")).shortcut_text("Del"),
+                    )
+                    .on_disabled_hover_text(self.tool_hint());
                 if delete.clicked() {
                     self.delete_key();
                 }
-                let allowed = self.allows_objects();
+                let refused = self.no_objects_here();
                 let mut group = ui
                     .add_enabled(
-                        editing && allowed && !self.selection.is_empty(),
+                        editing && refused.is_none() && !self.selection.is_empty(),
                         egui::Button::new(tr("Make Petri object")).shortcut_text("Ctrl+G"),
                     )
                     .on_hover_text(tr("Put the selected nodes into a new Petri object"));
-                if !allowed {
-                    group = group.on_disabled_hover_text(no_objects());
+                if let Some(why) = refused {
+                    group = group.on_disabled_hover_text(why);
                 }
                 if group.clicked() {
                     self.make_object();
@@ -170,7 +175,7 @@ impl App {
                 }
                 if ui
                     .add_enabled(
-                        editing && self.tab.is_none() && !self.selection.is_empty(),
+                        editing && can_draw && self.tab.is_none() && !self.selection.is_empty(),
                         egui::Button::new(tr("Find repeats")),
                     )
                     .on_hover_text(crate::repeats_ui::find_hint())
@@ -241,6 +246,8 @@ impl App {
                         self.take_layout(view);
                         ui.close();
                     }
+                }
+                if self.shows_objects() {
                     ui.checkbox(&mut self.show_links, tr("Show links between Petri objects"))
                         .on_hover_text(tr(
                             "A dashed line from every reference place to the place it stands for; \

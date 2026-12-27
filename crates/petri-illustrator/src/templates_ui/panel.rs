@@ -240,7 +240,12 @@ impl App {
             let selected = self.selection.contains(&Selection::Object(o));
             let row = list_row(ui, &name, &template, selected, depth);
             if row.clicked() {
-                self.select(Some(Selection::Object(o)));
+                // As on the canvas.
+                if ui.input(|i| i.modifiers.command) {
+                    self.toggle(Selection::Object(o));
+                } else {
+                    self.select(Some(Selection::Object(o)));
+                }
             }
         }
     }

@@ -32,6 +32,10 @@ pub(crate) struct Settings {
     pub(crate) crossings: Option<CrossingStyle>,
     /// The same where a link between objects is one of the lines.
     pub(crate) link_crossings: Option<CrossingStyle>,
+    /// How large the marks of crossings are, of arcs and of links; `None`: as in the window.
+    pub(crate) mark_sizes: [Option<f32>; 2],
+    /// The names of the colours of tokens beside their dots, for print without colours.
+    pub(crate) colour_names: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +55,8 @@ impl Default for Settings {
             language: None,
             crossings: None,
             link_crossings: None,
+            mark_sizes: [None; 2],
+            colour_names: false,
         }
     }
 }

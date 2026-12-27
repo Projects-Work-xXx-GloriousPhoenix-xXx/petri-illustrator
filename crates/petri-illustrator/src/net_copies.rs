@@ -21,7 +21,7 @@ use petri_core::{
 };
 
 use crate::app::{App, Mode};
-use crate::diagram::{self, Node, place_id};
+use crate::diagram::{self, Node, Selection, place_id};
 use crate::i18n::tr;
 
 /// The most nodes a net may have with its copies drawn: with more, one copy stands for all.
@@ -287,6 +287,20 @@ impl App {
     /// Whether the canvas shows the copies of objects ×N in the view of the net.
     pub(crate) fn copies_drawn(&self) -> bool {
         self.copies_from.is_some() && self.tab.is_none() && self.stash.is_some()
+    }
+
+    /// Whether `item` is drawn once for every copy of an object ×N: only its look is its own.
+    pub(crate) fn is_a_copy(&self, item: Selection) -> bool {
+        let Some(from) = self.copies_from.as_ref().filter(|_| self.copies_drawn()) else {
+            return false;
+        };
+        let origin = match item {
+            Selection::Node(Node::Place(p)) => from.places.get(p.0 as usize),
+            Selection::Node(Node::Transition(t)) => from.transitions.get(t.0 as usize),
+            Selection::Arc(i) => from.arcs.get(i),
+            Selection::Object(_) | Selection::Link(_) => None,
+        };
+        origin.is_some_and(|o| !o.single())
     }
 
     /// Shows the copies where the net shown is a model in the view of the net.

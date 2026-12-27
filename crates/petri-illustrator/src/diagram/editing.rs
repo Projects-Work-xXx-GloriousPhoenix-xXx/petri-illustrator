@@ -91,7 +91,7 @@ pub(crate) fn select_in_rect(net: &Net, rect: Rect) -> Vec<Selection> {
         .collect();
     let mut items: Vec<Selection> = inside.iter().copied().map(Selection::Node).collect();
     for (i, arc) in net.arcs.iter().enumerate() {
-        if inside.contains(&Node::Place(arc.place))
+        if inside.contains(&Node::Place(drawn_at(net, arc.place)))
             && inside.contains(&Node::Transition(arc.transition))
         {
             items.push(Selection::Arc(i));
@@ -100,9 +100,37 @@ pub(crate) fn select_in_rect(net: &Net, rect: Rect) -> Vec<Selection> {
     items
 }
 
-/// Every node and arc.
+/// The place an arc of `p` is drawn to: in the view of the net a reference is its place.
+fn drawn_at(net: &Net, p: PlaceId) -> PlaceId {
+    if net.view == petri_core::View::Net {
+        net.resolve(p)
+    } else {
+        p
+    }
+}
+
+/// `items` with the references that their arcs go to and that the view of the net draws as their
+/// places: without them a copy would lose these arcs.
+pub(crate) fn with_references(net: &Net, items: &[Selection]) -> Vec<Selection> {
+    let mut all = items.to_vec();
+    let chosen = selected_nodes(net, items);
+    for arc in &net.arcs {
+        let reference = Node::Place(arc.place);
+        if drawn_at(net, arc.place) != arc.place
+            && chosen.contains(&Node::Place(drawn_at(net, arc.place)))
+            && chosen.contains(&Node::Transition(arc.transition))
+            && !all.contains(&Selection::Node(reference))
+        {
+            all.push(Selection::Node(reference));
+        }
+    }
+    all
+}
+
+/// Every node and arc; in the view of the net without the references, which it does not draw.
 pub(crate) fn select_all(net: &Net) -> Vec<Selection> {
     nodes(net)
+        .filter(|n| net.view != petri_core::View::Net || n.visible(net))
         .map(Selection::Node)
         .chain((0..net.arcs.len()).map(Selection::Arc))
         .collect()

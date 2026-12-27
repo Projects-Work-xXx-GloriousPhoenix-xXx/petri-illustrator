@@ -1,6 +1,6 @@
 //! The selection and what is done with it.
 
-use super::{App, Mode, no_objects};
+use super::{App, Mode};
 use crate::diagram;
 use crate::diagram::{Node, Selection};
 use crate::i18n::{tr, trf};
@@ -8,7 +8,7 @@ use petri_core::{Direction, ObjectId, Orientation, PlaceId};
 
 impl App {
     pub(crate) fn delete_selection(&mut self) {
-        if self.mode != Mode::Edit {
+        if self.mode != Mode::Edit || self.selection.is_empty() || self.refuses_drawing() {
             return;
         }
         let items = std::mem::take(&mut self.selection);
@@ -69,11 +69,8 @@ impl App {
         if self.mode != Mode::Edit {
             return;
         }
-        if !self.allows_objects() {
-            self.info(no_objects());
-            return;
-        }
-        if self.refuses_drawing() {
+        if let Some(why) = self.no_objects_here() {
+            self.info(why);
             return;
         }
         // Selected objects go inside the new one whole (not those inside another selected one);
@@ -211,7 +208,7 @@ impl App {
             self.turn_selection();
             return;
         }
-        if self.mode != Mode::Edit {
+        if self.mode != Mode::Edit || self.refuses_drawing() {
             return;
         }
         self.status = None;
@@ -244,6 +241,9 @@ impl App {
         let places = (places.into_iter()).map(|p| Selection::Node(Node::Place(p)));
         let arcs = self.only_arcs().into_iter().map(Selection::Arc);
         let items: Vec<Selection> = places.chain(arcs).collect();
+        if !items.is_empty() && !self.shows_nodes() && self.refuses_drawing() {
+            return;
+        }
         if !items.is_empty() {
             self.status = None;
         }

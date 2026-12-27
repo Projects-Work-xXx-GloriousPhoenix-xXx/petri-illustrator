@@ -50,8 +50,8 @@ pub(crate) const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
     (
         "Selection",
         &[
-            ("Click, Shift+click", "Select one; add or remove one"),
-            ("Drag on empty space", "Selection box (Shift adds)"),
+            ("Click, Ctrl+click", "Select one; add or remove one"),
+            ("Drag on empty space", "Selection box (Ctrl adds)"),
             ("Ctrl+A", "Select everything"),
             ("Del, Backspace", "Delete the selection"),
             (

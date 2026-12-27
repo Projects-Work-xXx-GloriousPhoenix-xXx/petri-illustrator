@@ -6,11 +6,11 @@ use super::{App, Mode};
 use crate::diagram::{Node, Selection};
 use crate::i18n::{tr, trf};
 use crate::symbols_ui::bound_field;
-use crate::tools_ui::{paint_arc, paint_place, paint_select, paint_transition};
+use crate::tools_ui::{paint_arc, paint_place, paint_transition};
 use crate::{diagram, properties_ui};
 use eframe::egui;
 use eframe::egui::RichText;
-use petri_core::{Direction, Orientation, PlaceId};
+use petri_core::{Direction, Orientation};
 
 impl App {
     pub(super) fn properties(&mut self, ui: &mut egui::Ui) {
@@ -40,14 +40,19 @@ impl App {
                 ui.end_row();
             });
             crate::symbols_ui::parameters_section(ui, &mut self.net);
-            if self.colours_shown() {
+            if self.colours_shown() && self.shows_nodes() {
                 crate::token_colours::colours_section(ui, &mut self.net);
             }
-            self.object_priorities(ui);
+            if self.shows_objects() {
+                self.object_priorities(ui);
+            }
         }
         ui.label(trf!(
             "{a} places, {b} transitions, {c} arcs",
-            a = self.net.places.len(),
+            // Those drawn: the view of the net has no reference places.
+            a = (self.net.places.iter())
+                .filter(|p| self.net.view != petri_core::View::Net || p.reference.is_none())
+                .count(),
             b = self.net.transitions.len(),
             c = self.net.arcs.len()
         ));
@@ -59,7 +64,7 @@ impl App {
             }
             if self.selection.is_empty() {
                 ui.label(RichText::new(tr("Nothing selected.")).weak());
-                ui.label(RichText::new(self.tool.hint()).weak());
+                ui.label(RichText::new(self.tool_hint()).weak());
             } else {
                 self.group_properties(ui);
             }
@@ -75,6 +80,9 @@ impl App {
         }
         let mut reverse = false;
         let in_objects = self.shows_objects();
+        let can_draw = self.can_draw();
+        // What all the copies have in common is changed in the view of the objects.
+        let common = self.is_a_copy(selection);
         let colours = self.token_colours().to_vec();
         let delete = match selection {
             Selection::Node(Node::Place(id))
@@ -100,6 +108,9 @@ impl App {
                     }
                 });
                 properties_ui::group(ui, "place", tr("Tokens"), |ui| {
+                    if common {
+                        ui.disable();
+                    }
                     ui.label(tr("Initial tokens"));
                     let tokens = &mut place.initial_tokens;
                     bound_field(
@@ -124,7 +135,7 @@ impl App {
                     );
                     ui.end_row();
                     crate::token_colours::place_fields(ui, place, &colours);
-                    if in_template || place.object.is_some() {
+                    if in_template || (in_objects && place.object.is_some()) {
                         let hint = shared_hint();
                         ui.label(tr("Shared")).on_hover_text(hint);
                         crate::tools_ui::check(ui, &mut place.shared, tr("by all the copies"))
@@ -146,9 +157,11 @@ impl App {
                 if in_objects {
                     self.reference_maker(ui, id);
                 }
-                ui.button(tr("Delete place"))
-                    .on_hover_text(tr("Its reference places go with it"))
-                    .clicked()
+                can_draw
+                    && ui
+                        .button(tr("Delete place"))
+                        .on_hover_text(tr("Its reference places go with it"))
+                        .clicked()
             }
             Selection::Object(o) => self.object_properties(ui, o),
             Selection::Link(r) => {
@@ -174,6 +187,9 @@ impl App {
                     }
                 });
                 properties_ui::group(ui, "transition", tr("Timing"), |ui| {
+                    if common {
+                        ui.disable();
+                    }
                     ui.label(tr("Delay"))
                         .on_hover_text(tr("How long a firing takes in the timed simulation"));
                     let delay = &mut transition.delay;
@@ -199,6 +215,9 @@ impl App {
                     ui.end_row();
                 });
                 properties_ui::group(ui, "transition", tr("Choice"), |ui| {
+                    if common {
+                        ui.disable();
+                    }
                     ui.label(tr("Priority"))
                         .on_hover_text(tr("Static priority: higher fires first in a conflict"));
                     let priority = &mut transition.priority;
@@ -237,7 +256,7 @@ impl App {
                     );
                     ui.end_row();
                 });
-                if any {
+                if any && !common {
                     crate::token_colours::transition_fields(ui, transition, &colours);
                 }
                 properties_ui::group(ui, "transition", tr("Look"), |ui| {
@@ -263,7 +282,7 @@ impl App {
                 self.node_position(ui, Node::Transition(id));
                 self.node_arc_colors(ui, Node::Transition(id));
                 ui.add_space(6.0);
-                ui.button(tr("Delete transition")).clicked()
+                can_draw && ui.button(tr("Delete transition")).clicked()
             }
             Selection::Arc(index) => {
                 let mut delete_arc = false;
@@ -301,6 +320,9 @@ impl App {
                     ui.end_row();
                 });
                 properties_ui::group(ui, "arc", tr("Tokens"), |ui| {
+                    if common {
+                        ui.disable();
+                    }
                     let before = arc.weight;
                     // With tokens of single colours there may be no plain ones.
                     let none = !arc.colours.of.is_empty();
@@ -390,6 +412,9 @@ impl App {
                     arc.make_positive();
                 }
                 ui.horizontal(|ui| {
+                    if !can_draw {
+                        return;
+                    }
                     if ui
                         .button(tr("Reverse arc"))
                         .on_hover_text(tr(
@@ -419,73 +444,6 @@ impl App {
         }
         if delete {
             self.delete_selection();
-        }
-    }
-
-    fn group_properties(&mut self, ui: &mut egui::Ui) {
-        let count = |f: fn(&Selection) -> bool| self.selection.iter().filter(|s| f(s)).count();
-        let places = count(|s| matches!(s, Selection::Node(Node::Place(_))));
-        let transitions = count(|s| matches!(s, Selection::Node(Node::Transition(_))));
-        let arcs = count(|s| matches!(s, Selection::Arc(_)));
-        properties_ui::header(
-            ui,
-            tr("Selection"),
-            &trf!(
-                "{places} places, {transitions} transitions, {arcs} arcs",
-                places,
-                transitions,
-                arcs
-            ),
-            paint_select,
-        );
-        ui.label(
-            RichText::new(tr(
-                "Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.",
-            ))
-            .weak(),
-        );
-        if arcs > 0 {
-            let arcs: Vec<usize> = (self.selection.iter())
-                .filter_map(|s| match *s {
-                    Selection::Arc(i) => Some(i),
-                    _ => None,
-                })
-                .collect();
-            self.arc_color(ui, &arcs);
-            ui.add_space(6.0);
-        }
-        let links: Vec<PlaceId> = (self.selection.iter())
-            .filter_map(|s| match *s {
-                Selection::Link(p) => Some(p),
-                _ => None,
-            })
-            .collect();
-        self.link_color(ui, tr("Colour of links"), &links);
-        ui.horizontal(|ui| {
-            if transitions > 0 && ui.button(tr("Turn transitions")).clicked() {
-                self.turn_selection();
-            }
-            if ui.button(tr("Delete selected")).clicked() {
-                self.delete_selection();
-            }
-        });
-        if places + transitions > 0
-            && self.allows_objects()
-            && ui
-                .button(tr("Make Petri object"))
-                .on_hover_text(tr("Put the selected nodes into a new object (Ctrl+G)"))
-                .clicked()
-        {
-            self.make_object();
-        }
-        if transitions > 0
-            && self.tab.is_none()
-            && ui
-                .button(tr("Find repeats"))
-                .on_hover_text(crate::repeats_ui::find_hint())
-                .clicked()
-        {
-            self.find_repeats();
         }
     }
 

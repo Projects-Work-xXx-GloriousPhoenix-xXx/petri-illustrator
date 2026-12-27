@@ -1,6 +1,6 @@
 //! The condition a run is wound on to: its editor in the panel of the Simulation mode.
 
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use eframe::egui::{self, Stroke, Vec2};
 use petri_core::{Condition, Group, Measure, Net, Quantity, Sign, Test};
 
@@ -68,6 +68,72 @@ fn swap(ui: &mut egui::Ui, two: bool) -> bool {
     button.on_hover_text(hint).clicked()
 }
 
+/// Which comparison is open to be changed; the others are lines of text.
+fn opened() -> egui::Id {
+    egui::Id::unique("stop-when-open")
+}
+
+fn open(ui: &egui::Ui, row: Option<egui::Id>) {
+    ui.data_mut(|d| match row {
+        Some(row) => {
+            d.insert_temp(opened(), row);
+        }
+        None => d.remove::<egui::Id>(opened()),
+    });
+}
+
+/// A comparison as a line of text. Returns whether it was clicked, to be changed.
+fn line(ui: &mut egui::Ui, test: &Test, choices: &Choices) -> bool {
+    let right = match &test.than {
+        Some(side) => choices.text(side),
+        None => test.value.to_string(),
+    };
+    let text = format!(
+        "{} {} {right}",
+        choices.text(&test.left),
+        test.sign.symbol()
+    );
+    // Room for the cross after it.
+    let room = ui.available_width() - ui.spacing().interact_size.y - ui.spacing().item_spacing.x;
+    let label = egui::Button::selectable(false, text.as_str()).truncate();
+    ui.scope(|ui| {
+        ui.set_max_width(room.max(60.0));
+        ui.add(label)
+    })
+    .inner
+    .on_hover_text(trf!("{text}. Click to change it.", text))
+    .clicked()
+}
+
+/// The fields of a comparison, to change it.
+fn fields(ui: &mut egui::Ui, salt: egui::Id, test: &mut Test, choices: &Choices) {
+    let two = test.than.is_some();
+    let left = two.then(|| choices.width(ui, &test.left));
+    let right = test.than.as_ref().map(|side| choices.width(ui, side));
+    choices.pick(ui, salt.with("what"), &mut test.left, left, true);
+    field(ui, |ui| {
+        dropdown(salt.with("sign"))
+            .width(40.0)
+            .selected_text(test.sign.symbol())
+            .show_ui(ui, |ui| {
+                for sign in Sign::ALL {
+                    ui.selectable_value(&mut test.sign, sign, sign.symbol());
+                }
+            });
+    });
+    if let Some(side) = &mut test.than {
+        choices.pick(ui, salt.with("than"), side, right, false);
+    } else {
+        amount(ui, test);
+    }
+    if test.left.what == Quantity::Time {
+        // The time is compared with a number only.
+        test.than = None;
+    } else if swap(ui, two) {
+        test.than = (!two).then(Measure::default);
+    }
+}
+
 /// The rows of `group`; `value` gives the quantities in a run.
 fn rows(
     ui: &mut egui::Ui,
@@ -82,38 +148,33 @@ fn rows(
         let on = value.map(|value| condition.holds(value));
         match condition {
             Condition::Test(test) => {
-                let two = test.than.is_some();
-                ui.horizontal(|ui| {
+                // One with nothing chosen yet is open anyway.
+                let is_open = !choices.chosen(test)
+                    || ui.data(|d| d.get_temp::<egui::Id>(opened())) == Some(salt);
+                // Lists that drop down are outside the row, and a click there is not elsewhere.
+                let lists = egui::Popup::is_any_open(ui.ctx());
+                let row = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     lamp(ui, on);
-                    let left = two.then(|| choices.width(ui, &test.left));
-                    let right = test.than.as_ref().map(|side| choices.width(ui, side));
-                    choices.pick(ui, salt.with("what"), &mut test.left, left, true);
-                    field(ui, |ui| {
-                        dropdown(salt.with("sign"))
-                            .width(40.0)
-                            .selected_text(test.sign.symbol())
-                            .show_ui(ui, |ui| {
-                                for sign in Sign::ALL {
-                                    ui.selectable_value(&mut test.sign, sign, sign.symbol());
-                                }
-                            });
-                    });
-                    if let Some(side) = &mut test.than {
-                        choices.pick(ui, salt.with("than"), side, right, false);
-                    } else {
-                        amount(ui, test);
-                    }
-                    if test.left.what == Quantity::Time {
-                        // The time is compared with a number only.
-                        test.than = None;
-                    } else if swap(ui, two) {
-                        test.than = (!two).then(Measure::default);
+                    if is_open {
+                        let before = test.clone();
+                        fields(ui, salt, test, choices);
+                        if *test != before {
+                            open(ui, Some(salt));
+                        }
+                    } else if line(ui, test, choices) {
+                        open(ui, Some(salt));
                     }
                     if quiet_icon(ui, paint_cross, tr("Remove")).clicked() {
                         gone = Some(i);
                     }
                 });
+                if is_open && !lists && row.response.clicked_elsewhere() {
+                    let ours = ui.data(|d| d.get_temp::<egui::Id>(opened())) == Some(salt);
+                    if ours {
+                        open(ui, None);
+                    }
+                }
             }
             Condition::Group(inner) => {
                 ui.horizontal(|ui| {
@@ -130,6 +191,8 @@ fn rows(
     }
     if let Some(i) = gone {
         group.of.remove(i);
+        // The rows after it have moved up.
+        open(ui, None);
     }
     ui.horizontal(|ui| {
         if quiet_button(ui, true, tr("+ Condition")).clicked() {
@@ -352,7 +415,10 @@ mod tests {
         };
         let far = egui::pos2(900.0, 900.0);
         let shown = click(&mut net, far);
-        let number = shown.iter().find(|(text, _)| text == "77").unwrap().1;
+        // A line of text until it is clicked.
+        let line = shown.iter().find(|(text, _)| text == "P = 77").unwrap().1;
+        let opened = click(&mut net, line);
+        let number = opened.iter().find(|(text, _)| text == "77").unwrap().1;
         // The button has no text: it is to the right of the number.
         let row = click(&mut net, number + Vec2::new(38.0, 0.0));
         assert!(row.iter().all(|(text, _)| text != "77"), "{row:?}");
@@ -364,5 +430,7 @@ mod tests {
             panic!("a comparison");
         };
         assert_eq!(test.than, Some(Measure::new(Quantity::Tokens(PlaceId(0)))));
+        let closed = click(&mut net, far);
+        assert!(closed.iter().any(|(text, _)| text == "P = P"), "{closed:?}");
     }
 }

@@ -5,7 +5,9 @@ use crate::token_colours::choose_of_colour;
 use crate::tools_ui::{dropdown, field, list_heading};
 use crate::tree_ui::names;
 use eframe::egui;
-use petri_core::{Direction, Measure, Net, OfColour, PlaceId, Quantity, TokenColour, TransitionId};
+use petri_core::{
+    Direction, Measure, Net, OfColour, PlaceId, Quantity, Test, TokenColour, TransitionId,
+};
 
 /// What can be chosen in a comparison, with what it is called.
 pub(super) struct Choices {
@@ -78,6 +80,30 @@ impl Choices {
             Quantity::Firing(t) => transition(t).map(|name| trf!("{name}: in progress", name)),
         };
         found.unwrap_or_else(|| tr("Choose…").to_owned())
+    }
+
+    /// Whether all that `test` compares is chosen, and still there.
+    pub(super) fn chosen(&self, test: &Test) -> bool {
+        let there = |what| match what {
+            Quantity::Unset => false,
+            Quantity::Time => true,
+            Quantity::Tokens(p) => self.places.iter().any(|(id, _)| *id == p),
+            Quantity::Ended(t) | Quantity::Firing(t) => {
+                self.transitions.iter().any(|(id, _)| *id == t)
+            }
+        };
+        there(test.left.what) && test.than.as_ref().is_none_or(|side| there(side.what))
+    }
+
+    /// What `side` looks at, in words.
+    pub(super) fn text(&self, side: &Measure) -> String {
+        let name = self.name(side.what);
+        match &side.colour {
+            _ if !self.by_colour(side.what) => name,
+            OfColour::All => name,
+            OfColour::Plain => format!("{name} ({})", tr("plain")),
+            OfColour::Colour(colour) => format!("{name} ({colour})"),
+        }
     }
 
     /// Whether `what` may be asked of one colour.

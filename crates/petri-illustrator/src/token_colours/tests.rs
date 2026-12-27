@@ -246,3 +246,21 @@ fn a_label_of_an_arc_keeps_clear_of_names_and_other_lines() {
     taken.lines.clear();
     assert!(place(beside, sizes, &taken).0.y < 0.0);
 }
+
+#[test]
+fn the_names_of_colours_are_beside_their_dots_for_print() {
+    let mut net = shop();
+    net.arcs[0].colours = petri_core::ArcColours {
+        any: false,
+        of: [("blue".to_owned(), 1), ("red".to_owned(), 2)].into(),
+    };
+    let parts = arc_parts(&net.arcs[0], &net.colours);
+    assert!(parts.iter().all(|p| p.name().is_empty()));
+    let named = with_names(parts, &net.arcs[0], &net.colours);
+    let names: Vec<&str> = named.iter().map(super::drawing::Part::name).collect();
+    assert_eq!(names, ["", "red", "blue"], "the plain ones have none");
+    let app = app(net);
+    let queue = app.tokens_named(PlaceId(0)).unwrap();
+    assert_eq!(queue, "1 plain, 2 red, 1 blue");
+    assert_eq!(app.tokens_named(PlaceId(1)), None);
+}

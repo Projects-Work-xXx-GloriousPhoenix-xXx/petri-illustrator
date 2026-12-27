@@ -11,6 +11,7 @@
 mod adopt;
 mod derive;
 mod make;
+mod merge;
 mod parameters;
 mod turn;
 
@@ -31,6 +32,7 @@ pub(crate) use derive::{derive, derive_all, rotate};
 pub(crate) use make::{
     bring_colours, from_object, remove_template, rename_template, template_name, unlink,
 };
+pub(crate) use merge::{merge, take_in, why_not_merged};
 pub(crate) use parameters::{parameter_for, parameter_items, set_parameter, template_value};
 pub(crate) use turn::{crossing_look, pattern_center};
 

@@ -51,6 +51,7 @@ pub(super) fn tools() -> Vec<Tool> {
 - link {reference, place?, places?}: makes a reference place stand for another place. places: for one in an object with a count, the place each copy uses, in order (null: the same as place); without place the first of them is it, a place alone keeps those of the copies, and [] makes all copies use one. Between two places that are one place already, draws the line of the link from one to the other (get_model: line_to).\n\
 - unlink {reference}: takes a link apart: the reference place becomes a place of its own, without tokens (an input of an instance: not connected).\n\
 - duplicate_object {object, key?, dx?, dy?}\n\
+- merge_objects {objects}: makes instances of one template one object ×N, the first of them, with as many copies: the values and outside places they differ in become those of its copies (copies, places), and in the net view each copy keeps its drawing. The net works as before. Refused, with the reason, if one object ×N cannot work as they do (a place inside one is used from outside, say).\n\
 - rename_model {name}\n\
 - set_stop_condition {condition (as until of simulate_model; null: none)}: the condition kept with the net, to which the user can wind a run.\n\
 - arrange {items?}: lays out the nodes (all of the net without items; objects count with all their members) left to right along the flow, on the grid; Petri objects as whole blocks, instances keeping their template's shape; in the folded view the boxes, in columns and in line, what is inside them staying as it is. Moves nothing else.\n\
@@ -248,6 +249,8 @@ pub(super) fn tools() -> Vec<Tool> {
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
                         "crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where lines cross: one hops over the other, a dot, a hollow dot, a small cross, or nothing. As in the window if left out." },
                         "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
+                        "crossing_size": { "type": "number", "minimum": 2, "maximum": 30, "description": "Of the marks where lines cross, across. As in the window if left out." },
+                        "colour_names": { "type": "boolean", "default": false, "description": "The names of the colours of tokens beside their dots, for a black and white print." },
                         "scale": { "type": "number", "minimum": 0.25, "maximum": 2, "default": 1 },
                     },
                 })
@@ -268,6 +271,8 @@ pub(super) fn tools() -> Vec<Tool> {
                         "style": { "type": "string", "enum": ["figure", "canvas"], "default": "figure" },
                         "crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where lines cross: one hops over the other, a dot, a hollow dot, a small cross, or nothing. As in the window if left out." },
                         "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
+                        "crossing_size": { "type": "number", "minimum": 2, "maximum": 30, "description": "Of the marks where lines cross, across. As in the window if left out." },
+                        "colour_names": { "type": "boolean", "default": false, "description": "The names of the colours of tokens beside their dots, for a black and white print." },
                         "transparent": { "type": "boolean", "default": false },
                         "language": { "type": "string", "enum": Language::ALL.map(Language::code), "default": "en", "description": "Of the words added to the pictures (\"an instance of\")." },
                     },

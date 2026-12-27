@@ -146,8 +146,7 @@ impl App {
                 ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(keys))
             };
             // Not where there are no objects: only a Petri net.
-            if self.allows_objects()
-                && self.can_draw()
+            if self.no_objects_here().is_none()
                 && item(ui, any, tr("Make Petri object"), "Ctrl+G")
                     .on_hover_text(tr(
                         "Put the selected nodes and objects into a new Petri object",
@@ -157,9 +156,10 @@ impl App {
                 self.make_object();
                 ui.close();
             }
-            if item(ui, any && self.tab.is_none(), tr("Find repeats"), "")
-                .on_hover_text(crate::repeats_ui::find_hint())
-                .clicked()
+            if self.can_draw()
+                && item(ui, any && self.tab.is_none(), tr("Find repeats"), "")
+                    .on_hover_text(crate::repeats_ui::find_hint())
+                    .clicked()
             {
                 self.find_repeats();
                 ui.close();
@@ -201,6 +201,9 @@ impl App {
                 self.open_code();
                 ui.close();
             }
+            if !self.can_draw() {
+                return;
+            }
             ui.separator();
             if item(ui, any, tr("Delete"), "Del").clicked() {
                 self.delete_selection();
@@ -211,7 +214,8 @@ impl App {
 
     /// Copies the selected nodes and the arcs between them to the clipboard, as native JSON.
     pub(super) fn copy(&mut self, ctx: &egui::Context) -> bool {
-        let fragment = diagram::extract(&self.net, &self.selection);
+        let items = diagram::with_references(&self.net, &self.selection);
+        let fragment = diagram::extract(&self.net, &items);
         if fragment.places.is_empty() && fragment.transitions.is_empty() {
             self.info(tr(
                 "Select nodes to copy: arcs are copied together with both their ends.",

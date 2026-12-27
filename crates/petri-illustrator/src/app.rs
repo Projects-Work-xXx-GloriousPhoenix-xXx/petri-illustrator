@@ -3,6 +3,7 @@
 mod document;
 mod files;
 mod frame;
+mod group_panel;
 mod menu;
 mod node_panel;
 mod object_panel;
@@ -13,6 +14,8 @@ mod view_switch;
 
 #[cfg(test)]
 mod picker_tests;
+#[cfg(test)]
+mod view_rule_tests;
 
 #[cfg(test)]
 mod mode_key_tests;
@@ -28,6 +31,7 @@ use std::path::PathBuf;
 
 pub(crate) use object_panel::shared_hint;
 pub(crate) use pickers::{arc_kind_option, label_picker};
+pub(crate) use view_switch::only_shown;
 
 /// The keys of the modes: Shift and the mode's first letter.
 pub(crate) const MODE_SHORTCUTS: [(Mode, KeyboardShortcut); 3] = [
@@ -71,7 +75,7 @@ impl Tool {
     pub(crate) fn hint(self) -> &'static str {
         match self {
             Self::Select => tr(
-                "Click to select, Shift+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them.",
+                "Click to select, Ctrl+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them.",
             ),
             Self::Place => tr("Click on empty space to add a place."),
             Self::Transition => tr("Click on empty space to add a transition."),
@@ -214,6 +218,8 @@ pub(crate) struct App {
     /// The same where a link between objects is one of the lines.
     pub(crate) link_crossings: petri_core::CrossingStyle,
     pub(crate) link_crossing_size: f32,
+    /// The names of the colours of tokens are drawn beside their dots: only while exporting.
+    pub(crate) colour_names: bool,
     /// The colours of the arcs into and out of a node are chosen each on its own.
     pub(crate) arc_colors_apart: bool,
 
@@ -289,6 +295,7 @@ impl Default for App {
             crossing_size: crate::links::MARK_SIZE,
             link_crossings: petri_core::CrossingStyle::default(),
             link_crossing_size: crate::links::MARK_SIZE,
+            colour_names: false,
             arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
@@ -342,6 +349,9 @@ pub(crate) const EXPORT_CROSSINGS_KEY: &str = "export-crossings";
 
 pub(crate) const EXPORT_LINK_CROSSINGS_KEY: &str = "export-link-crossings";
 
+/// How large the marks of crossings of arcs and of links are there, once chosen.
+pub(crate) const EXPORT_MARK_SIZES_KEY: &str = "export-crossing-sizes";
+
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
         Self {
@@ -369,7 +379,7 @@ impl App {
 
     pub(crate) fn hint(&self) -> &'static str {
         match self.mode {
-            Mode::Edit => self.tool.hint(),
+            Mode::Edit => self.tool_hint(),
             Mode::Play => tr("Click an enabled (green) transition to fire it."),
             Mode::Simulate => tr("Run or Step; transitions firing now are green."),
         }

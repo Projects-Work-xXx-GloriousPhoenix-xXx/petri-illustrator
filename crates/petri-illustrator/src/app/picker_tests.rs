@@ -17,12 +17,16 @@ fn the_view_of_the_net_has_no_tabs_of_templates() {
     assert!(app.shows_objects() && app.shows_tabs());
     app.show_view(View::Net);
     assert!(!app.shows_objects() && !app.shows_tabs());
-    // A template opened from there: back by the tab of the net.
+    // A template opened from there: it is drawn as the objects, and so is the net after it.
     app.open_tab(Some(0));
     assert!(app.shows_objects() && app.shows_tabs());
     app.open_tab(None);
-    assert_eq!(app.net.view, View::Net);
-    assert!(!app.shows_tabs());
+    assert_eq!(app.net.view, View::Objects);
+    app.show_view(View::Net);
+    app.show_view(View::Objects);
+    assert!(app.shows_tabs());
+    app.add_view(View::Folded);
+    assert!(!app.shows_tabs(), "no templates beside the boxes");
 }
 
 #[test]

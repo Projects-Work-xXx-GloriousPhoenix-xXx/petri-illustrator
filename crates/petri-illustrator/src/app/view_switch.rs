@@ -4,6 +4,11 @@ use super::{App, Mode};
 use crate::i18n::{tr, trf};
 use eframe::egui;
 
+/// Said of a view that only shows the model.
+pub(crate) fn only_shown() -> &'static str {
+    tr("This view only shows the model: the net is changed in the Objects view.")
+}
+
 impl App {
     /// Whether Petri objects can be made here: a document that is only a Petri net has none until
     /// the view of the objects is added.
@@ -16,10 +21,10 @@ impl App {
         self.stash.as_ref().unwrap_or(&self.net)
     }
 
-    /// Whether the tabs of the net and of its templates are over the canvas. The view of the net
-    /// has none, but a template opened from it has, to go back by.
+    /// Whether the tabs of the net and of its templates are over the canvas: templates are drawn
+    /// as the objects are, so only beside those.
     pub(super) fn shows_tabs(&self) -> bool {
-        self.tab.is_some() || self.shows_objects() && !self.net.templates.is_empty()
+        self.shows_templates_panel() && !self.all_templates().is_empty()
     }
 
     /// Whether what is shown has Petri objects: the view of the net is one of nodes and arcs only.
@@ -33,31 +38,73 @@ impl App {
         self.tab.is_some() || self.net.view == petri_core::View::Objects
     }
 
-    /// Whether nodes, arcs and objects are drawn here: the folded view only shows what the model is
-    /// made of.
+    /// Whether the net itself is changed here: nodes, arcs, links and objects added or deleted. The
+    /// folded view only shows what the model is made of, and so does that of the net beside the
+    /// view of the objects: it has no frames to say whose a node is, and an arc could join two
+    /// objects.
     pub(crate) fn can_draw(&self) -> bool {
+        use petri_core::View as Drawing;
+        self.tab.is_some()
+            || match self.net.view {
+                Drawing::Objects => true,
+                Drawing::Net => !self.net.has_view(Drawing::Objects),
+                Drawing::Folded => false,
+            }
+    }
+
+    /// Whether nodes are drawn with their tokens and arcs, not only the boxes they are in.
+    pub(crate) fn shows_nodes(&self) -> bool {
         self.tab.is_some() || self.net.view != petri_core::View::Folded
     }
 
-    /// Says where to draw instead, if not here.
+    /// Says where to change the net instead, if not here.
     pub(crate) fn refuses_drawing(&mut self) -> bool {
         if self.can_draw() {
             return false;
         }
-        self.info(tr(
-            "The Folded view only shows the model: draw in the Objects view.",
-        ));
+        if self.copies_drawn() {
+            self.say_copies();
+        } else {
+            self.info(only_shown());
+        }
         true
+    }
+
+    /// Why no Petri object can be made here, if so: they are made where they are seen.
+    pub(crate) fn no_objects_here(&self) -> Option<&'static str> {
+        if !self.allows_objects() {
+            Some(super::no_objects())
+        } else if self.tab.is_some() || self.net.view == petri_core::View::Objects {
+            None
+        } else {
+            Some(tr(
+                "Petri objects are made in the Objects view: choose it at the top.",
+            ))
+        }
+    }
+
+    /// What to do with the tool chosen, or here with none.
+    pub(crate) fn tool_hint(&self) -> &'static str {
+        if self.can_draw() {
+            self.tool.hint()
+        } else {
+            only_shown()
+        }
     }
 
     /// The drawings of the net that the user has made, each with its own layout, and a ＋ for
     /// each that can be added.
     pub(super) fn view_switch(&mut self, ui: &mut egui::Ui) {
         use petri_core::View as Drawing;
-        if self.tab.is_some() {
-            return;
-        }
-        let made = self.net.views_made();
+        let in_template = self.tab.is_some();
+        let made = self.whole().views_made();
+        // A template is drawn as the objects are; its net is gone back to by any of the views.
+        let shown_now = if in_template {
+            Drawing::Objects
+        } else {
+            self.net.view
+        };
+        let mut open = None;
         let editing = self.mode == Mode::Edit;
         let mut add = None;
         let mut remove = None;
@@ -82,10 +129,13 @@ impl App {
         ] {
             if made.contains(&view) {
                 let label = ui
-                    .selectable_label(self.net.view == view, name)
+                    .selectable_label(shown_now == view, name)
                     .on_hover_text(trf!("{hint}. Each view keeps its own layout.", hint));
                 if label.clicked() {
-                    self.show_view(view);
+                    open = Some(view);
+                }
+                if in_template {
+                    continue;
                 }
                 let removable = editing && crate::views::removable(self.whole(), view);
                 label.context_menu(|ui| {
@@ -108,7 +158,8 @@ impl App {
                         ui.close();
                     }
                 });
-            } else if view != Drawing::Folded || made.contains(&Drawing::Objects) {
+            } else if !in_template && (view != Drawing::Folded || made.contains(&Drawing::Objects))
+            {
                 // The boxes are those of objects: that view comes first.
                 if crate::tools_ui::quiet_button(ui, editing, &format!("＋ {name}"))
                     .on_hover_text(trf!("Add this view. {hint}.", hint))
@@ -117,6 +168,10 @@ impl App {
                     add = Some(view);
                 }
             }
+        }
+        if let Some(view) = open {
+            self.open_tab(None);
+            self.show_view(view);
         }
         if let Some(view) = add {
             self.add_view(view);

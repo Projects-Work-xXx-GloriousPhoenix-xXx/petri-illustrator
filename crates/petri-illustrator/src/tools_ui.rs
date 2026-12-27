@@ -196,21 +196,19 @@ impl App {
             );
             let editing = self.mode == Mode::Edit;
             // Not where there are no objects: only a Petri net.
-            let allowed = self.allows_objects();
+            let refused = self.no_objects_here();
             let group = icon_button(
                 ui,
                 false,
-                editing && allowed && !self.selection.is_empty(),
+                editing && refused.is_none() && !self.selection.is_empty(),
                 paint_object,
             )
             .on_hover_text(tr(
                 "Make Petri object (Ctrl+G)\nPut the selected nodes into a new object",
             ))
-            .on_disabled_hover_text(if allowed {
-                tr("Make Petri object (Ctrl+G)\nSelect nodes first")
-            } else {
-                crate::app::no_objects()
-            });
+            .on_disabled_hover_text(
+                refused.unwrap_or(tr("Make Petri object (Ctrl+G)\nSelect nodes first")),
+            );
             if group.clicked() {
                 self.make_object();
             }

@@ -14,7 +14,9 @@ use crate::diagram::Node;
 use nodes::{
     add_arc, add_place, add_transition, arrange, move_items, remove_items, set_model_parameter,
 };
-use objects::{add_object, add_reference, detach, duplicate_object, link, set_owner, unlink};
+use objects::{
+    add_object, add_reference, detach, duplicate_object, link, merge_objects, set_owner, unlink,
+};
 use petri_core::View;
 use petri_core::{Net, ObjectId, Template};
 use serde_json::Value;
@@ -92,6 +94,7 @@ pub(super) fn apply(
             let k = template_index(net, op)?;
             crate::templates::remove_template(net, k);
         }
+        "merge_objects" => merge_objects(net, batch, op)?,
         "detach" => detach(net, batch, op)?,
         "arrange" => arrange(net, batch, op)?,
         "set_model_parameter" | "remove_model_parameter" if batch.template => {
