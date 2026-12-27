@@ -59,6 +59,8 @@ cargo test --workspace
   request that changes the program: the second number for a new feature, the third for fixes only.
 - A change to the file format must still open files written by the previous version, or bump the
   format version and convert old files on load.
+  Files of earlier versions are in `crates/petri-io/tests/files`; add one when the format gains
+  something, never change those there.
 - One topic per pull request; describe what changed and how you checked it.
 
 ## Branches and commits
@@ -66,6 +68,18 @@ cargo test --workspace
 - Branch from `main`: `feature/…`, `fix/…`, `docs/…`, `chore/…`.
 - Write commit messages in the imperative, with a short first line: `Add reset arc kind`.
 - Pull requests are merged after CI passes and a review.
+
+## Releasing
+
+1. Raise the version in a pull request and merge it; wait for CI on `main` (Windows and macOS are
+   checked only there).
+2. Tag that commit and push the tag: `git tag v1.2.3 && git push origin v1.2.3`. The *Release*
+   workflow builds the program for each system into a draft release.
+3. Try the builds, edit the notes, publish the draft.
+
+Run by hand (*Actions → Release → Run workflow*), the workflow only builds. After changing
+`crates/petri-illustrator/assets/app/icon.svg`, `cargo test -- --ignored icon` renews the files made
+from it.
 
 ## Adding an arc kind
 

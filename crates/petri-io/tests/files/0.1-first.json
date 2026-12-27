@@ -1,0 +1,18 @@
+{
+  "format": "petri-illustrator",
+  "version": 1,
+  "net": {
+    "name": "First",
+    "places": [
+      { "name": "Queue", "initial_tokens": 3 },
+      { "name": "Done", "initial_tokens": 0 }
+    ],
+    "transitions": [{ "name": "Serve", "priority": 2 }, { "name": "Rest" }],
+    "arcs": [
+      { "place": 0, "transition": 0, "direction": "input", "weight": 1, "kind": "standard" },
+      { "place": 1, "transition": 0, "direction": "output", "weight": 2, "kind": "standard" },
+      { "place": 0, "transition": 1, "direction": "input", "weight": 1, "kind": "inhibitor" },
+      { "place": 1, "transition": 1, "direction": "input", "weight": 1, "kind": "standard" }
+    ]
+  }
+}

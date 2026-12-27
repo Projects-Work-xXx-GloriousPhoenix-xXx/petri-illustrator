@@ -1,0 +1,312 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pnml xmlns="http://www.pnml.org/version-2009/grammar/pnml">
+  <net id="net" type="http://www.pnml.org/version-2009/grammar/ptnet">
+    <name><text>Каси магазину</text></name>
+    <toolspecific tool="petri-illustrator" version="1">
+      <templates>[{&quot;name&quot;:&quot;Каса&quot;,&quot;net&quot;:{&quot;name&quot;:&quot;Каса&quot;,&quot;places&quot;:[{&quot;name&quot;:&quot;Вільна каса&quot;,&quot;initial_tokens&quot;:1,&quot;position&quot;:[0.0,40.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:0},{&quot;name&quot;:&quot;Звідки&quot;,&quot;initial_tokens&quot;:0,&quot;position&quot;:[-100.0,-40.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:1},{&quot;name&quot;:&quot;Куди&quot;,&quot;initial_tokens&quot;:0,&quot;position&quot;:[100.0,-40.0],&quot;label&quot;:&quot;auto&quot;,&quot;role&quot;:2}],&quot;transitions&quot;:[{&quot;name&quot;:&quot;Обслужити&quot;,&quot;priority&quot;:0,&quot;position&quot;:[0.0,-40.0],&quot;label&quot;:&quot;auto&quot;,&quot;orientation&quot;:&quot;vertical&quot;,&quot;delay&quot;:{&quot;law&quot;:&quot;exponential&quot;,&quot;mean&quot;:2.0},&quot;role&quot;:3}],&quot;arcs&quot;:[{&quot;place&quot;:1,&quot;transition&quot;:0,&quot;direction&quot;:&quot;input&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:0,&quot;transition&quot;:0,&quot;direction&quot;:&quot;input&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:0,&quot;transition&quot;:0,&quot;direction&quot;:&quot;output&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;},{&quot;place&quot;:2,&quot;transition&quot;:0,&quot;direction&quot;:&quot;output&quot;,&quot;weight&quot;:1,&quot;kind&quot;:&quot;standard&quot;}]},&quot;inputs&quot;:[1,2],&quot;parameters&quot;:[{&quot;name&quot;:&quot;Час&quot;,&quot;target&quot;:{&quot;field&quot;:&quot;delay&quot;,&quot;transition&quot;:3}},{&quot;name&quot;:&quot;Каси&quot;,&quot;target&quot;:{&quot;field&quot;:&quot;tokens&quot;,&quot;place&quot;:0}}]}]</templates>
+    </toolspecific>
+    <toolspecific tool="petri-illustrator" version="1">
+      <views>net objects</views>
+    </toolspecific>
+    <page id="object0">
+      <name><text>Вхід</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="0" name="Вхід" priority="0"/>
+      </toolspecific>
+      <place id="p0">
+        <name><text>Джерело</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[-500.0,0.0],&quot;objects&quot;:[-500.0,0.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="-500" y="0"/></graphics>
+      </place>
+      <place id="p1">
+        <name><text>Черга</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[-300.0,0.0],&quot;objects&quot;:[-300.0,0.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="-300" y="0"/></graphics>
+      </place>
+      <transition id="t0">
+        <name><text>Прихід</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.0</timeDelay>
+          <delayMeanValue>1.0</delayMeanValue>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[-400.0,0.0],&quot;objects&quot;:[-400.0,0.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="-400" y="0"/></graphics>
+      </transition>
+      <arc id="a0" source="p0" target="t0">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a1" source="t0" target="p0">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a2" source="t0" target="p1">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object1">
+      <name><text>Облік</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="1" name="Облік" priority="0"/>
+      </toolspecific>
+      <place id="p2">
+        <name><text>Чеки</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[300.0,-100.0],&quot;objects&quot;:[300.0,-100.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="300" y="-100"/></graphics>
+      </place>
+      <place id="p3">
+        <name><text>Журнал</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[500.0,0.0],&quot;objects&quot;:[500.0,0.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="500" y="0"/></graphics>
+      </place>
+      <place id="p4">
+        <name><text>Повернення</text></name>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[300.0,100.0],&quot;objects&quot;:[300.0,100.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="300" y="100"/></graphics>
+      </place>
+      <transition id="t1">
+        <name><text>Записати</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>0.1</timeDelay>
+          <delayMeanValue>0.1</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[400.0,-100.0],&quot;objects&quot;:[400.0,-100.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="-100"/></graphics>
+      </transition>
+      <transition id="t2">
+        <name><text>Оформити</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>0.5</timeDelay>
+          <delayMeanValue>0.5</delayMeanValue>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <layouts>{&quot;net&quot;:[400.0,100.0],&quot;objects&quot;:[400.0,100.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="400" y="100"/></graphics>
+      </transition>
+      <arc id="a3" source="p2" target="t1">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a4" source="t1" target="p3">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a5" source="p4" target="t2">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a6" source="t2" target="p3">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object2">
+      <name><text>Каса 1</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="2" name="Каса 1" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Каса</template>
+      </toolspecific>
+      <place id="p5">
+        <name><text>Вільна каса</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[0.0,-180.0],&quot;objects&quot;:[0.0,-180.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="-180"/></graphics>
+      </place>
+      <referencePlace id="p6" ref="p1">
+        <name><text>Звідки</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[-300.0,0.0],&quot;objects&quot;:[-100.0,-260.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="-100" y="-260"/></graphics>
+      </referencePlace>
+      <referencePlace id="p7" ref="p2">
+        <name><text>Куди</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[300.0,-100.0],&quot;objects&quot;:[100.0,-260.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="100" y="-260"/></graphics>
+      </referencePlace>
+      <transition id="t3">
+        <name><text>Обслужити</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>2.0</timeDelay>
+          <delayMeanValue>2.0</delayMeanValue>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>3</role>
+          <layouts>{&quot;net&quot;:[0.0,-260.0],&quot;objects&quot;:[0.0,-260.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="-260"/></graphics>
+      </transition>
+      <arc id="a7" source="p6" target="t3">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a8" source="p5" target="t3">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a9" source="t3" target="p5">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a10" source="t3" target="p7">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object3">
+      <name><text>Каса 2</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="3" name="Каса 2" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Каса</template>
+        <values>{&quot;Каси&quot;:{&quot;tokens&quot;:2},&quot;Час&quot;:{&quot;delay&quot;:{&quot;law&quot;:&quot;exponential&quot;,&quot;mean&quot;:3.0}}}</values>
+      </toolspecific>
+      <place id="p8">
+        <name><text>Вільна каса</text></name>
+        <initialMarking><text>2</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[0.0,60.0],&quot;objects&quot;:[0.0,60.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="60"/></graphics>
+      </place>
+      <referencePlace id="p9" ref="p1">
+        <name><text>Звідки</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[-300.0,0.0],&quot;objects&quot;:[-100.0,-20.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="-100" y="-20"/></graphics>
+      </referencePlace>
+      <referencePlace id="p10" ref="p2">
+        <name><text>Куди</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[300.0,-100.0],&quot;objects&quot;:[100.0,-20.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="100" y="-20"/></graphics>
+      </referencePlace>
+      <transition id="t4">
+        <name><text>Обслужити</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>3.0</timeDelay>
+          <delayMeanValue>3.0</delayMeanValue>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>3</role>
+          <layouts>{&quot;net&quot;:[0.0,-20.0],&quot;objects&quot;:[0.0,-20.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="-20"/></graphics>
+      </transition>
+      <arc id="a11" source="p9" target="t4">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a12" source="p8" target="t4">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a13" source="t4" target="p8">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a14" source="t4" target="p10">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+    <page id="object4">
+      <name><text>Каса 3</text></name>
+      <toolspecific tool="PetriObjModel" version="2.8.1">
+        <petriObject contentVisible="true" index="4" name="Каса 3" priority="0"/>
+      </toolspecific>
+      <toolspecific tool="petri-illustrator" version="1">
+        <template>Каса</template>
+        <values>{&quot;Каси&quot;:{&quot;tokens&quot;:1},&quot;Час&quot;:{&quot;delay&quot;:{&quot;law&quot;:&quot;exponential&quot;,&quot;mean&quot;:1.5}}}</values>
+      </toolspecific>
+      <place id="p11">
+        <name><text>Вільна каса</text></name>
+        <initialMarking><text>1</text></initialMarking>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>0</role>
+          <layouts>{&quot;net&quot;:[0.0,280.0],&quot;objects&quot;:[0.0,280.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="280"/></graphics>
+      </place>
+      <referencePlace id="p12" ref="p1">
+        <name><text>Звідки</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>1</role>
+          <layouts>{&quot;net&quot;:[-300.0,0.0],&quot;objects&quot;:[-100.0,200.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="-100" y="200"/></graphics>
+      </referencePlace>
+      <referencePlace id="p13" ref="p4">
+        <name><text>Куди</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <referenceRole>fusion</referenceRole>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>2</role>
+          <layouts>{&quot;net&quot;:[300.0,100.0],&quot;objects&quot;:[100.0,200.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="100" y="200"/></graphics>
+      </referencePlace>
+      <transition id="t5">
+        <name><text>Обслужити</text></name>
+        <toolspecific tool="PetriObjModel" version="2.8.1">
+          <timeDelay>1.5</timeDelay>
+          <delayMeanValue>1.5</delayMeanValue>
+          <distribution>exp</distribution>
+        </toolspecific>
+        <toolspecific tool="petri-illustrator" version="1">
+          <role>3</role>
+          <layouts>{&quot;net&quot;:[0.0,200.0],&quot;objects&quot;:[0.0,200.0]}</layouts>
+        </toolspecific>
+        <graphics><position x="0" y="200"/></graphics>
+      </transition>
+      <arc id="a15" source="p12" target="t5">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a16" source="p11" target="t5">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a17" source="t5" target="p11">
+        <inscription><text>1</text></inscription>
+      </arc>
+      <arc id="a18" source="t5" target="p13">
+        <inscription><text>1</text></inscription>
+      </arc>
+    </page>
+  </net>
+</pnml>

@@ -12,10 +12,6 @@
 
 </div>
 
-> **Status: early development.** You can draw nets, save them, play the token game and run a
-> timed stochastic simulation with statistics; divide a net into Petri objects that share places, and keep copies of an object alike as instances of a template; nets open from and save to PNML, PetriObjModelPaint files included. Nothing is
-> released yet.
-
 ## What it is for
 
 - Drawing place/transition nets on a canvas and running them, step by step or as a timed
@@ -34,6 +30,20 @@
 
   More kinds can be added the same way. See [how arc kinds work](docs/architecture.md#extensions-of-the-formalism).
 - Files in PNML by default, which keeps everything and opens in PetriObjModelPaint (with delays, priorities and information, hold and dynamic-priority arcs; pages are Petri objects), or in a native JSON format.
+
+## Download
+
+The program for your system is on the page of [releases](https://github.com/Projects-Work-xXx-GloriousPhoenix-xXx/petri-illustrator/releases/latest); unpack it and start it, there is nothing to install:
+
+- **Windows** (10 or newer): `…-windows-x64.zip`, with `petri-illustrator.exe`.
+- **macOS** (11 or newer, Apple and Intel processors): `…-macos.zip`, with *Petri Illustrator.app*.
+- **Linux** (x86-64, glibc 2.35 or newer, such as Ubuntu 22.04): `…-linux-x64.tar.gz`.
+
+The builds are not signed with a paid certificate, so the system warns the first time. On Windows,
+*More info → Run anyway*; on macOS, *System Settings → Privacy & Security → Open Anyway*.
+`SHA256SUMS.txt` has the checksums of the files.
+
+Files saved by one version open in every later one.
 
 ## Build from source
 
@@ -86,6 +96,7 @@ On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING
 | Help | *Help*: the keyboard and mouse shortcuts, a short guide, the documentation and the issue tracker on GitHub, and *About* (version, license) |
 | Delete | `Del` or the button in the panel; deletes everything selected |
 | Pan / zoom | Scroll, or drag with the right or middle button (with the Place, Transition and Arc tools also the left one); `Ctrl` + scroll to zoom; `F` fits the net to the window. The origin of the grid is marked by a small sight, with its two axes a little stronger than the grid; `H`, the house at the canvas's top right or *View → Go to the origin* puts it in the middle of the canvas |
+| Unsaved work | Kept aside a few seconds after each change. If the program ends without asking (a crash, the computer switched off), the next start offers to restore it |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Y` |
 | New document | `Ctrl+N`, and at the start: a name and a kind, *Petri net* or *Petri-object model*. A document starts with that one view; the ＋ beside the views at the top adds another (*Petri net*, *Objects* or, for objects, *Folded*), which starts from what is shown and then keeps its own layout; a right click on a view removes it, or lays it out from another one (*Take layout from…*, also in the *View* menu): the folded boxes as the objects lie, in line and closer; the objects as their boxes lie, spread so that frames stay apart; the net as the objects lie, without the room between them. A file opens in the most general view it has (*Folded*, or else *Objects*, or else *Petri net*), and showing another one is not a change to save. A model is changed in *Objects*: *Folded* and, in a document that has the *Objects* view, *Petri net* only show it (move, bend, colour, name and, but for the copies of objects ×N, set numbers there; nothing is added, deleted or joined). No view is made by itself: a plain Petri net has no objects or templates until the *Objects* view is added, and only the views a document has are exported |
 | Files | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S`: PNML by default (pages are Petri objects), or native JSON for a `.json` file; *File → Open Recent* lists the last 10 files. A Petri-object model with places or transitions in no object is asked about first: show them, or save it as a draft; a warning sign with their number stays in the canvas's bottom left corner until they are in objects (a click selects them) |

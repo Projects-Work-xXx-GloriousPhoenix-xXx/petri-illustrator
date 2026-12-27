@@ -1,0 +1,752 @@
+{
+  "format": "petri-illustrator",
+  "version": 1,
+  "net": {
+    "name": "Каси магазину",
+    "places": [
+      {
+        "name": "Джерело",
+        "initial_tokens": 1,
+        "position": [
+          -500.0,
+          0.0
+        ],
+        "layouts": {
+          "net": [
+            -500.0,
+            0.0
+          ],
+          "objects": [
+            -500.0,
+            0.0
+          ]
+        },
+        "label": "auto",
+        "object": 0
+      },
+      {
+        "name": "Черга",
+        "initial_tokens": 0,
+        "position": [
+          -300.0,
+          0.0
+        ],
+        "layouts": {
+          "net": [
+            -300.0,
+            0.0
+          ],
+          "objects": [
+            -300.0,
+            0.0
+          ]
+        },
+        "label": "auto",
+        "object": 0
+      },
+      {
+        "name": "Чеки",
+        "initial_tokens": 0,
+        "position": [
+          300.0,
+          -100.0
+        ],
+        "layouts": {
+          "net": [
+            300.0,
+            -100.0
+          ],
+          "objects": [
+            300.0,
+            -100.0
+          ]
+        },
+        "label": "auto",
+        "object": 1
+      },
+      {
+        "name": "Журнал",
+        "initial_tokens": 0,
+        "position": [
+          500.0,
+          0.0
+        ],
+        "layouts": {
+          "net": [
+            500.0,
+            0.0
+          ],
+          "objects": [
+            500.0,
+            0.0
+          ]
+        },
+        "label": "auto",
+        "object": 1
+      },
+      {
+        "name": "Повернення",
+        "initial_tokens": 0,
+        "position": [
+          300.0,
+          100.0
+        ],
+        "layouts": {
+          "net": [
+            300.0,
+            100.0
+          ],
+          "objects": [
+            300.0,
+            100.0
+          ]
+        },
+        "label": "auto",
+        "object": 1
+      },
+      {
+        "name": "Вільна каса",
+        "initial_tokens": 1,
+        "position": [
+          0.0,
+          -180.0
+        ],
+        "layouts": {
+          "net": [
+            0.0,
+            -180.0
+          ],
+          "objects": [
+            0.0,
+            -180.0
+          ]
+        },
+        "label": "auto",
+        "object": 2,
+        "role": 0
+      },
+      {
+        "name": "Вільна каса",
+        "initial_tokens": 2,
+        "position": [
+          0.0,
+          60.0
+        ],
+        "layouts": {
+          "net": [
+            0.0,
+            60.0
+          ],
+          "objects": [
+            0.0,
+            60.0
+          ]
+        },
+        "label": "auto",
+        "object": 3,
+        "role": 0
+      },
+      {
+        "name": "Вільна каса",
+        "initial_tokens": 1,
+        "position": [
+          0.0,
+          280.0
+        ],
+        "layouts": {
+          "net": [
+            0.0,
+            280.0
+          ],
+          "objects": [
+            0.0,
+            280.0
+          ]
+        },
+        "label": "auto",
+        "object": 4,
+        "role": 0
+      },
+      {
+        "name": "Звідки",
+        "initial_tokens": 0,
+        "position": [
+          -100.0,
+          -260.0
+        ],
+        "layouts": {
+          "net": [
+            -300.0,
+            0.0
+          ],
+          "objects": [
+            -100.0,
+            -260.0
+          ]
+        },
+        "label": "auto",
+        "object": 2,
+        "reference": 1,
+        "role": 1
+      },
+      {
+        "name": "Куди",
+        "initial_tokens": 0,
+        "position": [
+          100.0,
+          -260.0
+        ],
+        "layouts": {
+          "net": [
+            300.0,
+            -100.0
+          ],
+          "objects": [
+            100.0,
+            -260.0
+          ]
+        },
+        "label": "auto",
+        "object": 2,
+        "reference": 2,
+        "role": 2
+      },
+      {
+        "name": "Звідки",
+        "initial_tokens": 0,
+        "position": [
+          -100.0,
+          -20.0
+        ],
+        "layouts": {
+          "net": [
+            -300.0,
+            0.0
+          ],
+          "objects": [
+            -100.0,
+            -20.0
+          ]
+        },
+        "label": "auto",
+        "object": 3,
+        "reference": 1,
+        "role": 1
+      },
+      {
+        "name": "Куди",
+        "initial_tokens": 0,
+        "position": [
+          100.0,
+          -20.0
+        ],
+        "layouts": {
+          "net": [
+            300.0,
+            -100.0
+          ],
+          "objects": [
+            100.0,
+            -20.0
+          ]
+        },
+        "label": "auto",
+        "object": 3,
+        "reference": 2,
+        "role": 2
+      },
+      {
+        "name": "Звідки",
+        "initial_tokens": 0,
+        "position": [
+          -100.0,
+          200.0
+        ],
+        "layouts": {
+          "net": [
+            -300.0,
+            0.0
+          ],
+          "objects": [
+            -100.0,
+            200.0
+          ]
+        },
+        "label": "auto",
+        "object": 4,
+        "reference": 1,
+        "role": 1
+      },
+      {
+        "name": "Куди",
+        "initial_tokens": 0,
+        "position": [
+          100.0,
+          200.0
+        ],
+        "layouts": {
+          "net": [
+            300.0,
+            100.0
+          ],
+          "objects": [
+            100.0,
+            200.0
+          ]
+        },
+        "label": "auto",
+        "object": 4,
+        "reference": 4,
+        "role": 2
+      }
+    ],
+    "transitions": [
+      {
+        "name": "Прихід",
+        "priority": 0,
+        "position": [
+          -400.0,
+          0.0
+        ],
+        "layouts": {
+          "net": [
+            -400.0,
+            0.0
+          ],
+          "objects": [
+            -400.0,
+            0.0
+          ]
+        },
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "exponential",
+          "mean": 1.0
+        },
+        "object": 0
+      },
+      {
+        "name": "Записати",
+        "priority": 0,
+        "position": [
+          400.0,
+          -100.0
+        ],
+        "layouts": {
+          "net": [
+            400.0,
+            -100.0
+          ],
+          "objects": [
+            400.0,
+            -100.0
+          ]
+        },
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "constant",
+          "value": 0.1
+        },
+        "object": 1
+      },
+      {
+        "name": "Оформити",
+        "priority": 0,
+        "position": [
+          400.0,
+          100.0
+        ],
+        "layouts": {
+          "net": [
+            400.0,
+            100.0
+          ],
+          "objects": [
+            400.0,
+            100.0
+          ]
+        },
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "constant",
+          "value": 0.5
+        },
+        "object": 1
+      },
+      {
+        "name": "Обслужити",
+        "priority": 0,
+        "position": [
+          0.0,
+          -260.0
+        ],
+        "layouts": {
+          "net": [
+            0.0,
+            -260.0
+          ],
+          "objects": [
+            0.0,
+            -260.0
+          ]
+        },
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "exponential",
+          "mean": 2.0
+        },
+        "object": 2,
+        "role": 3
+      },
+      {
+        "name": "Обслужити",
+        "priority": 0,
+        "position": [
+          0.0,
+          -20.0
+        ],
+        "layouts": {
+          "net": [
+            0.0,
+            -20.0
+          ],
+          "objects": [
+            0.0,
+            -20.0
+          ]
+        },
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "exponential",
+          "mean": 3.0
+        },
+        "object": 3,
+        "role": 3
+      },
+      {
+        "name": "Обслужити",
+        "priority": 0,
+        "position": [
+          0.0,
+          200.0
+        ],
+        "layouts": {
+          "net": [
+            0.0,
+            200.0
+          ],
+          "objects": [
+            0.0,
+            200.0
+          ]
+        },
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "exponential",
+          "mean": 1.5
+        },
+        "object": 4,
+        "role": 3
+      }
+    ],
+    "arcs": [
+      {
+        "place": 0,
+        "transition": 0,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 0,
+        "transition": 0,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 1,
+        "transition": 0,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 2,
+        "transition": 1,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 3,
+        "transition": 1,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 4,
+        "transition": 2,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 3,
+        "transition": 2,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 8,
+        "transition": 3,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 5,
+        "transition": 3,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 5,
+        "transition": 3,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 9,
+        "transition": 3,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 10,
+        "transition": 4,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 6,
+        "transition": 4,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 6,
+        "transition": 4,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 11,
+        "transition": 4,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 12,
+        "transition": 5,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 7,
+        "transition": 5,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 7,
+        "transition": 5,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 13,
+        "transition": 5,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      }
+    ],
+    "objects": [
+      {
+        "name": "Вхід",
+        "priority": 0
+      },
+      {
+        "name": "Облік",
+        "priority": 0
+      },
+      {
+        "name": "Каса 1",
+        "priority": 0,
+        "template": "Каса"
+      },
+      {
+        "name": "Каса 2",
+        "priority": 0,
+        "template": "Каса",
+        "values": {
+          "Каси": {
+            "tokens": 2
+          },
+          "Час": {
+            "delay": {
+              "law": "exponential",
+              "mean": 3.0
+            }
+          }
+        }
+      },
+      {
+        "name": "Каса 3",
+        "priority": 0,
+        "template": "Каса",
+        "values": {
+          "Каси": {
+            "tokens": 1
+          },
+          "Час": {
+            "delay": {
+              "law": "exponential",
+              "mean": 1.5
+            }
+          }
+        }
+      }
+    ],
+    "templates": [
+      {
+        "name": "Каса",
+        "net": {
+          "name": "Каса",
+          "places": [
+            {
+              "name": "Вільна каса",
+              "initial_tokens": 1,
+              "position": [
+                0.0,
+                40.0
+              ],
+              "label": "auto",
+              "role": 0
+            },
+            {
+              "name": "Звідки",
+              "initial_tokens": 0,
+              "position": [
+                -100.0,
+                -40.0
+              ],
+              "label": "auto",
+              "role": 1
+            },
+            {
+              "name": "Куди",
+              "initial_tokens": 0,
+              "position": [
+                100.0,
+                -40.0
+              ],
+              "label": "auto",
+              "role": 2
+            }
+          ],
+          "transitions": [
+            {
+              "name": "Обслужити",
+              "priority": 0,
+              "position": [
+                0.0,
+                -40.0
+              ],
+              "label": "auto",
+              "orientation": "vertical",
+              "delay": {
+                "law": "exponential",
+                "mean": 2.0
+              },
+              "role": 3
+            }
+          ],
+          "arcs": [
+            {
+              "place": 1,
+              "transition": 0,
+              "direction": "input",
+              "weight": 1,
+              "kind": "standard"
+            },
+            {
+              "place": 0,
+              "transition": 0,
+              "direction": "input",
+              "weight": 1,
+              "kind": "standard"
+            },
+            {
+              "place": 0,
+              "transition": 0,
+              "direction": "output",
+              "weight": 1,
+              "kind": "standard"
+            },
+            {
+              "place": 2,
+              "transition": 0,
+              "direction": "output",
+              "weight": 1,
+              "kind": "standard"
+            }
+          ]
+        },
+        "inputs": [
+          1,
+          2
+        ],
+        "parameters": [
+          {
+            "name": "Час",
+            "target": {
+              "field": "delay",
+              "transition": 3
+            }
+          },
+          {
+            "name": "Каси",
+            "target": {
+              "field": "tokens",
+              "place": 0
+            }
+          }
+        ]
+      }
+    ],
+    "views": [
+      "net",
+      "objects"
+    ]
+  }
+}
