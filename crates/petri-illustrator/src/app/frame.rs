@@ -35,7 +35,7 @@ impl App {
         }
         // The side panels keep the same margin at the top as at the sides.
         let side = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(8));
-        if self.shows_objects() {
+        if self.shows_templates_panel() {
             egui::Panel::left("templates")
                 .resizable(true)
                 .frame(side)

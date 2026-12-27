@@ -27,6 +27,12 @@ impl App {
         self.tab.is_some() || self.net.view != petri_core::View::Net
     }
 
+    /// Whether the panel of templates and objects is on the left: where their contents are shown,
+    /// so not beside the boxes of the folded view.
+    pub(super) fn shows_templates_panel(&self) -> bool {
+        self.tab.is_some() || self.net.view == petri_core::View::Objects
+    }
+
     /// The drawings of the net that the user has made, each with its own layout, and a ＋ for
     /// each that can be added.
     pub(super) fn view_switch(&mut self, ui: &mut egui::Ui) {
