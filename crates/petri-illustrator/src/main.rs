@@ -30,6 +30,7 @@ mod new_ui;
 mod numbers;
 mod positions_ui;
 mod properties_ui;
+mod recovery;
 mod repeats;
 mod repeats_ui;
 mod save_ui;
@@ -164,6 +165,7 @@ fn main() -> eframe::Result {
             app.mcp = Some(server);
             app.start_minimized = background;
             app.start(!background);
+            app.start_recovery(!background);
             Ok(Box::new(app))
         }),
     )

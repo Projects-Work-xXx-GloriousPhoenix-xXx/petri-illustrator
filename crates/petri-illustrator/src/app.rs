@@ -233,6 +233,8 @@ pub(crate) struct App {
     /// Files opened or saved lately, newest first.
     recent: Vec<PathBuf>,
     allow_close: bool,
+    /// Unsaved work kept outside its file.
+    pub(crate) recovery: crate::recovery::Recovery,
     title: String,
 }
 
@@ -304,6 +306,7 @@ impl Default for App {
             draft: None,
             recent: Vec::new(),
             allow_close: false,
+            recovery: crate::recovery::Recovery::default(),
             title: String::new(),
         }
     }
