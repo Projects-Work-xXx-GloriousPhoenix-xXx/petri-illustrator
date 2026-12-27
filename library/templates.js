@@ -45,8 +45,12 @@ function wholeTemplates(file) {
 }
 
 // An SVG in an <img> cannot run scripts.
-const pictureHtml = (svg) =>
-  (svg ? `<img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg).replace(/'/g, "%27")}" alt="" loading="lazy">` : "");
+const drawn = new Map();
+function pictureHtml(svg) {
+  if (!svg) return "";
+  if (!drawn.has(svg)) drawn.set(svg, svgSource(svg));
+  return `<img src="${drawn.get(svg)}" alt="">`;
+}
 
 function saveFile(t) {
   const link = document.createElement("a");

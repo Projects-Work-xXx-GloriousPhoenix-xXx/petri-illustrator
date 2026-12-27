@@ -12,7 +12,8 @@
   --accent-soft: #e1edf8;
   --on-accent: #ffffff;
   --error: #b3261e;
-  /* Pictures are drawn black on white: blended into the canvas, turned light in the dark theme. */
+  /* Pictures are drawn black on white, turned light in the dark theme: their white becomes the
+     canvas. One with a background of its own is blended into the canvas. */
   --picture-filter: none;
   --picture-blend: multiply;
   --bar: 56px;
@@ -33,7 +34,7 @@
   --accent-soft: #16293c;
   --on-accent: #06182b;
   --error: #ff8a80;
-  --picture-filter: invert(1) hue-rotate(180deg);
+  --picture-filter: invert(0.96) hue-rotate(180deg);
   --picture-blend: screen;
   color-scheme: dark;
 }
@@ -133,7 +134,8 @@ h2 { font-size: 1.1rem; line-height: 1.3; margin: 0 0 0.6rem; }
 .thumb { position: relative; flex: 0 0 48%; border-right: 1px solid var(--line); }
 .single .card { min-height: 400px; }
 .thumb img { position: absolute; inset: 0; padding: 0.9rem; width: 100%; height: 100%; object-fit: contain; }
-.thumb img, .stage img { filter: var(--picture-filter); mix-blend-mode: var(--picture-blend); }
+.thumb img, .stage img { filter: var(--picture-filter); }
+.thumb img.flat, .stage img.flat { mix-blend-mode: var(--picture-blend); }
 .card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; padding: 1.1rem 1.25rem; }
 .excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-size: 0.92rem; }
 .single .excerpt { -webkit-line-clamp: 11; max-width: 75ch; }

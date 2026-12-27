@@ -172,7 +172,7 @@ async function showList(section) {
       const [first] = t.solutions;
       const picture = first && first.pictures[0];
       return `<li><a class="card" href="#/${encodeURIComponent(t.id)}">
-        <span class="thumb">${picture ? `<img src="${escapeHtml(first.file(picture.file))}" alt="" loading="lazy">` : ""}</span>
+        <span class="thumb">${picture ? `<img data-picture="${escapeHtml(first.file(picture.file))}" alt="">` : ""}</span>
         <span class="card-text">
           <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
           <span class="card-title">${escapeHtml(t.title)}</span>
@@ -181,6 +181,7 @@ async function showList(section) {
           <span class="muted tags">${t.tags.map(escapeHtml).join(" · ")}</span>
         </span></a></li>`;
     }).join("");
+    list.querySelectorAll("[data-picture]").forEach((img) => nearWindow.observe(img));
     document.getElementById("empty").hidden = shown.length > 0;
     reset.hidden = !q && !groups.some((g) => g.chosen.size);
     bar.querySelectorAll(".chip").forEach((c) => {
