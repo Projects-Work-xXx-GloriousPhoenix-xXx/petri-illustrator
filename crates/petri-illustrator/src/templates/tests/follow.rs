@@ -4,7 +4,7 @@ use super::super::adopt::adopt_linked_copies;
 use super::super::derive::derive_all;
 use super::super::make::{Carried, from_object, remove_template};
 use super::super::parameters::{set_parameter, template_value};
-use super::super::{Removed, instances, place_instance, set_role, tidy_template};
+use super::super::{Removed, how_many, instances, place_instance, set_role, tidy_template};
 use super::{bank, input_of, serve_of};
 use crate::diagram;
 use crate::diagram::{Node, add_place, add_transition, connect, make_object};
@@ -239,4 +239,19 @@ fn removed_nodes_shift_the_ids_after_them() {
     assert_eq!(gone.remap_object(ObjectId(0)), Some(ObjectId(0)));
     assert_eq!(gone.remap_object(ObjectId(1)), None);
     assert_eq!(gone.remap_object(ObjectId(5)), Some(ObjectId(3)));
+}
+
+#[test]
+fn an_object_of_many_copies_is_as_many_instances() {
+    let (mut net, cashier, ..) = bank();
+    from_object(&mut net, cashier).unwrap();
+    assert_eq!(how_many(&net, "Cashier"), 1);
+    net.objects[cashier.0 as usize].count = 4;
+    assert_eq!(how_many(&net, "Cashier"), 4);
+    // Inside a counted object it is there in every copy of that one.
+    let hall = net.add_object("Hall", 0);
+    net.objects[hall.0 as usize].count = 3;
+    net.objects[cashier.0 as usize].parent = Some(hall);
+    assert_eq!(how_many(&net, "Cashier"), 12);
+    assert_eq!(how_many(&net, "Queue"), 0);
 }

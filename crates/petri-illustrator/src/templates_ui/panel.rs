@@ -26,17 +26,12 @@ impl App {
             ),
         );
         let editing = self.mode == Mode::Edit;
-        let names: Vec<(String, usize)> = {
+        let names: Vec<(String, u64)> = {
             let document = self.stash.as_ref().unwrap_or(&self.net);
             document
                 .templates
                 .iter()
-                .map(|t| {
-                    (
-                        t.name.clone(),
-                        templates::instances(document, &t.name).len(),
-                    )
-                })
+                .map(|t| (t.name.clone(), templates::how_many(document, &t.name)))
                 .collect()
         };
         ui.horizontal(|ui| {

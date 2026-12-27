@@ -379,12 +379,12 @@ impl crate::app::App {
                 self.net = template.net.clone();
                 self.stash = Some(document.clone());
                 self.tab = Some(i);
-                let instances: Vec<&str> = crate::templates::instances(document, &template.name)
+                let instances: Vec<String> = crate::templates::instances(document, &template.name)
                     .into_iter()
-                    .map(|o| document.objects[o.0 as usize].name.as_str())
+                    .map(|o| document.objects[o.0 as usize].label())
                     .collect();
                 let mut header = vec![template.name.clone()];
-                match instances.len() {
+                match crate::templates::how_many(document, &template.name) {
                     0 => {}
                     1 => header.push(trf!("1 instance: {a}", a = instances[0])),
                     n => header.push(trf!("{n} instances: {a}", n, a = instances.join(", "))),

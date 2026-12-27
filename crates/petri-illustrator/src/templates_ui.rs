@@ -303,7 +303,7 @@ impl App {
             return;
         };
         let name = template.name.clone();
-        let kept = templates::instances(&self.net, &name).len();
+        let kept = templates::how_many(&self.net, &name);
         templates::remove_template(&mut self.net, index);
         self.selection.clear();
         self.synced = self.net.clone();
