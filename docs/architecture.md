@@ -181,10 +181,13 @@ written to standard output; if no window listens, it answers the greeting and th
 itself, so that a client starting up opens nothing, and for a tool call it starts the window as a
 detached process and waits for it.
 
-The interface speaks English or Ukrainian (`i18n`). The code holds the English texts, in `tr("…")`
-or, with values, `trf!("… {name} …", name)`; `i18n/uk.rs` maps each to its translation. A test reads
-the sources and fails on a text without one, on one no longer used, and on values that differ.
-Errors of the other crates stay English there and are recognised by their fixed parts when shown
+The interface speaks eleven languages (`i18n`). The code holds the English texts, in `tr("…")`
+or, with values, `trf!("… {name} …", name)`; `assets/languages` has a JSON file for each
+other language that maps them to their translations. A test reads the sources and fails on a text
+without one in any language, on one no longer used, on values that differ, and on a character that
+the fonts lack. Japanese and Chinese are drawn with a font of the system (`i18n::fonts`), as one of
+our own would be many megabytes. A new language is a file, a flag in `assets/flags` and a line in
+`i18n/language.rs`. Errors of the other crates stay English there and are recognised by their fixed parts when shown
 (`i18n::problem`). Tool calls run in English (`i18n::in_english`).
 
 `mcp_tools` holds the tools. Elements have ids of the revision read (`p3`, `t0`, `a5`, `o1`);

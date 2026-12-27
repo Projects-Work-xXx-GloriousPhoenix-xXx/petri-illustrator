@@ -3,7 +3,8 @@
 use super::cards::draw_cards;
 use super::files::{Settings, file_name, fused, layout, write};
 use super::{Group, Picture};
-use crate::i18n::{Language, in_language, language, tr, trf};
+use crate::i18n::{in_language, language, tr, trf};
+use crate::languages_ui::language_box;
 use eframe::egui;
 use eframe::egui::{Rect, Vec2};
 use petri_core::CrossingStyle;
@@ -203,13 +204,8 @@ impl crate::app::App {
                          in the net stay as they are",
                     ));
                     let shown = settings.language.unwrap_or_else(language);
-                    for language in Language::ALL {
-                        if ui
-                            .selectable_label(shown == language, language.name())
-                            .clicked()
-                        {
-                            settings.language = Some(language);
-                        }
+                    if let Some(chosen) = language_box(ui, "caption_language", shown) {
+                        settings.language = Some(chosen);
                     }
                 });
                 ui.separator();

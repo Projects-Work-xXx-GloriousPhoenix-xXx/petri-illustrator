@@ -1,5 +1,6 @@
 //! The tools as the client lists them: names, descriptions and the schemas of arguments.
 
+use crate::i18n::Language;
 use serde_json::{Value, json};
 
 pub(super) struct Tool {
@@ -267,7 +268,7 @@ pub(super) fn tools() -> Vec<Tool> {
                         "crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where lines cross: one hops over the other, a dot, a hollow dot, a small cross, or nothing. As in the window if left out." },
                         "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
                         "transparent": { "type": "boolean", "default": false },
-                        "language": { "type": "string", "enum": ["en", "uk"], "default": "en", "description": "Of the words added to the pictures (\"an instance of\")." },
+                        "language": { "type": "string", "enum": Language::ALL.map(Language::code), "default": "en", "description": "Of the words added to the pictures (\"an instance of\")." },
                     },
                     "required": ["folder"],
                 })

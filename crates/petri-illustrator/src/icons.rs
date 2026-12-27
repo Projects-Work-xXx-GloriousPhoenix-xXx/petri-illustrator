@@ -2,6 +2,8 @@
 //! the size they are shown (and the screen's pixel density), kept as textures, and tinted with
 //! the colour they are painted in.
 
+pub(crate) mod flags;
+
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle, TextureOptions};
 
 /// An icon: its name (the key of its texture) and its SVG.
@@ -257,7 +259,10 @@ mod tests {
             RESET,
             ARROW,
             ARROW_DIAGONAL,
-        ] {
+        ]
+        .into_iter()
+        .chain(crate::i18n::Language::ALL.map(crate::i18n::Language::flag))
+        {
             let image = rasterise(icon.svg, 24).unwrap_or_else(|| panic!("{}", icon.name));
             let inked = image.pixels().iter().filter(|p| p.a() > 0).count();
             assert!(inked > 10, "{} is blank", icon.name);

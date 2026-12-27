@@ -125,6 +125,9 @@ impl App {
         }
         let items: Vec<&str> = items.iter().map(String::as_str).collect();
         let settings = picture_settings(args, &items);
+        if let Some(language) = settings.language {
+            i18n::fonts::ready(ctx, language)?;
+        }
         let pictures = self.draw_pictures(ctx, &document, &settings, None);
         if pictures.is_empty() {
             return Err("nothing to export: the net is empty or has no such items".to_owned());

@@ -1,44 +1,14 @@
 //! The language of the interface. The code holds the English texts; [`tr`] and [`trf!`] look them
-//! up in the table of the language chosen ([`uk`]), and a text missing there stays English (a test
-//! finds those). What AI assistants read, and names given to new nodes, are always English.
+//! up in the file of the language chosen (`assets/languages`), and a text missing there stays
+//! English (a test finds those). What AI assistants read, and names given to new nodes, are always English.
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::fmt::Display;
-use std::sync::OnceLock;
 
-mod uk;
+pub(crate) mod fonts;
+mod language;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Language {
-    #[default]
-    English,
-    Ukrainian,
-}
-
-impl Language {
-    pub(crate) const ALL: [Self; 2] = [Self::English, Self::Ukrainian];
-
-    /// Its name in itself.
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::English => "English",
-            Self::Ukrainian => "Українська",
-        }
-    }
-
-    /// Its ISO 639 code, for the settings.
-    pub(crate) fn code(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::Ukrainian => "uk",
-        }
-    }
-
-    pub(crate) fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|l| l.code() == code)
-    }
-}
+pub(crate) use language::Language;
 
 thread_local! {
     // The window runs on one thread; other threads (the MCP server's, tests) speak English.
@@ -68,15 +38,9 @@ pub(crate) fn in_language<T>(language: Language, what: impl FnOnce() -> T) -> T 
 
 /// `text` in the language of the interface.
 pub(crate) fn tr(text: &'static str) -> &'static str {
-    static TEXTS: OnceLock<HashMap<&str, &str>> = OnceLock::new();
-    match language() {
-        Language::English => text,
-        Language::Ukrainian => TEXTS
-            .get_or_init(|| uk::TEXTS.iter().copied().collect())
-            .get(text)
-            .copied()
-            .unwrap_or(text),
-    }
+    (language().texts())
+        .and_then(|t| t.texts.get(text))
+        .map_or(text, String::as_str)
 }
 
 /// Like `format!`, in the language of the interface. Every `{name}` of the text is given after
@@ -113,15 +77,12 @@ pub(crate) fn fill(text: &str, values: &[(&str, &dyn Display)]) -> String {
 
 /// The name of an arc kind, given by its id.
 pub(crate) fn kind(id: &str) -> &str {
-    if language() == Language::English {
-        return id;
-    }
-    (uk::KINDS.iter())
-        .find(|(k, _)| *k == id)
-        .map_or(id, |(_, name)| name)
+    (language().texts())
+        .and_then(|t| t.kinds.get(id))
+        .map_or(id, String::as_str)
 }
 
-/// An error or warning made in English elsewhere (see [`uk::PROBLEMS`]), or several joined by
+/// An error or warning made in English elsewhere (see `problems` in the files of the languages), or several joined by
 /// `; `, in the language of the interface; as it is if unknown.
 pub(crate) fn problem(text: &impl Display) -> String {
     let text = text.to_string();
@@ -136,17 +97,21 @@ pub(crate) fn problem(text: &impl Display) -> String {
 }
 
 fn known_problem(text: &str) -> Option<String> {
-    uk::PROBLEMS.iter().find_map(|(english, ours)| {
-        let mut values = values(english, text)?.into_iter();
-        let mut out = String::new();
-        for (i, part) in ours.split("{}").enumerate() {
-            if i > 0 {
-                out.push_str(&problem(&values.next()?));
+    language()
+        .texts()?
+        .problems
+        .iter()
+        .find_map(|(english, ours)| {
+            let mut values = values(english, text)?.into_iter();
+            let mut out = String::new();
+            for (i, part) in ours.split("{}").enumerate() {
+                if i > 0 {
+                    out.push_str(&problem(&values.next()?));
+                }
+                out.push_str(part);
             }
-            out.push_str(part);
-        }
-        Some(out)
-    })
+            Some(out)
+        })
 }
 
 /// What stands for each `{}` of `pattern` in `text`; `None` if the text is not of that pattern.
@@ -221,16 +186,6 @@ mod tests {
 
     #[test]
     fn every_text_has_a_translation_with_the_same_values() {
-        let table: HashMap<&str, &str> = uk::TEXTS.iter().copied().collect();
-        assert_eq!(table.len(), uk::TEXTS.len(), "a text is there twice");
-        for (english, ours) in uk::TEXTS {
-            assert_eq!(names(english), names(ours), "{english}");
-        }
-        for (english, ours) in uk::PROBLEMS {
-            let count = |t: &str| t.matches("{}").count();
-            assert_eq!(count(english), count(ours), "{english}");
-        }
-
         let mut wanted: HashSet<String> = HashSet::new();
         let mut folders = vec![std::path::PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -249,12 +204,44 @@ mod tests {
             }
         }
         assert!(wanted.len() > 300, "{}", wanted.len());
-        for text in &wanted {
-            assert!(table.contains_key(text.as_str()), "not translated: {text}");
-        }
-        wanted.extend(crate::help_ui::texts().map(str::to_owned));
-        for text in table.keys() {
-            assert!(wanted.contains(*text), "no longer used: {text}");
+        // Some of the help, such as the names of keys, is the same in every language.
+        let help: HashSet<&str> = crate::help_ui::texts().collect();
+
+        let patterns = |l: Language| -> Vec<&str> {
+            let problems = &l.texts().unwrap().problems;
+            problems
+                .iter()
+                .map(|(english, _)| english.as_str())
+                .collect()
+        };
+        for language in Language::ALL {
+            let Some(table) = language.texts() else {
+                continue;
+            };
+            for text in &wanted {
+                let ours = table.texts.get(text);
+                let ours = ours.unwrap_or_else(|| panic!("{language:?}: not translated: {text}"));
+                assert_eq!(names(text), names(ours), "{language:?}: {text}");
+            }
+            for (text, ours) in &table.texts {
+                assert_eq!(names(text), names(ours), "{language:?}: {text}");
+                assert!(
+                    wanted.contains(text) || help.contains(text.as_str()),
+                    "{language:?}: no longer used: {text}"
+                );
+            }
+            for kind in Language::Ukrainian.texts().unwrap().kinds.keys() {
+                assert!(table.kinds.contains_key(kind), "{language:?}: {kind}");
+            }
+            assert_eq!(
+                patterns(language),
+                patterns(Language::Ukrainian),
+                "{language:?}"
+            );
+            for (english, ours) in &table.problems {
+                let count = |t: &str| t.matches("{}").count();
+                assert_eq!(count(english), count(ours), "{language:?}: {english}");
+            }
         }
     }
 

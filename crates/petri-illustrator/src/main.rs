@@ -18,6 +18,7 @@ mod history;
 mod i18n;
 mod icons;
 mod labels;
+mod languages_ui;
 mod layout;
 mod links;
 mod mcp;
@@ -109,7 +110,10 @@ fn main() -> eframe::Result {
                     .and_then(|s| eframe::get_value::<String>(s, key))
                     .and_then(|code| i18n::Language::from_code(&code))
             };
-            i18n::set_language(language(app::LANGUAGE_KEY).unwrap_or_default());
+            i18n::fonts::speak(
+                &cc.egui_ctx,
+                language(app::LANGUAGE_KEY).unwrap_or_default(),
+            );
             let notation = (cc.storage)
                 .and_then(|s| eframe::get_value::<String>(s, app::NOTATION_KEY))
                 .and_then(|id| numbers::Notation::from_id(&id));
