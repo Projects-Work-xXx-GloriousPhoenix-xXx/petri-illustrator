@@ -1,9 +1,10 @@
 //! The dots of tokens in places and beside arcs.
 
+use super::placing::{Beside, Sizes, Taken, place};
 use crate::canvas::Transform;
 use crate::colors_ui::shown;
 use crate::geometry::PLACE_RADIUS;
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Shape, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
 use petri_core::{Arc, Rgb, TokenColour};
 
 /// So many tokens of one colour; plain ones have none.
@@ -220,78 +221,50 @@ pub(crate) fn arc_parts(arc: &Arc, colours: &[TokenColour]) -> Vec<Part> {
     parts
 }
 
-/// Draws the parts beside the point `at` of an arc, on the side of `normal`: in a row, or in
-/// several if it is longer than the part of the line there, `length` pixels long.
-#[allow(clippy::too_many_arguments)]
+/// Draws the parts of an arc's label beside its line, clear of what is `taken` if there is room.
+/// Returns the box they are in.
 pub(crate) fn draw_arc_tokens(
     painter: &egui::Painter,
     tf: Transform,
-    at: Pos2,
-    normal: Vec2,
-    length: f32,
+    beside: Beside,
     parts: &[Part],
     colours: &[TokenColour],
     ink: Color32,
-) {
-    let size = tf.scale(11.0).clamp(6.0, 24.0);
-    // Along a level line there is room up to its ends; beside a steep one, for a few parts.
-    let level = normal.y.abs();
-    let room = if level > 0.5 {
-        (length * level - tf.scale(16.0)).max(tf.scale(36.0))
-    } else {
-        tf.scale(56.0)
-    };
+    taken: &Taken,
+) -> Rect {
+    let size = tf.scale(11.0).min(24.0);
+    if size < SMALLEST {
+        return Rect::NOTHING;
+    }
     let widths: Vec<f32> = (parts.iter())
         .map(|p| row_width(painter, std::slice::from_ref(p), size))
         .collect();
-    let mut rows = Vec::new();
+    let sizes = Sizes {
+        widths: &widths,
+        apart: APART * size,
+        row: size * 1.25,
+        away: tf.scale(9.0),
+    };
+    let (middle, rows) = place(beside, sizes, taken);
+    let any: Vec<Rgb> = colours.iter().map(|c| c.color).collect();
+    #[allow(clippy::cast_precision_loss)]
+    let mut y = middle.y - sizes.row * (rows.len() - 1) as f32 / 2.0;
     let mut rest = parts;
-    for n in in_rows(&widths, APART * size, room) {
+    let mut drawn = Rect::NOTHING;
+    for n in rows {
         let (row, more) = rest.split_at(n);
-        rows.push(row);
+        let at = Pos2::new(middle.x, y);
+        draw_parts(painter, at, row, size, ink, &any);
+        let own = Vec2::new(row_width(painter, row, size), sizes.row);
+        drawn = drawn.union(Rect::from_center_size(at, own));
+        y += sizes.row;
         rest = more;
     }
-    let width = (rows.iter())
-        .map(|row| row_width(painter, row, size))
-        .fold(0.0, f32::max);
-    let line = size * 1.25;
-    #[allow(clippy::cast_precision_loss)]
-    let half = line * (rows.len() - 1) as f32 / 2.0;
-    // Clear of the line, however large the rows are together.
-    let away = tf.scale(9.0) + (width / 2.0 - size * 0.4).max(0.0) * normal.x.abs() + half * level;
-    let any: Vec<Rgb> = colours.iter().map(|c| c.color).collect();
-    let middle = at + normal * away;
-    for (i, row) in rows.into_iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
-        let y = line * i as f32 - half;
-        draw_parts(painter, middle + Vec2::new(0.0, y), row, size, ink, &any);
-    }
+    drawn
 }
 
-/// How many of the parts of these widths go in each row no wider than `room`: as few rows as
-/// can be, and those about as wide as each other.
-pub(super) fn in_rows(widths: &[f32], apart: f32, room: f32) -> Vec<usize> {
-    let fill = |room: f32| {
-        let mut rows: Vec<usize> = Vec::new();
-        let mut used = f32::INFINITY;
-        for &width in widths {
-            if used + apart + width > room {
-                rows.push(0);
-                used = -apart;
-            }
-            if let Some(n) = rows.last_mut() {
-                *n += 1;
-            }
-            used += apart + width;
-        }
-        rows
-    };
-    let least = fill(room);
-    (4_u8..10)
-        .map(|k| fill(room * f32::from(k) / 10.0))
-        .find(|rows| rows.len() == least.len())
-        .unwrap_or(least)
-}
+/// Labels of arcs are not drawn smaller than this, in pixels: nobody reads them.
+const SMALLEST: f32 = 3.5;
 
 const DOT: f32 = 0.36;
 

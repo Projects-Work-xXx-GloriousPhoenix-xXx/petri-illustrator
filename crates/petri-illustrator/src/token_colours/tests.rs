@@ -202,11 +202,47 @@ fn several_colours_are_those_of_the_list_and_all_are_needed() {
 
 #[test]
 fn a_long_label_of_an_arc_goes_in_even_rows() {
-    use super::drawing::in_rows;
+    use super::placing::in_rows;
     assert_eq!(in_rows(&[10.0; 3], 5.0, 60.0), [3]);
     // Not four and one.
     assert_eq!(in_rows(&[10.0; 5], 5.0, 60.0), [3, 2]);
     assert_eq!(in_rows(&[10.0; 8], 5.0, 60.0), [4, 4]);
     // One too wide for any row has a row of its own.
     assert_eq!(in_rows(&[90.0, 10.0], 5.0, 60.0), [1, 1]);
+}
+
+#[test]
+fn a_label_of_an_arc_keeps_clear_of_names_and_other_lines() {
+    use super::placing::{Beside, Sizes, Taken, place};
+    use eframe::egui::{Pos2, Rect};
+    let beside = Beside {
+        arc: 0,
+        line: [Pos2::ZERO, Pos2::new(200.0, 0.0)],
+        at: Pos2::new(100.0, 0.0),
+        side: Vec2::Y,
+    };
+    let sizes = Sizes {
+        widths: &[20.0; 6],
+        apart: 5.0,
+        row: 14.0,
+        away: 10.0,
+    };
+    let mut taken = Taken::default();
+    let (at, rows) = place(beside, sizes, &taken);
+    assert_eq!((at, rows), (Pos2::new(100.0, 10.0), vec![6]));
+
+    // The names of the nodes at both ends: between them, in narrower rows. On the other side
+    // there is another arc.
+    let name = |x: f32| Rect::from_center_size(Pos2::new(x, 22.0), Vec2::new(120.0, 16.0));
+    taken.boxes = vec![name(0.0), name(200.0)];
+    taken.lines = vec![(1, [Pos2::new(0.0, -8.0), Pos2::new(200.0, -8.0)])];
+    let (at, rows) = place(beside, sizes, &taken);
+    assert!(at.y > 0.0 && rows.len() > 1);
+    let width = 25.0 * f32::from(u8::try_from(*rows.iter().max().unwrap()).unwrap()) - 5.0;
+    assert!(at.x - width / 2.0 >= 60.0 && at.x + width / 2.0 <= 140.0);
+
+    // With no room between the names, the other side if nothing is there.
+    taken.boxes.push(name(100.0));
+    taken.lines.clear();
+    assert!(place(beside, sizes, &taken).0.y < 0.0);
 }

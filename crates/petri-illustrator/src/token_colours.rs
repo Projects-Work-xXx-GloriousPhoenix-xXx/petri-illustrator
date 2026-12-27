@@ -6,6 +6,7 @@
 
 mod drawing;
 mod fields;
+mod placing;
 mod ring;
 mod switch;
 #[cfg(test)]
@@ -15,6 +16,7 @@ pub(crate) use drawing::{Dot, arc_parts, draw_arc_tokens, draw_place_tokens, pai
 pub(crate) use fields::{
     arc_fields, choose_of_colour, dots_label, place_fields, transition_fields,
 };
+pub(crate) use placing::{Beside, Taken};
 
 use crate::app::App;
 use crate::i18n::{tr, trf};

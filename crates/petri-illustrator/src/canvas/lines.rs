@@ -4,10 +4,10 @@ use super::{Drag, PICK_DISTANCE, Palette, Transform};
 use crate::app::{App, Mode, Tool};
 use crate::diagram::{ArcPath, Node, Selection};
 use crate::links::{Crossing, Drawing, Hopped, Line};
-use crate::token_colours::{arc_parts, draw_arc_tokens};
+use crate::token_colours::{Beside, Taken, arc_parts, draw_arc_tokens};
 use crate::{diagram, geometry};
 use eframe::egui;
-use eframe::egui::{Align2, Color32, FontId, Pos2, Shape, Stroke, Vec2};
+use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
 use petri_core::{Arc, CrossingStyle, Direction, PlaceId};
 
 /// The lines of the net as they are drawn.
@@ -198,8 +198,53 @@ impl App {
                 painter.line(points, band);
             }
             let stroke = self.arc_stroke(i, palette);
-            let colours = self.token_colours();
-            draw_arc(painter, tf, arc, path, &lines[i], stroke, palette, colours);
+            draw_arc(painter, tf, arc, path, &lines[i], stroke, palette);
+        }
+    }
+
+    /// Draws which tokens the arcs are about, those with coloured ones: over the lines, clear of
+    /// the nodes and their names `labels`.
+    pub(super) fn draw_arc_colours(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        paths: &[ArcPath],
+        labels: &[crate::labels::Label],
+        palette: &Palette,
+    ) {
+        if self.net.arcs.iter().all(|a| a.colours.is_empty()) {
+            return;
+        }
+        let on_screen = |r: Rect| Rect::from_min_max(tf.to_screen(r.min), tf.to_screen(r.max));
+        let mut taken = Taken::default();
+        for node in diagram::nodes(&self.net) {
+            if node.visible(&self.net) {
+                let bounds = node.shape(&self.net).bounds();
+                taken.boxes.push(on_screen(bounds));
+            }
+        }
+        taken.boxes.extend(labels.iter().map(|l| on_screen(l.rect)));
+        for (i, path) in paths.iter().enumerate() {
+            let parts = path.points.windows(2);
+            (taken.lines).extend(parts.map(|w| (i, [w[0], w[1]].map(|p| tf.to_screen(p)))));
+        }
+        let colours = self.token_colours();
+        for (i, (arc, path)) in self.net.arcs.iter().zip(paths).enumerate() {
+            let parts = arc_parts(arc, colours);
+            let off = |w: &[Pos2]| geometry::distance_to_segment(path.label, w[0], w[1]);
+            let line = (path.points.windows(2)).min_by(|a, b| off(a).total_cmp(&off(b)));
+            let (Some(line), false) = (line, parts.is_empty()) else {
+                continue;
+            };
+            let beside = Beside {
+                arc: i,
+                line: [line[0], line[1]].map(|p| tf.to_screen(p)),
+                at: tf.to_screen(path.label),
+                side: path.label_side,
+            };
+            let ink = palette.ink;
+            let own = draw_arc_tokens(painter, tf, beside, &parts, colours, ink, &taken);
+            taken.boxes.push(own);
         }
     }
 
@@ -236,16 +281,7 @@ impl App {
                 points: path.points.clone(),
                 arcs: Vec::new(),
             };
-            draw_arc(
-                painter,
-                tf,
-                arc,
-                path,
-                &line,
-                stroke,
-                palette,
-                self.token_colours(),
-            );
+            draw_arc(painter, tf, arc, path, &line, stroke, palette);
         }
     }
 
@@ -302,7 +338,6 @@ fn draw_arc(
     line: &Hopped,
     stroke: Stroke,
     palette: &Palette,
-    colours: &[petri_core::TokenColour],
 ) {
     let kind = match arc.direction {
         Direction::Input => arc.kind.as_str(),
@@ -332,15 +367,8 @@ fn draw_arc(
         );
     }
 
-    let parts = arc_parts(arc, colours);
-    if !parts.is_empty() {
-        let at = tf.to_screen(path.label);
-        let off = |w: &[Pos2]| geometry::distance_to_segment(path.label, w[0], w[1]);
-        let length = (path.points.windows(2))
-            .min_by(|a, b| off(a).total_cmp(&off(b)))
-            .map_or(0.0, |w| tf.scale(w[0].distance(w[1])));
-        let ink = palette.ink;
-        draw_arc_tokens(painter, tf, at, normal, length, &parts, colours, ink);
+    // One about colours has a label of dots (see `draw_arc_colours`).
+    if !arc.colours.is_empty() {
         return;
     }
     // A dynamic-priority arc shows its weight in the circle on the line.

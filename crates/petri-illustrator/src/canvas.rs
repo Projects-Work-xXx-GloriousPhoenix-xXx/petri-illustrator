@@ -253,6 +253,7 @@ impl App {
         self.draw_arc_preview(&painter, tf, &links, pointer, &palette);
         self.draw_nodes(&painter, tf, hovered, &palette);
         let labels = self.draw_labels(&painter, tf, &paths, &palette, None);
+        self.draw_arc_colours(&painter, tf, &paths, &labels, &palette);
         self.draw_repeats(&painter, tf, &labels, &palette);
         if let (Some(Drag::Select { origin, .. }), Some(pointer)) = (self.drag, pointer) {
             let area = Rect::from_two_pos(tf.to_screen(origin), tf.to_screen(pointer));
@@ -438,7 +439,8 @@ impl App {
             self.draw_crossings(painter, tf, &lines, &palette);
             self.draw_ports(painter, tf, &links.ports, &palette, Some(&mut texts));
             self.draw_nodes(painter, tf, None, &palette);
-            self.draw_labels(painter, tf, &paths, &palette, Some(&mut texts));
+            let labels = self.draw_labels(painter, tf, &paths, &palette, Some(&mut texts));
+            self.draw_arc_colours(painter, tf, &paths, &labels, &palette);
         })
         .map(|picture| {
             // Labels of nodes outside the crop stay out.
