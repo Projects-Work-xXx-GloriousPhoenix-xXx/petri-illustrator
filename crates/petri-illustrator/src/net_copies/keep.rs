@@ -11,7 +11,7 @@ use crate::diagram::place_id;
 
 /// `model` with what was done to `net`, which was [`drawn`](super::drawn) from it: everything done to nodes and
 /// arcs there is one of, and the looks of the copies of the others.
-pub(super) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
+pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
     let mut kept = model.clone();
     if (net.places.len(), net.transitions.len(), net.arcs.len())
         != (from.places.len(), from.transitions.len(), from.arcs.len())

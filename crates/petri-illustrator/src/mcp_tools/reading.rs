@@ -13,15 +13,29 @@ fn object_id(o: Option<ObjectId>) -> Value {
     o.map_or(Value::Null, |o| json!(format!("o{}", o.0)))
 }
 
-/// `net` as the assistant reads it.
 /// Where the name of `node` is drawn, unless the program chooses.
-fn describe_label(net: &Net, node: Node, v: &mut Value) {
+pub(super) fn describe_label(net: &Net, node: Node, v: &mut Value) {
     let label = node.label(net);
     if label != petri_core::LabelPosition::Auto {
         v["label"] = json!(label);
     }
 }
 
+/// How `arc` is drawn in the view shown, where not as usual.
+pub(super) fn describe_arc_look(net: &Net, arc: &petri_core::Arc, v: &mut Value) {
+    let bends = diagram::bends(net, arc);
+    if !bends.is_empty() {
+        v["bends"] = json!(bends.iter().map(|b| [b.x, b.y]).collect::<Vec<_>>());
+    }
+    if let Some(color) = arc.color {
+        v["color"] = json!(color);
+    }
+    if arc.order != 0 {
+        v["order"] = json!(arc.order);
+    }
+}
+
+/// `net` as the assistant reads it.
 fn describe(net: &Net) -> Value {
     let places: Vec<Value> = net
         .places
@@ -121,16 +135,7 @@ fn describe(net: &Net) -> Value {
             if let Some(name) = &a.weight_symbol {
                 v["bind"] = json!({ "weight": name });
             }
-            let bends = diagram::bends(net, a);
-            if !bends.is_empty() {
-                v["bends"] = json!(bends.iter().map(|b| [b.x, b.y]).collect::<Vec<_>>());
-            }
-            if let Some(color) = a.color {
-                v["color"] = json!(color);
-            }
-            if a.order != 0 {
-                v["order"] = json!(a.order);
-            }
+            describe_arc_look(net, a, &mut v);
             v
         })
         .collect();
@@ -182,15 +187,15 @@ fn describe(net: &Net) -> Value {
         model["token_colours"] = json!(net.colours);
     }
     if !net.crossings.is_empty() {
-        model["crossings"] = describe_crossings(net);
+        model["crossings"] = describe_crossings(net, |line| format!("a{line}"));
     }
     model
 }
 
 /// The crossings in the view shown that have a style of their own.
-fn describe_crossings(net: &Net) -> Value {
+pub(super) fn describe_crossings(net: &Net, arc: impl Fn(usize) -> String) -> Value {
     let id = |line: usize, id: LineId| match id {
-        LineId::Arc { .. } => format!("a{line}"),
+        LineId::Arc { .. } => arc(line),
         LineId::Link(p) => format!("p{}", p.0),
     };
     let all = crate::links::crossings_of(net, |_| true, crate::links::UsualCrossings::default());
@@ -288,7 +293,11 @@ impl App {
                     .ok_or_else(|| format!("the net has no template `{name}`"))?,
                 &document,
             ),
-            None => describe(&document),
+            None => {
+                let mut model = describe(&document);
+                super::drawn_copies::describe(&document, &mut model);
+                model
+            }
         };
         v["revision"] = json!(revision(&document));
         v["view"] = json!(document.view.name());

@@ -31,6 +31,9 @@ pub(super) fn apply(
     whole: &Net,
 ) -> Result<(), String> {
     let kind = required(op, "op")?;
+    if let Some(done) = super::drawn_copies::apply(net, batch, op, kind) {
+        return done;
+    }
     match kind {
         "add_place" => add_place(net, batch, op, whole)?,
         "add_transition" => add_transition(net, batch, op, whole)?,
