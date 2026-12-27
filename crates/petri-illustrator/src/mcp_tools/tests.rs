@@ -1,5 +1,6 @@
 //! Tests of [`super`].
 
+mod drawn;
 mod edits;
 mod links;
 mod looks;

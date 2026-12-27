@@ -9,6 +9,7 @@ mod catalog;
 pub(crate) mod colours;
 mod connect;
 mod copies;
+mod drawn_copies;
 mod edit;
 mod fields;
 mod instructions;

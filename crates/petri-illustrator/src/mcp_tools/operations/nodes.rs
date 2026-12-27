@@ -3,10 +3,11 @@
 use super::super::batch::{Batch, Item};
 use super::super::colours;
 use super::super::fields::{
-    TRANSITION_BINDS, at, bind_transition, bindings, channels, color, integer, names, number,
-    parse_delay, probability, required, shared, text, tokens,
+    TRANSITION_BINDS, at, bind_transition, bindings, channels, integer, names, number, parse_delay,
+    probability, required, shared, text, tokens,
 };
 use super::super::index;
+use super::super::looks::update_look;
 use super::super::reading::node_id;
 use super::{guard, known_symbols, owner};
 use crate::diagram;
@@ -45,8 +46,7 @@ pub(super) fn add_place(
     }
     place.object = object;
     batch.remember(op, Item::Place(p.0 as usize))?;
-
-    Ok(())
+    update_look(net, Item::Place(p.0 as usize), op)
 }
 
 /// Adds a transition.
@@ -85,8 +85,7 @@ pub(super) fn add_transition(
     bind_transition(transition, bindings(op, &TRANSITION_BINDS, known)?);
     transition.object = object;
     batch.remember(op, Item::Transition(t.0 as usize))?;
-
-    Ok(())
+    update_look(net, Item::Transition(t.0 as usize), op)
 }
 
 /// Draws an arc.
@@ -156,21 +155,19 @@ pub(super) fn add_arc(
         ));
     }
     let binds = bindings(op, &["weight"], known)?;
-    let color = op.get("color").map_or(Ok(None), color)?;
     match direction {
         Direction::Input => net.add_input(p, t, weight, kind),
         Direction::Output => net.add_output(t, p, weight),
     }
     if let Some(arc) = net.arcs.last_mut() {
-        arc.color = color;
         colours::arc(op, arc, &colours::known_in(&own, whole))?;
         for (_, name) in binds {
             arc.weight_symbol = name;
         }
     }
-    batch.remember(op, Item::Arc(net.arcs.len() - 1))?;
-
-    Ok(())
+    let arc = Item::Arc(net.arcs.len() - 1);
+    batch.remember(op, arc)?;
+    update_look(net, arc, op)
 }
 
 /// Moves nodes, with the bends of their lines.

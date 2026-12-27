@@ -91,6 +91,14 @@ const LOOKS: [&str; 7] = [
     "size",
 ];
 
+/// How the copies of `node` are drawn in the view of the net.
+fn copies_mut(net: &mut Net, node: Node) -> &mut [petri_core::CopyLook] {
+    match node {
+        Node::Place(p) => &mut net.places[p.0 as usize].layouts.copies,
+        Node::Transition(t) => &mut net.transitions[t.0 as usize].layouts.copies,
+    }
+}
+
 /// Changes how `item` is drawn in the view shown, by the [`LOOKS`] of `op`.
 pub(super) fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), String> {
     let id = item.id();
@@ -116,12 +124,22 @@ pub(super) fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), S
                 .to_owned()
         })?;
         node.set_label(net, label);
+        if net.view == View::Net {
+            for copy in copies_mut(net, node) {
+                copy.label = Some(label);
+            }
+        }
     }
     if let (Some(v), Item::Transition(t)) = (op.get("orientation"), item) {
         let orientation = serde_json::from_value(v.clone())
             .map_err(|_| "`orientation` is vertical or horizontal".to_owned())?;
         let (view, made) = (net.view, net.views_made());
         net.transitions[t].set_turn(view, &made, orientation);
+        if view == View::Net {
+            for copy in &mut net.transitions[t].layouts.copies {
+                copy.turn = Some(orientation);
+            }
+        }
     }
     if let (Some(v), Item::Arc(a)) = (op.get("bends"), item) {
         let arc = &net.arcs[a];
@@ -136,12 +154,20 @@ pub(super) fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), S
         diagram::set_bends(net, a, &bends);
     }
     if let (Some(v), Item::Arc(a)) = (op.get("color"), item) {
-        net.arcs[a].color = color(v)?;
+        let color = color(v)?;
+        net.arcs[a].color = color;
+        for copy in net.arcs[a].bends.copies.iter_mut().flatten() {
+            copy.color = color;
+        }
     }
     if let (Some(v), Item::Arc(a)) = (op.get("order"), item) {
-        net.arcs[a].order = (v.as_i64())
+        let order = (v.as_i64())
             .and_then(|v| i32::try_from(v).ok())
             .ok_or_else(|| "`order` is a whole number".to_owned())?;
+        net.arcs[a].order = order;
+        for copy in net.arcs[a].bends.copies.iter_mut().flatten() {
+            copy.order = order;
+        }
     }
     if let (Some(v), Item::Place(p)) = (op.get("line"), item) {
         update_line(net, p, v)?;

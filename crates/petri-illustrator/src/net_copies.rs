@@ -8,6 +8,7 @@
 //! of the objects.
 
 mod keep;
+pub(crate) use keep::kept;
 #[cfg(test)]
 mod tests;
 
@@ -31,12 +32,12 @@ const GAP: f32 = 100.0;
 
 /// Which element of the model one of the net drawn is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Origin {
-    index: usize,
+pub(crate) struct Origin {
+    pub(crate) index: usize,
     /// The number of the copy, from 0.
-    copy: usize,
+    pub(crate) copy: usize,
     /// How many copies there are.
-    of: usize,
+    pub(crate) of: usize,
 }
 
 impl Origin {
@@ -48,9 +49,9 @@ impl Origin {
 /// Where the elements of the net drawn come from, by their indices.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Origins {
-    places: Vec<Origin>,
-    transitions: Vec<Origin>,
-    arcs: Vec<Origin>,
+    pub(crate) places: Vec<Origin>,
+    pub(crate) transitions: Vec<Origin>,
+    pub(crate) arcs: Vec<Origin>,
 }
 
 fn transition_id(i: usize) -> TransitionId {
@@ -311,7 +312,7 @@ impl App {
         Some(if self.net == self.synced {
             model.clone()
         } else {
-            keep::kept(model, &self.net, from)
+            kept(model, &self.net, from)
         })
     }
 
