@@ -155,7 +155,8 @@ pub(crate) fn draw_place_tokens(
         .map(|dot| {
             let tokens = crate::numbers::compact(dot.tokens);
             let of = Of::Colour(dot.color);
-            [Part { tokens, of }]
+            let name = String::new();
+            [Part { tokens, of, name }]
         })
         .collect();
     // Long text is made smaller, to stay inside the circle, all lines alike.
@@ -184,10 +185,16 @@ pub(crate) enum Of {
 pub(crate) struct Part {
     tokens: String,
     of: Of,
+    /// What its colour is called, where names are drawn too.
+    name: String,
 }
 
 #[cfg(test)]
 impl Part {
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
     pub(super) fn color(&self) -> Option<Rgb> {
         match self.of {
             Of::Colour(color) => color,
@@ -209,6 +216,7 @@ pub(crate) fn arc_parts(arc: &Arc, colours: &[TokenColour]) -> Vec<Part> {
             w => w.to_string(),
         },
         of,
+        name: String::new(),
     };
     let mut parts = Vec::new();
     if arc.colours.any {
@@ -218,6 +226,16 @@ pub(crate) fn arc_parts(arc: &Arc, colours: &[TokenColour]) -> Vec<Part> {
     }
     let of = in_order(&arc.colours.of, colours).into_iter();
     parts.extend(of.map(|(color, w)| part(w, Of::Colour(Some(color)))));
+    parts
+}
+
+/// `parts` of `arc` with the names of their colours.
+pub(crate) fn with_names(mut parts: Vec<Part>, arc: &Arc, colours: &[TokenColour]) -> Vec<Part> {
+    let mut names: Vec<&String> = arc.colours.of.keys().collect();
+    names.sort_by_key(|name| colours.iter().position(|c| c.name == **name));
+    for (part, name) in parts.iter_mut().rev().zip(names.into_iter().rev()) {
+        part.name.clone_from(name);
+    }
     parts
 }
 
@@ -273,15 +291,16 @@ const NEAR: f32 = 0.28;
 const APART: f32 = 0.45;
 
 fn row_width(painter: &egui::Painter, parts: &[Part], size: f32) -> f32 {
-    let widths = parts.iter().map(|part| {
-        let dot = 2.0 * DOT * size;
-        if part.tokens.is_empty() {
-            return dot;
+    let width = |text: &String| {
+        if text.is_empty() {
+            return 0.0;
         }
         let font = FontId::proportional(size);
-        let text = painter.layout_no_wrap(part.tokens.clone(), font, Color32::PLACEHOLDER);
-        text.size().x + NEAR * size + dot
-    });
+        let text = painter.layout_no_wrap(text.clone(), font, Color32::PLACEHOLDER);
+        text.size().x + NEAR * size
+    };
+    let widths =
+        (parts.iter()).map(|part| width(&part.tokens) + 2.0 * DOT * size + width(&part.name));
     #[allow(clippy::cast_precision_loss)]
     let between = APART * size * parts.len().saturating_sub(1) as f32;
     widths.sum::<f32>() + between
@@ -313,7 +332,17 @@ fn draw_parts(
             Of::Colour(color) => paint_dot(painter, dot, radius, color, ink),
             Of::Any => paint_any(painter, dot, radius, any, ink),
         }
-        x += 2.0 * radius + APART * size;
+        x += 2.0 * radius;
+        if !part.name.is_empty() {
+            let font = FontId::proportional(size);
+            let left = Pos2::new(x + NEAR * size, at.y);
+            let text = part.name.clone();
+            x += painter
+                .text(left, Align2::LEFT_CENTER, text, font, ink)
+                .width()
+                + NEAR * size;
+        }
+        x += APART * size;
     }
 }
 

@@ -137,6 +137,12 @@ impl App {
     /// Lines of a node's label: its name, and for a transition with a priority, the priority.
     pub(super) fn label_lines(&self, node: Node) -> Vec<(String, bool)> {
         let mut lines = vec![(node.name(&self.net).to_owned(), false)];
+        if let Node::Place(id) = node
+            && self.colour_names
+            && self.mode == Mode::Edit
+        {
+            lines.extend(self.tokens_named(id).map(|named| (named, true)));
+        }
         if let Node::Transition(id) = node {
             let transition = &self.net.transitions[id.0 as usize];
             let all = self.show_zero_parameters;

@@ -4,7 +4,7 @@ use super::{Drag, PICK_DISTANCE, Palette, Transform};
 use crate::app::{App, Mode, Tool};
 use crate::diagram::{ArcPath, Node, Selection};
 use crate::links::{Crossing, Drawing, Hopped, Line};
-use crate::token_colours::{Beside, Taken, arc_parts, draw_arc_tokens};
+use crate::token_colours::{Beside, Taken, arc_parts, draw_arc_tokens, with_names};
 use crate::{diagram, geometry};
 use eframe::egui;
 use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
@@ -230,7 +230,10 @@ impl App {
         }
         let colours = self.token_colours();
         for (i, (arc, path)) in self.net.arcs.iter().zip(paths).enumerate() {
-            let parts = arc_parts(arc, colours);
+            let mut parts = arc_parts(arc, colours);
+            if self.colour_names {
+                parts = with_names(parts, arc, colours);
+            }
             let off = |w: &[Pos2]| geometry::distance_to_segment(path.label, w[0], w[1]);
             let line = (path.points.windows(2)).min_by(|a, b| off(a).total_cmp(&off(b)));
             let (Some(line), false) = (line, parts.is_empty()) else {

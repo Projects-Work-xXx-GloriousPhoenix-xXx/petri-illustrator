@@ -6,11 +6,11 @@ use super::{App, Mode};
 use crate::diagram::{Node, Selection};
 use crate::i18n::{tr, trf};
 use crate::symbols_ui::bound_field;
-use crate::tools_ui::{paint_arc, paint_place, paint_select, paint_transition};
+use crate::tools_ui::{paint_arc, paint_place, paint_transition};
 use crate::{diagram, properties_ui};
 use eframe::egui;
 use eframe::egui::RichText;
-use petri_core::{Direction, Orientation, PlaceId};
+use petri_core::{Direction, Orientation};
 
 impl App {
     pub(super) fn properties(&mut self, ui: &mut egui::Ui) {
@@ -40,10 +40,12 @@ impl App {
                 ui.end_row();
             });
             crate::symbols_ui::parameters_section(ui, &mut self.net);
-            if self.colours_shown() {
+            if self.colours_shown() && self.can_draw() {
                 crate::token_colours::colours_section(ui, &mut self.net);
             }
-            self.object_priorities(ui);
+            if self.shows_objects() {
+                self.object_priorities(ui);
+            }
         }
         ui.label(trf!(
             "{a} places, {b} transitions, {c} arcs",
@@ -419,73 +421,6 @@ impl App {
         }
         if delete {
             self.delete_selection();
-        }
-    }
-
-    fn group_properties(&mut self, ui: &mut egui::Ui) {
-        let count = |f: fn(&Selection) -> bool| self.selection.iter().filter(|s| f(s)).count();
-        let places = count(|s| matches!(s, Selection::Node(Node::Place(_))));
-        let transitions = count(|s| matches!(s, Selection::Node(Node::Transition(_))));
-        let arcs = count(|s| matches!(s, Selection::Arc(_)));
-        properties_ui::header(
-            ui,
-            tr("Selection"),
-            &trf!(
-                "{places} places, {transitions} transitions, {arcs} arcs",
-                places,
-                transitions,
-                arcs
-            ),
-            paint_select,
-        );
-        ui.label(
-            RichText::new(tr(
-                "Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.",
-            ))
-            .weak(),
-        );
-        if arcs > 0 {
-            let arcs: Vec<usize> = (self.selection.iter())
-                .filter_map(|s| match *s {
-                    Selection::Arc(i) => Some(i),
-                    _ => None,
-                })
-                .collect();
-            self.arc_color(ui, &arcs);
-            ui.add_space(6.0);
-        }
-        let links: Vec<PlaceId> = (self.selection.iter())
-            .filter_map(|s| match *s {
-                Selection::Link(p) => Some(p),
-                _ => None,
-            })
-            .collect();
-        self.link_color(ui, tr("Colour of links"), &links);
-        ui.horizontal(|ui| {
-            if transitions > 0 && ui.button(tr("Turn transitions")).clicked() {
-                self.turn_selection();
-            }
-            if ui.button(tr("Delete selected")).clicked() {
-                self.delete_selection();
-            }
-        });
-        if places + transitions > 0
-            && self.allows_objects()
-            && ui
-                .button(tr("Make Petri object"))
-                .on_hover_text(tr("Put the selected nodes into a new object (Ctrl+G)"))
-                .clicked()
-        {
-            self.make_object();
-        }
-        if transitions > 0
-            && self.tab.is_none()
-            && ui
-                .button(tr("Find repeats"))
-                .on_hover_text(crate::repeats_ui::find_hint())
-                .clicked()
-        {
-            self.find_repeats();
         }
     }
 

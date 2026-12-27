@@ -30,12 +30,19 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
         crossings: text(args, "crossings").and_then(petri_core::CrossingStyle::from_id),
         link_crossings: (text(args, "link_crossings").or_else(|| text(args, "crossings")))
             .and_then(petri_core::CrossingStyle::from_id),
+        colour_names: (args.get("colour_names").and_then(Value::as_bool)).unwrap_or(false),
         ..crate::export::Settings::default()
     };
     if let Some(scale) = args.get("scale").and_then(Value::as_f64) {
         #[allow(clippy::cast_possible_truncation)]
         let scale = scale.clamp(0.25, 4.0) as f32;
         settings.scale = scale;
+    }
+    if let Some(size) = args.get("crossing_size").and_then(Value::as_f64) {
+        let sizes = crate::links::MARK_SIZES;
+        #[allow(clippy::cast_possible_truncation)]
+        let size = (size as f32).clamp(*sizes.start(), *sizes.end());
+        settings.mark_sizes = [Some(size); 2];
     }
     settings
 }

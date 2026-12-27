@@ -2,9 +2,9 @@
 
 use super::{
     App, CROSSING_SIZE_KEY, CROSSINGS_KEY, EXACT_MOVES_KEY, EXPORT_CROSSINGS_KEY,
-    EXPORT_LANGUAGE_KEY, EXPORT_LINK_CROSSINGS_KEY, LANGUAGE_KEY, LIBRARY_KEY,
-    LINK_CROSSING_SIZE_KEY, LINK_CROSSINGS_KEY, Mode, Pending, RECENT_KEY, SHOW_LINKS_KEY,
-    SHOW_ZERO_KEY, THEME_KEY, Tool,
+    EXPORT_LANGUAGE_KEY, EXPORT_LINK_CROSSINGS_KEY, EXPORT_MARK_SIZES_KEY, LANGUAGE_KEY,
+    LIBRARY_KEY, LINK_CROSSING_SIZE_KEY, LINK_CROSSINGS_KEY, Mode, Pending, RECENT_KEY,
+    SHOW_LINKS_KEY, SHOW_ZERO_KEY, THEME_KEY, Tool,
 };
 use crate::i18n;
 use crate::i18n::trf;
@@ -107,6 +107,7 @@ impl eframe::App for App {
         if let Some(crossings) = self.export.link_crossings {
             eframe::set_value(storage, EXPORT_LINK_CROSSINGS_KEY, &crossings.id());
         }
+        eframe::set_value(storage, EXPORT_MARK_SIZES_KEY, &self.export.mark_sizes);
         eframe::set_value(storage, LINK_CROSSINGS_KEY, &self.link_crossings.id());
         eframe::set_value(storage, LINK_CROSSING_SIZE_KEY, &self.link_crossing_size);
         eframe::set_value(storage, RECENT_KEY, &self.recent);

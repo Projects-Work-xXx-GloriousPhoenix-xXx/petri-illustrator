@@ -33,9 +33,10 @@ impl App {
         self.colours_on || self.stash.as_ref().unwrap_or(&self.net).knows_colours()
     }
 
-    /// The switch, to the left of `home` on `canvas`; whether it changed something.
+    /// The switch, to the left of `home` on `canvas`, where tokens are drawn; whether it changed
+    /// something.
     pub(crate) fn colours_switch(&mut self, ui: &mut egui::Ui, canvas: Rect, home: Rect) -> bool {
-        if self.mode != Mode::Edit || self.tab.is_some() {
+        if self.mode != Mode::Edit || self.tab.is_some() || !self.can_draw() {
             return false;
         }
         let on = self.colours_shown();

@@ -12,7 +12,9 @@ mod switch;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use drawing::{Dot, arc_parts, draw_arc_tokens, draw_place_tokens, paint_dot};
+pub(crate) use drawing::{
+    Dot, arc_parts, draw_arc_tokens, draw_place_tokens, paint_dot, with_names,
+};
 pub(crate) use fields::{
     arc_fields, choose_of_colour, dots_label, place_fields, transition_fields,
 };
@@ -210,6 +212,22 @@ impl App {
             tokens,
         }));
         dots
+    }
+
+    /// The names of the colours of the tokens `place` starts with, if some are coloured.
+    pub(crate) fn tokens_named(&self, place: PlaceId) -> Option<String> {
+        let place = &self.net[place];
+        let mut coloured: Vec<(&String, &u64)> =
+            (place.coloured.iter()).filter(|(_, n)| **n > 0).collect();
+        if coloured.is_empty() {
+            return None;
+        }
+        let colours = self.token_colours();
+        coloured.sort_by_key(|(name, _)| colours.iter().position(|c| c.name == **name));
+        let plain = (place.initial_tokens > 0).then(|| (tr("plain"), place.initial_tokens));
+        let all = (plain.into_iter()).chain(coloured.iter().map(|(name, n)| (name.as_str(), **n)));
+        let named: Vec<String> = all.map(|(name, n)| format!("{n} {name}")).collect();
+        Some(named.join(", "))
     }
 
     /// The firings of `t` in progress in the run, by the colour of their tokens.

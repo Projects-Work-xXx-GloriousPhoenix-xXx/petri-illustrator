@@ -100,7 +100,11 @@ impl crate::app::App {
         let folded = objects > 0 && has(petri_core::View::Folded);
         let mut open = true;
         let mut go = false;
-        let in_window = [self.crossings, self.link_crossings];
+        let in_window = [
+            (self.crossings, self.crossing_size),
+            (self.link_crossings, self.link_crossing_size),
+        ];
+        let coloured = document.knows_colours();
         let settings = &mut self.export;
         egui::Window::new(tr("Export picture"))
             .open(&mut open)
@@ -179,13 +183,22 @@ impl crate::app::App {
                     ui.selectable_value(&mut settings.transparent, false, tr("White"));
                     ui.selectable_value(&mut settings.transparent, true, tr("Transparent"));
                 });
+                if coloured {
+                    ui.checkbox(&mut settings.colour_names, tr("Names of token colours"))
+                        .on_hover_text(tr(
+                            "Beside the dots of arcs and under the names of places: for a black \
+                             and white print",
+                        ));
+                }
                 egui::Grid::new("export-crossings").show(ui, |ui| {
+                    ui.spacing_mut().slider_width = 60.0;
+                    let mut sizes = settings.mark_sizes.iter_mut();
                     let chosen = [&mut settings.crossings, &mut settings.link_crossings];
                     let names = [tr("Crossings of arcs"), tr("Crossings of links")];
                     for ((chosen, name), in_window) in chosen.into_iter().zip(names).zip(in_window)
                     {
                         ui.label(name);
-                        let shown = chosen.unwrap_or(in_window);
+                        let shown = chosen.unwrap_or(in_window.0);
                         for style in CrossingStyle::ALL {
                             let name = crate::links::crossing_name(style);
                             if (ui.selectable_label(shown == style, name))
@@ -193,6 +206,12 @@ impl crate::app::App {
                                 .clicked()
                             {
                                 *chosen = Some(style);
+                            }
+                        }
+                        if let Some(size) = sizes.next() {
+                            let mut wanted = size.unwrap_or(in_window.1);
+                            if crate::crossings_ui::size_slider(ui, &mut wanted) {
+                                *size = Some(wanted);
                             }
                         }
                         ui.end_row();
@@ -298,12 +317,19 @@ impl crate::app::App {
         only_template: Option<&str>,
     ) -> Vec<Picture> {
         let in_window = (self.crossings, self.link_crossings);
+        let sizes = [self.crossing_size, self.link_crossing_size];
+        let [arcs, links] = settings.mark_sizes;
+        self.crossing_size = arcs.unwrap_or(sizes[0]);
+        self.link_crossing_size = links.unwrap_or(sizes[1]);
+        self.colour_names = settings.colour_names;
         self.crossings = settings.crossings.unwrap_or(in_window.0);
         self.link_crossings = settings.link_crossings.unwrap_or(in_window.1);
         let pictures = in_language(settings.language.unwrap_or_else(language), || {
             self.draw_in_language(ctx, document, settings, only_template)
         });
         (self.crossings, self.link_crossings) = in_window;
+        [self.crossing_size, self.link_crossing_size] = sizes;
+        self.colour_names = false;
         pictures
     }
 

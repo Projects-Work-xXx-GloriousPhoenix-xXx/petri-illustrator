@@ -3,6 +3,7 @@
 mod document;
 mod files;
 mod frame;
+mod group_panel;
 mod menu;
 mod node_panel;
 mod object_panel;
@@ -214,6 +215,8 @@ pub(crate) struct App {
     /// The same where a link between objects is one of the lines.
     pub(crate) link_crossings: petri_core::CrossingStyle,
     pub(crate) link_crossing_size: f32,
+    /// The names of the colours of tokens are drawn beside their dots: only while exporting.
+    pub(crate) colour_names: bool,
     /// The colours of the arcs into and out of a node are chosen each on its own.
     pub(crate) arc_colors_apart: bool,
 
@@ -289,6 +292,7 @@ impl Default for App {
             crossing_size: crate::links::MARK_SIZE,
             link_crossings: petri_core::CrossingStyle::default(),
             link_crossing_size: crate::links::MARK_SIZE,
+            colour_names: false,
             arc_colors_apart: false,
             status: None,
             theme: egui::ThemePreference::Light,
@@ -341,6 +345,9 @@ pub(crate) const EXPORT_LANGUAGE_KEY: &str = "export-language";
 pub(crate) const EXPORT_CROSSINGS_KEY: &str = "export-crossings";
 
 pub(crate) const EXPORT_LINK_CROSSINGS_KEY: &str = "export-link-crossings";
+
+/// How large the marks of crossings of arcs and of links are there, once chosen.
+pub(crate) const EXPORT_MARK_SIZES_KEY: &str = "export-crossing-sizes";
 
 impl App {
     pub(crate) fn new(theme: egui::ThemePreference, recent: Vec<PathBuf>) -> Self {
