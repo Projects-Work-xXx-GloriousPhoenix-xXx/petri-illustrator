@@ -88,8 +88,7 @@ impl App {
             self.info(tr("Open the net first: repeats are looked for there."));
             return;
         }
-        if self.copies_drawn() {
-            self.say_copies();
+        if self.refuses_drawing() {
             return;
         }
         if (self.selection.iter()).any(|s| matches!(s, Selection::Object(_))) {
@@ -134,7 +133,7 @@ impl App {
         let Some(repeats) = &self.repeats else {
             return;
         };
-        if self.mode != Mode::Edit || self.tab.is_some() || self.copies_drawn() {
+        if self.mode != Mode::Edit || self.tab.is_some() || !self.can_draw() {
             self.repeats = None;
         } else if repeats.net != self.net {
             self.repeats = repeats.again(&self.net);

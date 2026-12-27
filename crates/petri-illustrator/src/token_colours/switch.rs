@@ -36,7 +36,7 @@ impl App {
     /// The switch, to the left of `home` on `canvas`, where tokens are drawn; whether it changed
     /// something.
     pub(crate) fn colours_switch(&mut self, ui: &mut egui::Ui, canvas: Rect, home: Rect) -> bool {
-        if self.mode != Mode::Edit || self.tab.is_some() || !self.can_draw() {
+        if self.mode != Mode::Edit || self.tab.is_some() || !self.shows_nodes() {
             return false;
         }
         let on = self.colours_shown();

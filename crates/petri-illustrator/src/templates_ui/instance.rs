@@ -198,7 +198,9 @@ impl App {
                 self.arc_line(ui, i);
             }
             Selection::Node(n) => {
-                if let Node::Place(p) = n {
+                if let Node::Place(p) = n
+                    && self.can_draw()
+                {
                     self.instance_shared(ui, o, p);
                 }
                 self.instance_label(ui, o, n);
@@ -215,7 +217,9 @@ impl App {
         }
 
         // Where an input is connected.
-        if let Selection::Node(Node::Place(p)) = selection {
+        if let Selection::Node(Node::Place(p)) = selection
+            && self.can_draw()
+        {
             let role = self.net.places[p.0 as usize].role;
             if role.is_some_and(|r| template.inputs.contains(&r)) {
                 self.input_picker(ui, p, o);

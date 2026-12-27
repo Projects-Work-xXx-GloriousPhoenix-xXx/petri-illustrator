@@ -14,6 +14,8 @@ mod view_switch;
 
 #[cfg(test)]
 mod picker_tests;
+#[cfg(test)]
+mod view_rule_tests;
 
 #[cfg(test)]
 mod mode_key_tests;
@@ -376,7 +378,7 @@ impl App {
 
     pub(crate) fn hint(&self) -> &'static str {
         match self.mode {
-            Mode::Edit => self.tool.hint(),
+            Mode::Edit => self.tool_hint(),
             Mode::Play => tr("Click an enabled (green) transition to fire it."),
             Mode::Simulate => tr("Run or Step; transitions firing now are green."),
         }

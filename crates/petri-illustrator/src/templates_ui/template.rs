@@ -129,10 +129,11 @@ impl App {
             {
                 self.open_tab(Some(i));
             }
-            if ui
-                .button(tr("Unlink"))
-                .on_hover_text(tr("Make this object a plain one, edited on its own"))
-                .clicked()
+            if self.can_draw()
+                && ui
+                    .button(tr("Unlink"))
+                    .on_hover_text(tr("Make this object a plain one, edited on its own"))
+                    .clicked()
             {
                 templates::unlink(&mut self.net, o);
                 self.synced = self.net.clone();

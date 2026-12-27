@@ -87,6 +87,7 @@ impl App {
             self.select(Some(Selection::Link(changed)));
             return;
         }
+        let can_draw = self.can_draw();
         let may_unlink = self.may_unlink(reference);
         let mut delete = false;
         let view = self.net.view;
@@ -108,7 +109,8 @@ impl App {
             {
                 (route.from, route.to) = (None, None);
             }
-            delete = (ui.add_enabled(may_unlink, egui::Button::new(tr("Delete link"))))
+            delete = can_draw
+                && (ui.add_enabled(may_unlink, egui::Button::new(tr("Delete link"))))
                 .on_hover_text(tr(
                     "The two places are no longer one: the reference place becomes a place of its \
                      own, without tokens",
@@ -143,7 +145,7 @@ impl App {
         let shown = self.net.place_name(id).to_owned();
         let its_name = self.net.place_name(original).to_owned();
         properties_ui::header(ui, tr("Reference place"), &shown, paint_place);
-        let view = self.net.view;
+        let (view, can_draw) = (self.net.view, self.can_draw());
         let place = &mut self.net.places[id.0 as usize];
         properties_ui::group(ui, "reference-place", tr("General"), |ui| {
             ui.label(tr("Name")).on_hover_text(tr(
@@ -154,6 +156,9 @@ impl App {
                 ui.add(egui::TextEdit::singleline(&mut place.name).hint_text(its_name.as_str()))
             });
             ui.end_row();
+            if !can_draw {
+                return;
+            }
             ui.label(tr("Stands for")).on_hover_text(tr(
                 "It shares the tokens of this place. In an instance of a template, each instance \
                  keeps its own choice of an outside place",
@@ -199,7 +204,7 @@ impl App {
             if ui.button(tr("Select the place")).clicked() {
                 self.select(Some(Selection::Node(Node::Place(original))));
             }
-            delete = ui.button(tr("Delete reference")).clicked();
+            delete = can_draw && ui.button(tr("Delete reference")).clicked();
         });
         delete
     }
@@ -262,18 +267,21 @@ impl App {
             .filter(|&(id, _)| !self.net.within(id, o))
             .collect();
         let mut reset_size = false;
+        let can_draw = self.can_draw();
         let object = &mut self.net.objects[o.0 as usize];
         properties_ui::header(ui, tr("Petri object"), &object.name, paint_object);
         properties_ui::group(ui, "petri-object", tr("General"), |ui| {
             ui.label(tr("Name"));
             crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut object.name));
             ui.end_row();
-            ui.label(tr("Inside")).on_hover_text(tr(
-                "The object it lies in. Nesting groups objects; it does not change the firing \
-                 rules: each object keeps its own priority",
-            ));
-            parent_picker(ui, &choices, &mut parent);
-            ui.end_row();
+            if can_draw {
+                ui.label(tr("Inside")).on_hover_text(tr(
+                    "The object it lies in. Nesting groups objects; it does not change the firing \
+                     rules: each object keeps its own priority",
+                ));
+                parent_picker(ui, &choices, &mut parent);
+                ui.end_row();
+            }
             ui.label(tr("Count")).on_hover_text(tr(
                 "How many of this object there are. A run has as many copies of it, each with \
                  its own tokens and random delays",
@@ -339,6 +347,9 @@ impl App {
             .weak(),
         );
         let mut delete = false;
+        if !can_draw {
+            return false;
+        }
         ui.horizontal(|ui| {
             if ui
                 .button(tr("Duplicate"))

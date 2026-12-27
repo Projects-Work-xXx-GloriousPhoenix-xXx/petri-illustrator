@@ -4,6 +4,11 @@ use super::{App, Mode};
 use crate::i18n::{tr, trf};
 use eframe::egui;
 
+/// Said of a view that only shows the model.
+pub(crate) fn only_shown() -> &'static str {
+    tr("This view only shows the model: the net is changed in the Objects view.")
+}
+
 impl App {
     /// Whether Petri objects can be made here: a document that is only a Petri net has none until
     /// the view of the objects is added.
@@ -33,21 +38,57 @@ impl App {
         self.tab.is_some() || self.net.view == petri_core::View::Objects
     }
 
-    /// Whether nodes, arcs and objects are drawn here: the folded view only shows what the model is
-    /// made of.
+    /// Whether the net itself is changed here: nodes, arcs, links and objects added or deleted. The
+    /// folded view only shows what the model is made of, and that of the net does once there are
+    /// objects: it has no frames to say whose a node is, and an arc could join two objects.
     pub(crate) fn can_draw(&self) -> bool {
+        use petri_core::View as Drawing;
+        self.tab.is_some()
+            || match self.net.view {
+                Drawing::Objects => true,
+                Drawing::Net => self.net.objects.is_empty(),
+                Drawing::Folded => false,
+            }
+    }
+
+    /// Whether nodes are drawn with their tokens and arcs, not only the boxes they are in.
+    pub(crate) fn shows_nodes(&self) -> bool {
         self.tab.is_some() || self.net.view != petri_core::View::Folded
     }
 
-    /// Says where to draw instead, if not here.
+    /// Says where to change the net instead, if not here.
     pub(crate) fn refuses_drawing(&mut self) -> bool {
         if self.can_draw() {
             return false;
         }
-        self.info(tr(
-            "The Folded view only shows the model: draw in the Objects view.",
-        ));
+        if self.copies_drawn() {
+            self.say_copies();
+        } else {
+            self.info(only_shown());
+        }
         true
+    }
+
+    /// Why no Petri object can be made here, if so: they are made where they are seen.
+    pub(crate) fn no_objects_here(&self) -> Option<&'static str> {
+        if !self.allows_objects() {
+            Some(super::no_objects())
+        } else if self.tab.is_some() || self.net.view == petri_core::View::Objects {
+            None
+        } else {
+            Some(tr(
+                "Petri objects are made in the Objects view: choose it at the top.",
+            ))
+        }
+    }
+
+    /// What to do with the tool chosen, or here with none.
+    pub(crate) fn tool_hint(&self) -> &'static str {
+        if self.can_draw() {
+            self.tool.hint()
+        } else {
+            only_shown()
+        }
     }
 
     /// The drawings of the net that the user has made, each with its own layout, and a ＋ for

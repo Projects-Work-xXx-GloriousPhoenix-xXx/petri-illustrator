@@ -23,21 +23,25 @@ impl App {
         let places = count(|s| matches!(s, Selection::Node(Node::Place(_))));
         let transitions = count(|s| matches!(s, Selection::Node(Node::Transition(_))));
         let arcs = count(|s| matches!(s, Selection::Arc(_)));
-        properties_ui::header(
-            ui,
-            tr("Selection"),
-            &trf!(
+        let objects = self.objects_selected().len();
+        let can_draw = self.can_draw();
+        let what = if objects > 0 && places + transitions + arcs == 0 {
+            trf!("{o} objects", o = objects)
+        } else {
+            trf!(
                 "{places} places, {transitions} transitions, {arcs} arcs",
                 places,
                 transitions,
                 arcs
-            ),
-            paint_select,
-        );
+            )
+        };
+        properties_ui::header(ui, tr("Selection"), &what, paint_select);
         ui.label(
-            RichText::new(tr(
-                "Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.",
-            ))
+            RichText::new(if can_draw {
+                tr("Drag one of them to move all. Ctrl+C copies, Ctrl+D duplicates.")
+            } else {
+                tr("Drag one of them to move all.")
+            })
             .weak(),
         );
         if arcs > 0 {
@@ -61,12 +65,12 @@ impl App {
             if transitions > 0 && ui.button(tr("Turn transitions")).clicked() {
                 self.turn_selection();
             }
-            if ui.button(tr("Delete selected")).clicked() {
+            if can_draw && ui.button(tr("Delete selected")).clicked() {
                 self.delete_selection();
             }
         });
         if places + transitions > 0
-            && self.allows_objects()
+            && self.no_objects_here().is_none()
             && ui
                 .button(tr("Make Petri object"))
                 .on_hover_text(tr("Put the selected nodes into a new object (Ctrl+G)"))
@@ -77,6 +81,7 @@ impl App {
         self.merge_button(ui);
         if transitions > 0
             && self.tab.is_none()
+            && can_draw
             && ui
                 .button(tr("Find repeats"))
                 .on_hover_text(crate::repeats_ui::find_hint())
