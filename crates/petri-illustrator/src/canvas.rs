@@ -270,7 +270,11 @@ impl App {
             painter.text(
                 rect.center() + Vec2::new(0.0, 48.0),
                 Align2::CENTER_CENTER,
-                tr("Empty net. Choose Place (P) or Transition (T) and click here."),
+                if self.can_draw() {
+                    tr("Empty net. Choose Place (P) or Transition (T) and click here.")
+                } else {
+                    crate::app::only_shown()
+                },
                 FontId::proportional(15.0),
                 palette.weak,
             );

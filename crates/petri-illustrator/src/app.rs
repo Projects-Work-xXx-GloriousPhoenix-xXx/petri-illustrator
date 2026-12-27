@@ -31,6 +31,7 @@ use std::path::PathBuf;
 
 pub(crate) use object_panel::shared_hint;
 pub(crate) use pickers::{arc_kind_option, label_picker};
+pub(crate) use view_switch::only_shown;
 
 /// The keys of the modes: Shift and the mode's first letter.
 pub(crate) const MODE_SHORTCUTS: [(Mode, KeyboardShortcut); 3] = [

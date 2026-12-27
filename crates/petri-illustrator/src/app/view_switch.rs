@@ -39,14 +39,15 @@ impl App {
     }
 
     /// Whether the net itself is changed here: nodes, arcs, links and objects added or deleted. The
-    /// folded view only shows what the model is made of, and that of the net does once there are
-    /// objects: it has no frames to say whose a node is, and an arc could join two objects.
+    /// folded view only shows what the model is made of, and so does that of the net beside the
+    /// view of the objects: it has no frames to say whose a node is, and an arc could join two
+    /// objects.
     pub(crate) fn can_draw(&self) -> bool {
         use petri_core::View as Drawing;
         self.tab.is_some()
             || match self.net.view {
                 Drawing::Objects => true,
-                Drawing::Net => self.net.objects.is_empty(),
+                Drawing::Net => !self.net.has_view(Drawing::Objects),
                 Drawing::Folded => false,
             }
     }

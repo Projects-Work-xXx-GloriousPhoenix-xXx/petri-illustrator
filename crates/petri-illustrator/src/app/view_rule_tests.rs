@@ -91,8 +91,10 @@ fn a_plain_net_is_drawn_in_its_own_view() {
     // With the view of the objects and none made, objects are made there.
     app.add_view(View::Objects);
     assert!(app.no_objects_here().is_none());
+    // The view of the net only shows it from then on, also before there is an object.
     app.show_view(View::Net);
-    assert!(app.can_draw() && app.no_objects_here().is_some());
+    assert!(!app.can_draw() && app.no_objects_here().is_some());
+    assert_eq!(changes(&mut app), 0);
 }
 
 #[test]
