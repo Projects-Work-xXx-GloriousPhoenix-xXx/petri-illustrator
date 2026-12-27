@@ -50,7 +50,9 @@ cargo test --workspace
   [docs/architecture.md](docs/architecture.md).
 - Keep files under about 500 lines: a module that outgrows it (`canvas.rs`) becomes a folder of
   smaller ones by meaning (`canvas/keys.rs`, `canvas/nodes.rs`), long tests in a file of their own
-  (`canvas/link_tests.rs`). The table of translations is the exception.
+  (`canvas/link_tests.rs`).
+- A new text of the interface goes through `tr` or `trf!` and into every file of
+  `crates/petri-illustrator/assets/languages`; a test names the ones missing.
 - Every change to firing rules or the simulation comes with tests: exact ones for deterministic
   nets, statistical ones (mean over many seeded runs, with a tolerance) for stochastic nets.
 - Raise the version (`version` in the root `Cargo.toml`, shown in *Help → About*) in every pull

@@ -1,9 +1,12 @@
 //! A picture as SVG and PNG.
 
 use super::{Anchor, Picture, Text};
+use crate::i18n::{Language, fonts};
 use eframe::egui;
 use eframe::egui::{Color32, Pos2, Shape, Stroke, StrokeKind};
 use eframe::epaint::{ColorMode, TextShape};
+use resvg::usvg::fontdb::Database;
+use std::sync::{Arc, OnceLock};
 
 impl Picture {
     fn font_family(&self) -> &'static str {
@@ -41,7 +44,14 @@ impl Picture {
     /// The picture as a PNG, `scale` times its size.
     pub(crate) fn png(&self, background: Option<Color32>, scale: f32) -> Result<Vec<u8>, String> {
         let svg = self.svg(background);
-        let fonts = resvg::usvg::FontdbResolver::new(|| egui_fonts().clone());
+        // Only Japanese has kana.
+        let kana = svg.chars().any(|c| matches!(c, '\u{3041}'..='\u{30ff}'));
+        let asian = if kana {
+            Language::Japanese
+        } else {
+            Language::Chinese
+        };
+        let fonts = resvg::usvg::FontdbResolver::new(move || egui_fonts(asian));
         let resolvers = resvg::usvg::Resolvers {
             font: &fonts,
             ..resvg::usvg::Resolvers::default()
@@ -62,20 +72,34 @@ impl Picture {
 }
 
 /// The fonts egui draws with, so that a PNG looks like the canvas, and those of the system
-/// (DejaVu Sans of the figures, if it is there).
+/// (DejaVu Sans of the figures, if it is there). A character they lack is looked for in the order
+/// of the fonts, so those for `asian` characters, Japanese or Chinese, come first.
 /// Loaded once: the system has hundreds.
-fn egui_fonts() -> &'static std::sync::Arc<resvg::usvg::fontdb::Database> {
-    static FONTS: std::sync::OnceLock<std::sync::Arc<resvg::usvg::fontdb::Database>> =
-        std::sync::OnceLock::new();
-    FONTS.get_or_init(|| {
-        let mut db = resvg::usvg::fontdb::Database::new();
-        db.load_system_fonts();
+fn egui_fonts(asian: Language) -> Arc<Database> {
+    static FONTS: OnceLock<[Arc<Database>; 2]> = OnceLock::new();
+    let [japanese, chinese] = FONTS.get_or_init(|| {
+        let mut all = Database::new();
+        all.load_system_fonts();
         for data in egui::FontDefinitions::default().font_data.values() {
-            db.load_font_data(data.font.as_ref().as_ref().to_vec());
+            all.load_font_data(data.font.as_ref().as_ref().to_vec());
         }
-        db.set_sans_serif_family("Ubuntu");
-        std::sync::Arc::new(db)
-    })
+        [Language::Japanese, Language::Chinese].map(|language| {
+            let mut db = Database::new();
+            let first = fonts::face(&all, language);
+            for face in (first.and_then(|id| all.face(id)).into_iter())
+                .chain(all.faces().filter(|f| Some(f.id) != first))
+            {
+                db.push_face_info(face.clone());
+            }
+            db.set_sans_serif_family("Ubuntu");
+            Arc::new(db)
+        })
+    });
+    if asian == Language::Japanese {
+        japanese.clone()
+    } else {
+        chinese.clone()
+    }
 }
 
 /// ` fill="#rrggbb" fill-opacity="…"` for `color`, or ` fill="none"`.

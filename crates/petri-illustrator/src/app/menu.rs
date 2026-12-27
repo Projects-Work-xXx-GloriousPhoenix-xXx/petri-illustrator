@@ -1,8 +1,7 @@
 //! The menu bar, the toolbar and their shortcuts.
 
 use super::{App, MODE_SHORTCUTS, Mode, Pending, no_objects};
-use crate::i18n;
-use crate::i18n::{Language, tr, trf};
+use crate::i18n::{tr, trf};
 use crate::numbers::{self, Notation};
 use crate::tools_ui::{action_button, paint_pause, paint_reset, paint_run, paint_step};
 use eframe::egui;
@@ -283,18 +282,7 @@ impl App {
                     }
                 }
                 ui.separator();
-                // Findable in either language.
-                ui.label(if i18n::language() == Language::English {
-                    "Language"
-                } else {
-                    "Мова / Language"
-                });
-                for language in Language::ALL {
-                    let chosen = i18n::language() == language;
-                    if ui.radio(chosen, language.name()).clicked() {
-                        i18n::set_language(language);
-                    }
-                }
+                Self::language_menu(ui);
             });
             ui.menu_button("MCP", |ui| self.mcp_menu(ui));
             ui.menu_button(tr("Help"), |ui| self.help_menu(ui));
