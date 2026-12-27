@@ -111,3 +111,47 @@ fn nothing_is_drawn_in_the_folded_view() {
     press(&mut app, Tool::Place.key(), Modifiers::NONE);
     assert!(app.tool == Tool::Place);
 }
+
+#[test]
+fn a_click_with_ctrl_adds_to_the_selection() {
+    let mut app = chain();
+    let ctx = egui::Context::default();
+    let frame = |app: &mut App, modifiers: Modifiers, mut events: Vec<egui::Event>| {
+        events.insert(0, egui::Event::ModifiersChanged(modifiers));
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.canvas(ui));
+        output.textures_delta.clear();
+    };
+    frame(&mut app, Modifiers::NONE, Vec::new());
+    let click = |app: &mut App, node: Node, modifiers: Modifiers| {
+        app.fit_requested = false;
+        let pos = app.view.pan + node.position(&app.net).to_vec2() * app.view.zoom;
+        let button = |pressed| egui::Event::PointerButton {
+            pos: pos.to_pos2(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        frame(
+            app,
+            modifiers,
+            vec![egui::Event::PointerMoved(pos.to_pos2())],
+        );
+        frame(app, modifiers, vec![button(true)]);
+        frame(app, modifiers, vec![button(false)]);
+        app.selection.len()
+    };
+    let nodes: Vec<Node> = diagram::nodes(&app.net).collect();
+    assert_eq!(click(&mut app, nodes[0], Modifiers::NONE), 1);
+    assert_eq!(click(&mut app, nodes[1], Modifiers::COMMAND), 2);
+    assert_eq!(
+        click(&mut app, nodes[1], Modifiers::COMMAND),
+        1,
+        "again: out of it"
+    );
+    assert_eq!(click(&mut app, nodes[2], Modifiers::NONE), 1);
+    assert_eq!(app.selection, [Selection::Node(nodes[2])]);
+}

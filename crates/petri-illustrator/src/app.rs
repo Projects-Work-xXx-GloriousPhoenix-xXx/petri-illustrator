@@ -72,7 +72,7 @@ impl Tool {
     pub(crate) fn hint(self) -> &'static str {
         match self {
             Self::Select => tr(
-                "Click to select, Shift+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them.",
+                "Click to select, Ctrl+click to add, drag empty space to select with a box. Drag selected nodes to move them; Del removes them.",
             ),
             Self::Place => tr("Click on empty space to add a place."),
             Self::Transition => tr("Click on empty space to add a transition."),

@@ -46,7 +46,8 @@ impl App {
                 .or_else(|| diagram::object_at(&frames, p).map(Selection::Object))
         };
 
-        let shift = ui.input(|i| i.modifiers.shift);
+        // Ctrl (Cmd on a Mac) adds to the selection.
+        let adding = ui.input(|i| i.modifiers.command);
 
         // A right click on something not selected selects it, for the menu to act on.
         if response.secondary_clicked()
@@ -74,14 +75,14 @@ impl App {
                 Some(Selection::Object(o)) => diagram::nodes_within(&self.net, o).first().copied(),
                 _ => None,
             };
-            self.link_drag = if self.mode == Mode::Edit && self.tool == Tool::Select && !shift {
+            self.link_drag = if self.mode == Mode::Edit && self.tool == Tool::Select && !adding {
                 self.grab_link(&links, start, tolerance, at)
             } else {
                 Vec::new()
             };
             let bend = if self.mode == Mode::Edit
                 && self.tool == Tool::Select
-                && !shift
+                && !adding
                 && self.link_drag.is_empty()
             {
                 (self.grab_edge(&frames, start, tolerance, at))
@@ -100,7 +101,7 @@ impl App {
                 _ if !self.link_drag.is_empty() => Drag::Link,
                 (Mode::Edit, Tool::Select, Some(item), Some(node)) => {
                     if !self.is_selected(item) {
-                        if shift {
+                        if adding {
                             self.selection.push(item);
                         } else {
                             self.select(Some(item));
@@ -118,7 +119,7 @@ impl App {
                 }
                 (Mode::Edit, Tool::Select, ..) => Drag::Select {
                     origin: start,
-                    adding: shift,
+                    adding,
                 },
                 (Mode::Edit, Tool::Arc, Some(Selection::Node(from)), _) => Drag::Arc { from },
                 _ => Drag::Pan,
@@ -250,7 +251,7 @@ impl App {
                 return;
             };
             // A bend of the line selected lies over everything, as it is drawn.
-            let bend = (self.mode == Mode::Edit && self.tool == Tool::Select && !shift)
+            let bend = (self.mode == Mode::Edit && self.tool == Tool::Select && !adding)
                 .then(|| self.selected_bend_at(&links, tf.to_diagram(p), tolerance))
                 .flatten();
             self.bend = bend;
@@ -260,7 +261,7 @@ impl App {
             }
             if self.mode == Mode::Edit
                 && self.tool == Tool::Select
-                && !shift
+                && !adding
                 && self.pick_crossing(tf.to_diagram(p), tolerance)
             {
                 return;
@@ -274,9 +275,9 @@ impl App {
                     }
                 }
                 Mode::Edit => {
-                    self.edit_click(at, spot, shift);
+                    self.edit_click(at, spot, adding);
                     // Clicked at a bend, a line is selected with it.
-                    if self.tool == Tool::Select && !shift {
+                    if self.tool == Tool::Select && !adding {
                         self.bend = self.selected_bend_at(&links, tf.to_diagram(p), tolerance);
                     }
                 }
@@ -308,7 +309,7 @@ impl App {
         }
     }
 
-    fn edit_click(&mut self, at: Option<Selection>, spot: Pos2, shift: bool) {
+    fn edit_click(&mut self, at: Option<Selection>, spot: Pos2, adding: bool) {
         match (self.tool, at) {
             (Tool::Place | Tool::Transition, None) => {
                 // Drawn inside an open object's frame, the node joins the object.
@@ -337,8 +338,8 @@ impl App {
                 self.arc_from = None;
                 self.select(at);
             }
-            (_, Some(item)) if shift => self.toggle(item),
-            (_, None) if shift => {}
+            (_, Some(item)) if adding => self.toggle(item),
+            (_, None) if adding => {}
             _ => self.select(at),
         }
     }
