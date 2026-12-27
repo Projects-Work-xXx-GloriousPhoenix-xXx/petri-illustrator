@@ -1,0 +1,131 @@
+# Builds the program for Windows, Linux and macOS. For a tag `v1.2.3` the builds go into a draft
+# release, which is published by hand; run by hand, they are only kept as artifacts of the run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read it from Cargo.toml; a tag must say the same
+        id: read
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, Cargo.toml says $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, targets: x86_64-pc-windows-msvc }
+          # The older system: the program also starts on newer ones, not the other way round.
+          - { name: linux-x64, os: ubuntu-22.04, targets: x86_64-unknown-linux-gnu }
+          - { name: macos, os: macos-latest, targets: "aarch64-apple-darwin x86_64-apple-darwin" }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PACKAGE: petri-illustrator-${{ needs.version.outputs.version }}-${{ matrix.name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux GUI libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        env:
+          # On Windows, with no need of the Visual C++ runtime to be installed.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+        run: |
+          for target in ${{ matrix.targets }}; do
+            rustup target add "$target"
+            cargo build --release --locked -p petri-illustrator --target "$target"
+          done
+          mkdir -p out "$PACKAGE"
+          cp LICENSE-MIT LICENSE-APACHE "$PACKAGE"
+
+      - name: Pack for Windows
+        if: runner.os == 'Windows'
+        run: |
+          cp target/x86_64-pc-windows-msvc/release/petri-illustrator.exe "$PACKAGE"
+          7z a "out/$PACKAGE.zip" "$PACKAGE"
+
+      - name: Pack for Linux
+        if: runner.os == 'Linux'
+        run: |
+          cp target/x86_64-unknown-linux-gnu/release/petri-illustrator "$PACKAGE"
+          cp crates/petri-illustrator/assets/app/icon.png "$PACKAGE/petri-illustrator.png"
+          tar -czf "out/$PACKAGE.tar.gz" "$PACKAGE"
+
+      - name: Pack for macOS
+        if: runner.os == 'macOS'
+        run: |
+          app="$PACKAGE/Petri Illustrator.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources" icon.iconset
+          # One program for both kinds of processor.
+          lipo -create -output "$app/MacOS/petri-illustrator" target/*-apple-darwin/release/petri-illustrator
+          for size in 16 32 128 256 512; do
+            for scale in 1 2; do
+              side=$((size * scale))
+              name="icon_${size}x${size}$([ $scale = 2 ] && echo @2x || true).png"
+              sips -z $side $side crates/petri-illustrator/assets/app/icon.png --out "icon.iconset/$name" > /dev/null
+            done
+          done
+          iconutil -c icns icon.iconset -o "$app/Resources/icon.icns"
+          sed "s/@VERSION@/$VERSION/g" crates/petri-illustrator/assets/app/Info.plist > "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
+          # Signed by nobody, but as a whole: else macOS calls it damaged.
+          codesign --force --deep --sign - "$PACKAGE/Petri Illustrator.app"
+          ditto -c -k --keepParent "$PACKAGE" "out/$PACKAGE.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd out && sha256sum -- * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag --generate-notes --title "Petri Illustrator ${{ needs.version.outputs.version }}"
