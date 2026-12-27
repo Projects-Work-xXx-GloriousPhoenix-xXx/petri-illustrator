@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod app_icon;
 mod arc_wheel;
 mod canvas;
 mod code;
@@ -30,6 +31,7 @@ mod new_ui;
 mod numbers;
 mod positions_ui;
 mod properties_ui;
+mod recovery;
 mod repeats;
 mod repeats_ui;
 mod save_ui;
@@ -81,6 +83,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Petri Illustrator")
+            .with_icon(app_icon::window())
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([720.0, 480.0])
             .with_maximized(!background)
@@ -164,6 +167,7 @@ fn main() -> eframe::Result {
             app.mcp = Some(server);
             app.start_minimized = background;
             app.start(!background);
+            app.start_recovery(!background);
             Ok(Box::new(app))
         }),
     )

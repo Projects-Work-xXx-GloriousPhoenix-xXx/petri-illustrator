@@ -111,6 +111,13 @@ impl App {
         self.set_document(document);
     }
 
+    /// Opens `net` of `file` as not saved.
+    pub(crate) fn load_unsaved(&mut self, net: Net, file: Option<PathBuf>) {
+        self.load(net, file);
+        self.saved = Net::default();
+        self.changed.take();
+    }
+
     /// Starts `net` as a new, unsaved net.
     pub(crate) fn load_new(&mut self, net: Net) {
         self.load(net, None);

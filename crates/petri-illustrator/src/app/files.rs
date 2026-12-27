@@ -37,7 +37,10 @@ impl App {
 
     /// Whether a window waits for an answer: the keys are for it, not for the net.
     pub(crate) fn asks(&self) -> bool {
-        self.asks_to_save() || self.new_document.is_some() || self.colours_off_asked
+        self.asks_to_save()
+            || self.new_document.is_some()
+            || self.colours_off_asked
+            || !self.recovery.found.is_empty()
     }
 
     pub(crate) fn request_new(&mut self, ctx: &egui::Context, new: crate::new_ui::NewDocument) {
@@ -188,7 +191,9 @@ impl App {
         } else {
             petri_io::to_json(&document).map_err(|e| e.to_string())
         };
-        text.and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()))?;
+        text.and_then(|text| {
+            crate::recovery::writing::write(&path, &text).map_err(|e| e.to_string())
+        })?;
         self.saved = document;
         self.changed.take();
         self.remember(&path);

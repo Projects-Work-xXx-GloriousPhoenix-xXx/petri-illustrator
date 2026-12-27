@@ -122,6 +122,16 @@ impl eframe::App for App {
     /// Runs before each frame, and alone, without `ui`, while the window is minimized.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.before_frame(ctx);
+        if let Some(wait) = self.keep_unsaved() {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
+    fn on_exit(&mut self) {
+        // Closed with an answer about what is unsaved, or with nothing to ask about.
+        if self.allow_close || !self.dirty() {
+            self.end_recovery();
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -161,7 +171,10 @@ impl eframe::App for App {
             self.net_screen(ui);
         }
 
-        self.new_window(&ctx);
+        if self.recovery.found.is_empty() {
+            self.new_window(&ctx);
+        }
+        self.recovery_window(&ctx);
         self.unsaved_dialog(&ctx);
         self.draft_window(&ctx);
         self.colours_off_window(&ctx);
