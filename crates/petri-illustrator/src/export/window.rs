@@ -325,7 +325,10 @@ impl crate::app::App {
         let unfolded = crate::views::in_view(document, petri_core::View::Objects);
         let mut pictures = Vec::new();
         if settings.net && document.has_view(petri_core::View::Net) {
-            self.net = fused(&crate::views::in_view(document, petri_core::View::Net));
+            let net = crate::views::in_view(document, petri_core::View::Net);
+            // With the copies of objects ×N, as the canvas shows them.
+            let net = crate::net_copies::drawn(&net).map_or(net, |(net, _)| net);
+            self.net = fused(&net);
             // Fused, the net has no references to hide: draw it as a plain net.
             self.net.view = petri_core::View::Objects;
             let picture = self.picture(ctx, "", None, settings.textbook, false);

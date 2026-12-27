@@ -25,6 +25,7 @@ mod mcp;
 mod mcp_analysis;
 mod mcp_script;
 mod mcp_tools;
+mod net_copies;
 mod new_ui;
 mod numbers;
 mod positions_ui;

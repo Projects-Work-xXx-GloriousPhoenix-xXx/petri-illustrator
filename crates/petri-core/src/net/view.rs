@@ -71,7 +71,7 @@ impl View {
 /// Where a node is drawn in the views not shown (see [`View`]); `None` where it has no place
 /// of its own there yet. In the folded view a node inside an object lies where its object's box
 /// puts it (see [`PetriObject::folded_offset`](crate::PetriObject::folded_offset)); only the others have a place of their own.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Layouts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<[f32; 2]>,
@@ -89,6 +89,27 @@ pub struct Layouts {
     /// How it is drawn in the folded view, if not as in that of the objects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folded_turn: Option<Orientation>,
+    /// How each copy of it is drawn in the view of the net, by the number of the copy, if it is in
+    /// an object ×N (see [`PetriObject::count`](crate::PetriObject::count)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<CopyLook>,
+}
+
+/// How one copy of a node is drawn in the view of the net. The firing rules do not use it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CopyLook {
+    /// Where; chosen by the program if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f32; 2]>,
+    /// Where its name is, if not as the node's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<LabelPosition>,
+    /// How a transition's bar is turned, if not as the node's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<Orientation>,
+    /// What it is called there; the node's name with the number of the copy if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl Layouts {

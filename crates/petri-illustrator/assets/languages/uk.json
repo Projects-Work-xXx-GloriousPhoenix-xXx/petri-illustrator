@@ -1,5 +1,7 @@
 {
   "texts": {
+    "Here the copies of objects ×N can be moved, renamed and coloured. The net itself is changed in the Objects view.": "Тут копії об’єктів ×N можна рухати, перейменовувати й фарбувати. Сама мережа змінюється у вигляді «Об’єкти».",
+    "Started anew: the Petri net view runs every copy as nodes of its own.": "Запуск почато заново: у вигляді мережі Петрі кожна копія має власні вузли.",
     "Select": "Вибір",
     "Place": "Позиція",
     "Transition": "Перехід",

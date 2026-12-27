@@ -1,5 +1,7 @@
 {
   "texts": {
+    "Here the copies of objects ×N can be moved, renamed and coloured. The net itself is changed in the Objects view.": "Hier lassen sich die Kopien der Objekte ×N verschieben, umbenennen und färben. Das Netz selbst wird in der Ansicht Objekte geändert.",
+    "Started anew: the Petri net view runs every copy as nodes of its own.": "Neu gestartet: In der Ansicht Petri-Netz hat jede Kopie eigene Knoten.",
     "Select": "Auswählen",
     "Place": "Stelle",
     "Transition": "Transition",

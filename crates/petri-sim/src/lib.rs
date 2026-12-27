@@ -7,6 +7,7 @@ mod engine;
 mod rng;
 mod tree;
 
+pub use copies::{WrittenOut, write_out};
 pub use engine::{
     Event, EventKind, KindStats, PlaceCopies, PlaceStats, Range, SimError, Simulation, Sought,
     Statistics, TransitionCopies, TransitionStats,

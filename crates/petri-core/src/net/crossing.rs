@@ -114,6 +114,15 @@ pub struct CrossingLook {
     /// The size of the mark, across, in the units of the drawing; that of the others if none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f32>,
+    /// Which copies of the two arcs cross, from 0, in the view of the net with the copies of
+    /// objects ×N drawn.
+    #[serde(default, skip_serializing_if = "are_first")]
+    pub copies: [u32; 2],
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn are_first(copies: &[u32; 2]) -> bool {
+    *copies == [0, 0]
 }
 
 impl CrossingLook {
@@ -126,9 +135,16 @@ impl CrossingLook {
         transition: &impl Fn(TransitionId) -> Option<TransitionId>,
     ) -> Option<Self> {
         let [a, b] = self.lines;
-        let mut lines = [a.moved(place, transition)?, b.moved(place, transition)?];
+        let mut lines = [
+            (a.moved(place, transition)?, self.copies[0]),
+            (b.moved(place, transition)?, self.copies[1]),
+        ];
         lines.sort_unstable();
-        Some(Self { lines, ..self })
+        Some(Self {
+            lines: lines.map(|(line, _)| line),
+            copies: lines.map(|(_, copy)| copy),
+            ..self
+        })
     }
 }
 
@@ -189,6 +205,7 @@ impl Net {
                 view,
                 style: None,
                 size: None,
+                copies: [0, 0],
             });
             self.crossings.len() - 1
         });

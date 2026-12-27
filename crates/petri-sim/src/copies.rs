@@ -90,6 +90,36 @@ pub(crate) struct Expanded {
     pub(crate) net: Net,
     pub(crate) places: Origins,
     pub(crate) transitions: Origins,
+    /// For each arc, the one it is a copy of.
+    pub(crate) arcs: Vec<usize>,
+}
+
+/// A net with the copies of its counted objects written out, and for each of its places,
+/// transitions and arcs the index of the one it is a copy of; the copies of one lie one after
+/// another.
+#[derive(Debug, Clone)]
+pub struct WrittenOut {
+    pub net: Net,
+    pub places: Vec<usize>,
+    pub transitions: Vec<usize>,
+    pub arcs: Vec<usize>,
+}
+
+/// Writes out the copies of `net`, which is valid, as a run has them. Reference places stay, empty
+/// and without arcs. `None` if it would have more than `most` nodes.
+#[must_use]
+pub fn write_out(net: &Net, most: usize) -> Option<WrittenOut> {
+    let full = expand(net)?;
+    if full.net.places.len() + full.net.transitions.len() > most {
+        return None;
+    }
+    let of = |origins: &Origins| origins.of.iter().map(|&i| i as usize).collect();
+    Some(WrittenOut {
+        places: of(&full.places),
+        transitions: of(&full.transitions),
+        arcs: full.arcs,
+        net: full.net,
+    })
 }
 
 /// Writes out the copies of `net`, which is valid. `None` if there would be more than
@@ -217,6 +247,7 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         place.copy_references.clear();
         for (_, value) in own_values(Element::Place(PlaceId(crate::id(i))), &places, i, k) {
             value.set_place(&mut place);
+            place.tokens_symbol = None;
         }
         if place.reference.take().is_some() {
             place.initial_tokens = 0;
@@ -230,9 +261,11 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         let element = Element::Transition(TransitionId(crate::id(i)));
         for (target, value) in own_values(element, &transitions, i, k) {
             value.set_transition(target, &mut transition);
+            transition.symbols = petri_core::TransitionSymbols::default();
         }
         full.transitions.push(transition);
     }
+    let mut arcs = Vec::new();
     for (a, arc) in net.arcs.iter().enumerate() {
         let t = arc.transition.0 as usize;
         let from = transitions.copies(t);
@@ -258,14 +291,17 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
             };
             for (_, value) in own_values(Element::Arc(a), &transitions, t, k) {
                 value.set_arc(&mut arc);
+                arc.weight_symbol = None;
             }
             full.arcs.push(arc);
+            arcs.push(a);
         }
     }
     Some(Expanded {
         net: full,
         places,
         transitions,
+        arcs,
     })
 }
 

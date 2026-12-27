@@ -146,6 +146,9 @@ pub(crate) struct App {
     pub(crate) tab: Option<usize>,
     /// The net, while a template is shown: `net` is then the template's own net.
     pub(crate) stash: Option<Net>,
+    /// Where the nodes come from while the copies of objects ×N are drawn: `net` is then made from
+    /// the document in `stash` (see [`crate::net_copies`]).
+    pub(crate) copies_from: Option<crate::net_copies::Origins>,
     /// The view of the net, while a template is shown.
     pub(crate) net_view: Option<View>,
     /// The net when a template was opened from it: on the way back, instances that grew with the
@@ -251,6 +254,7 @@ impl Default for App {
             synced: Net::default(),
             tab: None,
             stash: None,
+            copies_from: None,
             net_view: None,
             before_template: None,
             expected: false,

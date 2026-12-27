@@ -79,6 +79,12 @@ to the object around it. `diagram::group` makes an object of objects and nodes a
 innermost object around all of them; copying an object copies the objects inside it, and
 deleting one deletes them.
 
+Copies in the view of the net: with an object ×N of at most 300 nodes in all, `net_copies` shows
+a net made by `petri_sim::write_out`, and the model waits in `App::stash` with `App::copies_from`
+telling which copy of what each node is. After every edit the drawing goes back to the model
+(`net_copies/keep.rs`): `Layouts::copies`, `ArcBends::copies` and `CrossingLook::copies` hold the
+look of each copy; anything else done to a copy is undone. `App::document` is always the model.
+
 Templates: `Net::templates` holds each `Template`, a small net of its own with its inputs (roles
 of places each instance connects outside) and parameters (`ParameterTarget`: a field of a node or
 arc, by role). An object whose `template` names one is an instance; its `values` set parameters.

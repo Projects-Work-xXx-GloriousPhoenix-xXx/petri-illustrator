@@ -26,6 +26,22 @@ pub struct ArcBends {
     /// In the view of the net; as in those of the objects if none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<Vec<[f32; 2]>>,
+    /// How the copies of the arc of an object ×N are drawn in the view of the net, by the number
+    /// of the copy; `None` for one drawn as the arc.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<Option<ArcLook>>,
+}
+
+/// How one copy of an arc is drawn in the view of the net. The firing rules do not use it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ArcLook {
+    /// The points its line bends at, as steps from its transition.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bends: Vec<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
+    #[serde(default, skip_serializing_if = "is_middle_layer")]
+    pub order: i32,
 }
 
 impl ArcBends {
@@ -55,6 +71,9 @@ impl ArcBends {
         self.objects.reverse();
         if let Some(net) = &mut self.net {
             net.reverse();
+        }
+        for copy in self.copies.iter_mut().flatten() {
+            copy.bends.reverse();
         }
     }
 }
