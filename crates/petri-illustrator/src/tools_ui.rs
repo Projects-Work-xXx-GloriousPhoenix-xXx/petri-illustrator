@@ -15,11 +15,13 @@ use eframe::egui::{Color32, Painter, Rect, Sense, Shape, Stroke, Vec2};
 use paint::{Paint, paint_edit, paint_play, paint_simulate};
 use segments::{FLOATING, SWITCH_RADIUS, measure, segment, segment_with_look};
 
-pub(crate) use lists::{flush_list, list_row, quiet_button, row_icons, section_heading};
+pub(crate) use lists::{
+    flush_list, list_heading, list_row, quiet_button, row_icons, section_heading,
+};
 pub(crate) use paint::{
     PaintFn, paint_arc, paint_arrange, paint_bookmark, paint_cross, paint_home, paint_object,
     paint_pause, paint_place, paint_plus, paint_reset, paint_run, paint_select, paint_step,
-    paint_transition, paint_warning, paint_zoom,
+    paint_swap, paint_transition, paint_warning, paint_zoom,
 };
 pub(crate) use segments::{action_button, check, dropdown, field, number, quiet_icon};
 

@@ -1,16 +1,17 @@
 //! Tests of [`super`].
 
 mod choice;
+mod colours;
 mod copies;
 
 use super::{EventKind, SimError, Simulation, Sought};
 use petri_core::{
-    ArcKindRegistry, Condition, Delay, Error, Group, Net, PlaceId, Quantity, Sign, Test,
+    ArcKindRegistry, Condition, Delay, Error, Group, Measure, Net, PlaceId, Quantity, Sign, Test,
     TransitionId,
 };
 
 fn all(tests: &[(Quantity, Sign, f64)]) -> Group {
-    let test = |&(what, sign, value)| Condition::Test(Test { what, sign, value });
+    let test = |&(what, sign, value)| Condition::Test(Test::new(what, sign, value));
     Group {
         any: false,
         of: tests.iter().map(test).collect(),
@@ -55,7 +56,7 @@ fn a_run_stops_where_a_condition_comes_true() {
     );
     let never = all(&[(Quantity::Tokens(PlaceId(1)), Sign::AtLeast, 2.0)]);
     assert_eq!(seek(&never, 30.0, false), (Sought::End, 30.0));
-    assert_eq!(run.quantity(Quantity::Ended(t1)), 6.0);
+    assert_eq!(run.quantity(&Measure::new(Quantity::Ended(t1))), 6.0);
 }
 
 /// Looking for a condition changes nothing in what happens.
@@ -140,6 +141,22 @@ fn zero_delays_that_make_tokens_stop_the_run_instead_of_running_forever() {
     assert!(matches!(error, SimError::ZeroDelayLoop { .. }), "{error}");
     assert!(close(sim.time(), 0.0));
     assert!(started.elapsed() < std::time::Duration::from_secs(30));
+}
+
+#[test]
+fn too_many_firings_at_once_are_refused_by_the_name_of_the_transition() {
+    let registry = ArcKindRegistry::with_builtins();
+    let mut net = Net::new("crowd");
+    let p0 = net.add_place("P0", u64::MAX);
+    let t0 = net.add_transition("T0", 0);
+    net[t0].delay = Delay::Constant { value: 1.0 };
+    net.add_input(p0, t0, 1, "standard");
+    let mut sim = Simulation::new(&net, &registry, 1).unwrap();
+    let error = sim.run_until(1.0, &registry).unwrap_err();
+    assert!(
+        error.to_string().starts_with("`T0` starts more than"),
+        "{error}"
+    );
 }
 
 #[test]

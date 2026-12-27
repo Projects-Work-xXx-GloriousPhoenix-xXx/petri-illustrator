@@ -140,6 +140,7 @@ pub(super) fn write_page(
                 .as_ref()
                 .map(|n| format!("<channelsParameter>{}</channelsParameter>", escape(n))),
             full_law,
+            json_extra("byColour", !t.by_colour.is_empty(), &t.by_colour),
         ];
         if extras.iter().any(Option::is_some) {
             line(4, ours);
@@ -175,7 +176,9 @@ pub(super) fn write_page(
             &format!(r#"<arc id="a{i}" source="{source}" target="{target}">"#),
         );
         // PetriObjModelPaint keeps the dynamic-priority factor apart from the inscription.
-        let dynamic = arc.direction == Direction::Input && arc.kind == "dynamic-priority";
+        let dynamic = arc.direction == Direction::Input && arc.kind == "dynamic-priority"
+            // With tokens of single colours only the factor is 0, which there means none.
+            && arc.weight != 0;
         let inscription = if dynamic { 1 } else { arc.weight };
         line(
             4,
@@ -191,7 +194,7 @@ pub(super) fn write_page(
                     paint.push("<informational>true</informational>".into());
                     paint.push("<hold>true</hold>".into());
                 }
-                "dynamic-priority" => {
+                "dynamic-priority" if dynamic => {
                     paint.push("<informational>true</informational>".into());
                     paint.push(format!("<dynamicPriority>{}</dynamicPriority>", arc.weight));
                 }
@@ -216,6 +219,7 @@ pub(super) fn write_page(
         {
             own.push(format!("<bends>{}</bends>", escape(&json)));
         }
+        own.extend(json_extra("colours", !arc.colours.is_empty(), &arc.colours));
         if let Some(color) = arc.color {
             own.push(format!("<color>{color}</color>"));
         }
@@ -233,6 +237,12 @@ pub(super) fn write_page(
         }
         line(3, "</arc>");
     }
+}
+
+/// An element of this program's own with a value as JSON, if there is something to write.
+fn json_extra<T: serde::Serialize>(tag: &str, any: bool, value: &T) -> Option<String> {
+    let json = any.then(|| serde_json::to_string(value).ok()).flatten()?;
+    Some(format!("<{tag}>{}</{tag}>", escape(&json)))
 }
 
 /// Where a node is drawn in the views not shown, as this program's own element.
@@ -267,6 +277,7 @@ fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ou
             .then(|| serde_json::to_string(&place.copy_references).ok())
             .flatten()
             .map(|v| format!("<copyReferences>{}</copyReferences>", escape(&v))),
+        json_extra("coloured", !place.coloured.is_empty(), &place.coloured),
         place.shared.then(|| "<shared>true</shared>".to_owned()),
     ];
     if extras.iter().any(Option::is_some) {

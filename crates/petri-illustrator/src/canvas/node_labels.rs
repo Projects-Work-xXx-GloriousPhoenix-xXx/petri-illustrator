@@ -27,12 +27,12 @@ impl App {
                 && self
                     .registry
                     .get(&a.kind)
-                    .is_some_and(|k| k.priority_bonus(a.weight, 1) != 0)
+                    .is_some_and(|k| k.signed_weight())
         });
         if !weighs {
             return None;
         }
-        self.net.dynamic_priority(t, marking, &self.registry).ok()
+        petri_sim::dynamic_priority(&self.net, t, marking, &self.registry).ok()
     }
 
     /// Draws the labels, or with `texts`, puts them there (for a picture: SVG text keeps its

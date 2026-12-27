@@ -3,6 +3,7 @@
 use super::{App, MODE_SHORTCUTS, Mode, Pending, no_objects};
 use crate::i18n;
 use crate::i18n::{Language, tr, trf};
+use crate::numbers::{self, Notation};
 use crate::tools_ui::{action_button, paint_pause, paint_reset, paint_run, paint_step};
 use eframe::egui;
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
@@ -260,6 +261,16 @@ impl App {
                 ui.label(tr("Crossing lines"));
                 self.crossing_choices(ui);
                 ui.separator();
+                ui.label(tr("Large numbers of tokens"));
+                for notation in Notation::ALL {
+                    let text = format!("{}: {}", notation.name(), notation.write(250_000));
+                    let chosen = numbers::notation() == notation;
+                    let choice = ui.radio(chosen, text).on_hover_text(notation.hint());
+                    if choice.clicked() {
+                        numbers::set_notation(notation);
+                    }
+                }
+                ui.separator();
                 ui.label(tr("Theme"));
                 for (theme, name) in [
                     (egui::ThemePreference::Light, tr("Light")),
@@ -314,7 +325,7 @@ impl App {
                         .on_hover_text(tr("Back to the initial marking"))
                         .clicked()
                     {
-                        self.marking = self.net.initial_marking();
+                        self.marking = petri_sim::initial_marking(&self.net, &self.registry);
                         self.fired = 0;
                         self.status = None;
                     }

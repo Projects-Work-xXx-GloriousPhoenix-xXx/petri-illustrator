@@ -101,6 +101,12 @@ pub(crate) const CROSS: Icon = Icon {
     svg: include_str!("../assets/icons/cross.svg"),
 };
 
+/// Two arrows, there and back: one thing in place of another.
+pub(crate) const SWAP: Icon = Icon {
+    name: "swap",
+    svg: include_str!("../assets/icons/swap.svg"),
+};
+
 /// A bookmark: keep in the library.
 pub(crate) const BOOKMARK: Icon = Icon {
     name: "bookmark",
@@ -244,6 +250,7 @@ mod tests {
             WARNING,
             PLUS,
             CROSS,
+            SWAP,
             BOOKMARK,
             PAUSE,
             STEP,

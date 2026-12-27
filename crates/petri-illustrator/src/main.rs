@@ -38,6 +38,7 @@ mod symbols_ui;
 mod templates;
 mod templates_ui;
 mod theme;
+mod token_colours;
 mod tools_ui;
 mod tree_ui;
 mod view_layouts;
@@ -109,6 +110,10 @@ fn main() -> eframe::Result {
                     .and_then(|code| i18n::Language::from_code(&code))
             };
             i18n::set_language(language(app::LANGUAGE_KEY).unwrap_or_default());
+            let notation = (cc.storage)
+                .and_then(|s| eframe::get_value::<String>(s, app::NOTATION_KEY))
+                .and_then(|id| numbers::Notation::from_id(&id));
+            numbers::set_notation(notation.unwrap_or_default());
             let mut app = app::App::new(theme, recent);
             app.export.language = language(app::EXPORT_LANGUAGE_KEY);
             let flag = |key| {

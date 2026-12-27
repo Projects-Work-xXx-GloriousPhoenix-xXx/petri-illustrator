@@ -269,7 +269,8 @@ impl App {
                     if arc.weight_symbol.is_none() {
                         let signed = arc.direction == Direction::Input
                             && (self.registry.get(&arc.kind)).is_some_and(|k| k.signed_weight());
-                        arc.weight = next_weight(arc.weight, up, signed);
+                        let weight = arc.only_weight();
+                        *weight = next_weight(*weight, up, signed);
                     }
                     arc.weight_symbol.clone()
                 }

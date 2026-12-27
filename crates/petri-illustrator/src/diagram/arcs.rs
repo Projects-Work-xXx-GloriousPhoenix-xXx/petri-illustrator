@@ -20,8 +20,8 @@ pub(crate) struct ArcPath {
     pub(crate) points: Vec<Pos2>,
     /// Unit vector of the arc's direction where it reaches its target.
     pub(crate) end_direction: Vec2,
-    /// Unit vector of its direction at the label.
-    pub(crate) label_direction: Vec2,
+    /// Unit vector across the line, to the side of its label: of arcs side by side, outwards.
+    pub(crate) label_side: Vec2,
     /// Point to put the weight label at.
     pub(crate) label: Pos2,
 }
@@ -53,11 +53,15 @@ pub(crate) fn arcs_of_copies(net: &Net) -> Vec<(usize, Arc)> {
     found
 }
 
-/// Paths of all arcs, by arc index. Arcs between the same place and transition are drawn as
-/// parallel straight lines, so that each stays visible and clickable.
+/// Paths of all arcs, by arc index. Straight arcs between the same place and transition are drawn
+/// as parallel lines, so that each stays visible and clickable; one with bends has a way of its
+/// own and moves no other.
 pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
     let mut groups: HashMap<(PlaceId, TransitionId), Vec<usize>> = HashMap::new();
     for (i, arc) in net.arcs.iter().enumerate() {
+        if !bends(net, arc).is_empty() {
+            continue;
+        }
         groups
             .entry((arc.place, arc.transition))
             .or_default()
@@ -117,7 +121,7 @@ pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
                 return ArcPath {
                     points: Vec::new(),
                     end_direction: Vec2::X,
-                    label_direction: Vec2::X,
+                    label_side: Vec2::X.rot90(),
                     label: source.center(),
                 };
             }
@@ -234,7 +238,7 @@ fn bent_path(source: NodeShape, target: NodeShape, bends: &[Pos2]) -> ArcPath {
     ArcPath {
         points,
         end_direction: dir,
-        label_direction,
+        label_side: label_direction.rot90(),
         label,
     }
 }
@@ -249,7 +253,11 @@ fn path_between(source: NodeShape, target: NodeShape, shift: Vec2) -> ArcPath {
     ArcPath {
         points: vec![start, end],
         end_direction: dir,
-        label_direction: dir,
+        label_side: if shift.length() > 0.1 {
+            shift.normalized()
+        } else {
+            dir.rot90()
+        },
         label: start.lerp(end, 0.5),
     }
 }
@@ -332,7 +340,7 @@ pub(crate) fn connect(net: &mut Net, from: Node, to: Node, requested: &str) -> C
         a.place == place && a.transition == transition && a.direction == direction && a.kind == kind
     }) {
         // Drawing it again means one more: a negative dynamic-priority weight grows away from 0.
-        let weight = &mut net.arcs[existing].weight;
+        let weight = net.arcs[existing].only_weight();
         *weight = if *weight < 0 {
             weight.saturating_sub(1)
         } else {
@@ -377,6 +385,6 @@ pub(crate) fn reverse(net: &mut Net, index: usize) -> bool {
     arc.direction = direction;
     arc.bends.reverse();
     arc.kind = "standard".to_owned();
-    arc.weight = arc.weight.saturating_abs().max(1);
+    arc.make_positive();
     true
 }

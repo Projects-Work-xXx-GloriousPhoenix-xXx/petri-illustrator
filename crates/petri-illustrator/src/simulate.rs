@@ -8,7 +8,7 @@ mod tests;
 
 use crate::i18n::{tr, trf};
 use eframe::egui;
-use petri_core::{ArcKindRegistry, Marking, Net, ObjectId, Quantity, TransitionId};
+use petri_core::{ArcKindRegistry, Marking, Measure, Net, ObjectId, Quantity, TransitionId};
 use petri_sim::{EventKind, SimError, Simulation, Sought};
 
 pub(crate) use fields::{channels_editor, delay_editor};
@@ -119,6 +119,11 @@ impl SimPanel {
         (self.run.as_ref()).map_or(0, |run| run.firing_count_in(t, &self.chosen()))
     }
 
+    /// The same for each kind of tokens it takes (see [`Simulation::firing_kinds_in`]).
+    pub(crate) fn firing_kinds(&self, t: TransitionId) -> Vec<(Option<usize>, usize)> {
+        (self.run.as_ref()).map_or_else(Vec::new, |run| run.firing_kinds_in(t, &self.chosen()))
+    }
+
     /// The copies shown as the engine counts them, from 0.
     fn chosen(&self) -> impl Fn(ObjectId) -> u32 {
         |o| self.copies.get(&o).map_or(0, |n| n.saturating_sub(1))
@@ -168,14 +173,18 @@ impl SimPanel {
             let real: Vec<_> = (0..net.places.len())
                 .map(|i| net.resolve(petri_core::PlaceId(u32::try_from(i).unwrap_or(u32::MAX))))
                 .collect();
-            move |what| {
-                run.quantity(match what {
+            move |measure: &Measure| {
+                let what = match measure.what {
                     Quantity::Tokens(p) => Quantity::Tokens(real[p.0 as usize]),
                     other => other,
+                };
+                run.quantity(&Measure {
+                    what,
+                    colour: measure.colour.clone(),
                 })
             }
         });
-        let value = value.as_ref().map(|f| f as &dyn Fn(Quantity) -> f64);
+        let value = value.as_ref().map(|f| f as &dyn Fn(&Measure) -> f64);
         crate::stop_ui::editor(ui, net, value, self.running)
     }
 
@@ -323,7 +332,11 @@ impl SimPanel {
                 EventKind::End => tr("ends"),
                 EventKind::Interrupt => tr("is interrupted"),
             };
-            let copy = event.copy.map_or(String::new(), |n| format!(" #{n}"));
+            let mut copy = event.copy.map_or(String::new(), |n| format!(" #{n}"));
+            if let Some(kind) = event.kind_of_tokens {
+                let colour = crate::token_colours::kind_name(&net.colours, kind);
+                copy.push_str(&format!(" ({colour})"));
+            }
             self.trace
                 .push(format!("{:>10.3}  {name}{copy} {what}", event.time));
         }

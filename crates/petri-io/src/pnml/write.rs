@@ -78,6 +78,13 @@ pub fn to_pnml(net: &Net) -> String {
         line(3, &format!("<symbols>{}</symbols>", escape(&json)));
         line(2, "</toolspecific>");
     }
+    if !net.colours.is_empty()
+        && let Ok(json) = serde_json::to_string(&net.colours)
+    {
+        line(2, &ours);
+        line(3, &format!("<colours>{}</colours>", escape(&json)));
+        line(2, "</toolspecific>");
+    }
     if !net.crossings.is_empty()
         && let Ok(json) = serde_json::to_string(&net.crossings)
     {

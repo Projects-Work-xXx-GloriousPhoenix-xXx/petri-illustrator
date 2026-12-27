@@ -160,6 +160,7 @@ impl Writer<'_> {
             let channels = self.field(parameter, symbol, "u32", channels.to_string());
             let _ = writeln!(out, "    net[{name}].channels = Some({channels});");
         }
+        out.push_str(&super::colours::of_transition(t, name));
         #[allow(clippy::float_cmp)]
         if t.probability != 1.0 || t.symbols.probability.is_some() {
             let symbol = t.symbols.probability.as_ref();
@@ -170,7 +171,13 @@ impl Writer<'_> {
 }
 
 /// `items` in `open` and `close`: in one line of `room` letters if they fit, else a line each.
-fn listed(open: &str, items: &[String], close: &str, indent: &str, room: usize) -> String {
+pub(super) fn listed(
+    open: &str,
+    items: &[String],
+    close: &str,
+    indent: &str,
+    room: usize,
+) -> String {
     let line = format!("{open}{}{close}", items.join(", "));
     if line.chars().count() <= room {
         return line;
@@ -261,6 +268,7 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
     let mut body = String::new();
     for _ in 0..2 {
         body.clear();
+        body += &super::colours::list(net, &places, &transitions, &arcs, object.is_none());
         for &o in &objects {
             let made = &net.objects[o.0 as usize];
             let name = &object_names[&o];
@@ -311,6 +319,14 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                 "    let {} = net.add_place({:?}, {tokens});",
                 place_names[p], place.name
             );
+            if !place.coloured.is_empty() {
+                let name = &place_names[p];
+                let _ = writeln!(
+                    body,
+                    "    net[{name}].coloured = {};",
+                    super::colours::by_name(&place.coloured)
+                );
+            }
         }
         for &o in &objects {
             let nodes: Vec<&str> = (places.iter())
@@ -379,6 +395,17 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                         writeln!(body, "    net.add_output({name}, {place}, {weight});")
                     }
                 };
+                if !arc.colours.is_empty() {
+                    body += "    if let Some(arc) = net.arcs.last_mut() {\n";
+                    if arc.colours.any {
+                        body += "        arc.colours.any = true;\n";
+                    }
+                    if !arc.colours.of.is_empty() {
+                        let of = super::colours::by_name(&arc.colours.of);
+                        let _ = writeln!(body, "        arc.colours.of = {of};");
+                    }
+                    body += "    }\n";
+                }
             }
         }
     }
@@ -390,10 +417,16 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
             .map(|a| format!("{}: {}", a.name, a.kind)),
     );
     let mut used = Vec::new();
-    if body.contains(" Delay::") {
+    if body.contains(" Delay::") || body.contains("(Delay::") {
         used.push("Delay");
     }
+    if body.contains(" ColourValues ") {
+        used.insert(0, "ColourValues");
+    }
     used.push("Net");
+    if body.contains("(TokenColour ") {
+        used.extend(["Rgb", "TokenColour"]);
+    }
     let Some(root) = object else {
         let name = format!("create_{}", snake(&net.name, "net"));
         let head = listed(

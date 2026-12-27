@@ -244,6 +244,23 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "За заданої швидкості запуск на мить зупиняється там, де завершуються спрацювання, тож видно маркери, які вони поклали в позиції, навіть якщо інше спрацювання одразу їх забирає. Вимкнено: звичайний запуск, показаний таким, яким він є в кожному кадрі",
     ),
     ("Theme", "Тема"),
+    ("All colours together", "Усі кольори разом"),
+    ("Large numbers of tokens", "Великі кількості маркерів"),
+    ("Suffixes", "Суфікси"),
+    ("Scientific", "Наукова"),
+    ("Engineering", "Інженерна"),
+    (
+        "K thousand, M million, B billion, T trillion, Qa quadrillion (1e15), Qi quintillion (1e18)",
+        "K тисяча, M мільйон, B мільярд, T трильйон, Qa квадрильйон (1e15), Qi квінтильйон (1e18)",
+    ),
+    (
+        "One digit before the point, then any power of ten: 250 000 is 2.5e5",
+        "Одна цифра до крапки, далі будь-який степінь десяти: 250 000 — це 2.5e5",
+    ),
+    (
+        "One to three digits before the point, then a power of ten divisible by three: 250 000 is 250e3",
+        "Від однієї до трьох цифр до крапки, далі степінь десяти, кратний трьом: 250 000 — це 250e3",
+    ),
     ("Light", "Світла"),
     ("Dark", "Темна"),
     ("As in the system", "Як у системі"),
@@ -436,8 +453,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Tokens", "Маркери"),
     ("Initial tokens", "Початкові маркери"),
     (
-        "Any count; you can type 250k or 1.5M. On the canvas large counts are shown short: 1.5k, 100M.",
-        "Будь-яка кількість; можна ввести 250k або 1.5M. На полотні великі числа скорочено: 1.5k, 100M.",
+        "Any count; you can type 250k or 1.5M. On the canvas large counts are shown short: 1.5K, 100M.",
+        "Будь-яка кількість; можна ввести 250k або 1.5M. На полотні великі числа скорочено: 1.5K, 100M.",
     ),
     ("Look", "Оформлення"),
     ("Label", "Підпис"),
@@ -1000,8 +1017,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     // Winding to a condition.
     ("Wind to a condition", "Промотати до умови"),
     (
-        "Runs at full speed and stops as soon as the condition comes true: tokens in places, ended firings of transitions, the time. States that last no time count too. Wind again to go to the next time it comes true",
-        "Іде на повній швидкості й зупиняється, щойно умова справдиться: маркери в позиціях, завершені спрацювання переходів, час. Стани, що не тривають у часі, теж ураховуються. Промотайте ще раз, щоб перейти до наступного разу, коли вона справдиться",
+        "Runs at full speed and stops as soon as the condition comes true: tokens in places, firings of transitions ended or in progress, the time. States that last no time count too. Wind again to go to the next time it comes true",
+        "Іде на повній швидкості й зупиняється, щойно умова справдиться: маркери в позиціях, завершені й поточні спрацювання переходів, час. Стани, що не тривають у часі, теж ураховуються. Промотайте ще раз, щоб перейти до наступного разу, коли вона справдиться",
     ),
     ("Time", "Час"),
     ("Stop when", "Зупинити, коли"),
@@ -1010,10 +1027,14 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Choose…", "Виберіть…"),
     ("Tokens in a place", "Маркери в позиції"),
     (
-        "Ended firings of a transition",
-        "Завершені спрацювання переходу",
+        "Compare with another place or transition, not with a number",
+        "Порівняти з іншою позицією чи переходом, а не з числом",
     ),
     ("{name}: ended", "{name}: завершено"),
+    ("{name}: in progress", "{name}: триває"),
+    ("Firings in progress", "Поточні спрацювання"),
+    ("Ended firings", "Завершені спрацювання"),
+    ("Compare with a number", "Порівняти з числом"),
     ("True now", "Зараз справджується"),
     ("Not true now", "Зараз не справджується"),
     ("+ Condition", "+ Умова"),
@@ -1641,6 +1662,73 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
         "AI assistant: {tool} failed: {e}",
         "ШІ-асистент: {tool} не вдалося: {e}",
     ),
+    (
+        "Coloured tokens are on: click to do without them",
+        "Кольорові маркери ввімкнено: натисніть, щоб обійтися без них",
+    ),
+    (
+        "Coloured tokens: kinds of tokens the net tells apart. Click to turn them on",
+        "Кольорові маркери: види маркерів, які мережа розрізняє. Натисніть, щоб увімкнути",
+    ),
+    ("Turn coloured tokens off?", "Вимкнути кольорові маркери?"),
+    (
+        "All tokens of the net become plain black ones, as many as there are now, and the arcs take and put as many plain ones. The list of the colours and the delays and priorities set by colour are removed.",
+        "Усі маркери мережі стануть звичайними чорними, у тій самій кількості, а дуги братимуть і кластимуть стільки ж звичайних. Список кольорів, а також затримки й пріоритети за кольорами буде вилучено.",
+    ),
+    (
+        "Turning them on again does not bring the colours back.",
+        "Повторне ввімкнення не поверне кольори.",
+    ),
+    ("Turn off", "Вимкнути"),
+    (
+        "Undo (Ctrl+Z) takes this step back",
+        "Скасування (Ctrl+Z) повертає цей крок",
+    ),
+    ("Token colours", "Кольори маркерів"),
+    ("Token colours ({a})", "Кольори маркерів ({a})"),
+    (
+        "Kinds of tokens the net tells apart. An arc takes tokens of a colour, or of any one, which then leave in the colour they came in. The dots show it; the colours of lines are decoration only.",
+        "Види маркерів, які мережа розрізняє. Дуга забирає маркери певного кольору або будь-якого, і тоді вони виходять того ж кольору, якого зайшли. Колір видно на точках; кольори ліній — лише оздоблення.",
+    ),
+    ("＋ colour", "＋ колір"),
+    (
+        "Give every colour a name of its own",
+        "Дайте кожному кольору власну назву",
+    ),
+    (
+        "Renaming keeps the tokens and arcs of it",
+        "Перейменування зберігає його маркери й дуги",
+    ),
+    (
+        "Places, transitions and arcs it is used in",
+        "Позиції, переходи й дуги, де його вжито",
+    ),
+    (
+        "Remove the colour and its tokens",
+        "Вилучити колір і його маркери",
+    ),
+    ("plain", "звичайні"),
+    (
+        "Tokens of this colour at the start, besides the plain ones",
+        "Маркери цього кольору на початку, крім звичайних",
+    ),
+    ("Plain tokens", "Звичайні маркери"),
+    ("Any colour", "Будь-який колір"),
+    ("Several colours", "Кілька кольорів"),
+    ("Which tokens", "Які маркери"),
+    (
+        "Of any colour: the transition takes tokens of one colour, the same by all such arcs, and puts tokens of that colour out by its arcs of any colour. An arc that only tests a place counts all colours together.",
+        "Будь-якого кольору: перехід забирає маркери одного кольору, того самого всіма такими дугами, і віддає маркери цього кольору своїми дугами будь-якого кольору. Дуга, що лише перевіряє позицію, рахує всі кольори разом.",
+    ),
+    ("By colour", "За кольором"),
+    (
+        "For a colour without values of its own, and for plain tokens, those above hold.",
+        "Для кольору без власних значень і для звичайних маркерів діють значення, вказані вище.",
+    ),
+    (
+        "Fired {name} with tokens: {colour}.",
+        "Спрацював {name}, маркери: {colour}.",
+    ),
 ];
 
 /// Kinds of arcs, by their ids.
@@ -1700,6 +1788,10 @@ pub(super) const PROBLEMS: &[(&str, &str)] = &[
     (
         "{} keep firing with zero delay at time {}, so time cannot move on; give one of them a delay",
         "{} спрацьовують без затримки в момент {}, тому час не може йти далі; задайте затримку одному з них",
+    ),
+    (
+        "`{}` starts more than {} firings at time {}, too many to run; give it a number of channels, or fewer tokens to take",
+        "`{}` починає понад {} спрацьовувань у момент {}, це забагато для прогону; задайте кількість каналів або зменште кількість маркерів, які він забирає",
     ),
     (
         "with all the copies of its objects the net would have more than {} places and transitions",
@@ -1785,5 +1877,17 @@ pub(super) const PROBLEMS: &[(&str, &str)] = &[
     (
         "port {} is taken ({}); another Petri Illustrator window may be serving",
         "порт {} зайнято ({}); можливо, його обслуговує інше вікно Petri Illustrator",
+    ),
+    (
+        "no colour of tokens named `{}`",
+        "немає кольору маркерів `{}`",
+    ),
+    (
+        "the colour of tokens `{}` has an empty or repeated name",
+        "назва кольору маркерів `{}` порожня або повторюється",
+    ),
+    (
+        "transition {} puts tokens of any colour but takes none of any colour",
+        "перехід {} віддає маркери будь-якого кольору, але не забирає маркерів будь-якого кольору",
     ),
 ];

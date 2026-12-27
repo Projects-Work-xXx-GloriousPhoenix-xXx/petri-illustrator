@@ -1,4 +1,5 @@
 mod arc;
+mod colours;
 mod crossing;
 mod editing;
 mod firing;
@@ -14,6 +15,7 @@ use crate::{Error, Symbol};
 use serde::{Deserialize, Serialize};
 
 pub use arc::{Arc, ArcBends, Direction};
+pub use colours::{ArcColours, ColourValues, TokenColour, Unfolded};
 pub use crossing::{CrossingLook, CrossingStyle, LineId};
 pub use marking::Marking;
 pub use node::{Delay, Place, PlaceId, Transition, TransitionId};
@@ -36,6 +38,9 @@ pub struct Net {
     /// Symbolic parameters: named numbers that fields are bound to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symbols: Vec<Symbol>,
+    /// The colours tokens may have, besides plain ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colours: Vec<TokenColour>,
     /// When a run that is wound on stops; empty if there is no such condition.
     #[serde(default, skip_serializing_if = "crate::Group::is_empty")]
     pub stop_when: crate::Group,

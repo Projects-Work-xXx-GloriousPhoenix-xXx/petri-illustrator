@@ -6,6 +6,7 @@
 
 mod batch;
 mod catalog;
+pub(crate) mod colours;
 mod connect;
 mod copies;
 mod edit;

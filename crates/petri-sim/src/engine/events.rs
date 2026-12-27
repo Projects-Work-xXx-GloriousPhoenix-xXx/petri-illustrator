@@ -1,5 +1,6 @@
 //! What a run tells: its events, its errors.
 
+use super::MAX_STARTS_AT_ONE_MOMENT;
 use crate::copies::MOST_NODES;
 use petri_core::{Error, TransitionId};
 
@@ -11,6 +12,9 @@ pub enum SimError {
     /// Transitions with zero delay keep firing at this moment, so time cannot move on.
     /// `transitions` names the ones that were still firing when the run gave up.
     ZeroDelayLoop { time: f64, transitions: Vec<String> },
+    /// So many firings start at one moment that the run would never get through them: a place
+    /// holds a great many tokens and `transition` has no limit of channels.
+    TooManyFirings { time: f64, transition: String },
     /// With all copies of the counted objects the net would have too many nodes.
     TooManyCopies,
 }
@@ -24,6 +28,11 @@ impl std::fmt::Display for SimError {
                 "{} keep firing with zero delay at time {time}, so time cannot move on; \
                  give one of them a delay",
                 transitions.join(", ")
+            ),
+            Self::TooManyFirings { time, transition } => write!(
+                f,
+                "`{transition}` starts more than {MAX_STARTS_AT_ONE_MOMENT} firings at time \
+                 {time}, too many to run; give it a number of channels, or fewer tokens to take"
             ),
             Self::TooManyCopies => write!(
                 f,
@@ -72,4 +81,7 @@ pub struct Event {
     /// Which copy of the transition it was, from 1, if there are several.
     pub copy: Option<u32>,
     pub kind: EventKind,
+    /// The kind of the tokens it fires with (0: plain, then the colours of the net), if it takes
+    /// tokens of any colour.
+    pub kind_of_tokens: Option<usize>,
 }

@@ -359,3 +359,107 @@ fn a_plain_net_has_no_objects_until_their_view_is_added() {
     let read = call(&mut app, "get_model", json!({})).unwrap();
     assert_eq!(read["views"], json!(["objects"]));
 }
+
+#[test]
+fn coloured_tokens_are_built_run_and_read() {
+    let mut app = App::default();
+    let r = rev(&app);
+    call(&mut app, "edit_model", json!({
+            "expected_revision": r,
+            "operations": [
+                { "op": "set_token_colour", "name": "red", "color": "#d53e3e" },
+                { "op": "set_token_colour", "name": "blue", "color": "#2f7fd6" },
+                { "op": "add_place", "key": "in", "x": 0, "y": 0, "coloured": { "red": 2, "blue": 1 } },
+                { "op": "add_place", "key": "out", "x": 200, "y": 0 },
+                { "op": "add_transition", "key": "t", "x": 100, "y": 0, "delay": 1, "channels": 1,
+                  "by_colour": { "blue": { "delay": 2, "priority": 1 } } },
+                { "op": "add_arc", "from": "in", "to": "t", "any_colour": true },
+                { "op": "add_arc", "from": "t", "to": "out", "any_colour": true },
+            ],
+        }))
+        .unwrap();
+    let model = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(model["token_colours"][0]["name"], "red");
+    assert_eq!(model["places"][0]["coloured"]["red"], 2);
+    assert_eq!(model["arcs"][0]["any_colour"], true);
+    // The blue one first, for two hours, then one of the red.
+    let run = call(&mut app, "simulate_model", json!({ "time": 3 })).unwrap();
+    assert_eq!(
+        run["places"][1]["colours_at_end"],
+        json!({ "blue": 1, "red": 1 })
+    );
+    assert_eq!(run["transitions"][0]["by_colour"]["blue"]["firings"], 1.0);
+    // A run may stop at the tokens, or the firings, of one colour.
+    for (what, of) in [("tokens", "p1"), ("ended", "t0")] {
+        let until = json!({ "what": what, "of": of, "colour": "red", "is": ">=", "value": 1 });
+        let run = call(
+            &mut app,
+            "simulate_model",
+            json!({ "time": 9, "until": until }),
+        )
+        .unwrap();
+        assert_eq!(run["until"]["at"], 3.0, "{run}");
+    }
+    // Red ones there are as many as blue ones, while one is served.
+    let until = json!({ "all": [
+        { "what": "tokens", "of": "p1", "colour": "red", "is": ">=",
+          "than": { "what": "tokens", "of": "p1", "colour": "blue" } },
+        { "what": "firing", "of": "t0", "is": "=", "value": 1 },
+        { "what": "time", "is": ">=", "value": 2 },
+    ] });
+    let run = call(
+        &mut app,
+        "simulate_model",
+        json!({ "time": 9, "until": until }),
+    )
+    .unwrap();
+    assert_eq!(run["until"]["at"], 3.0, "{run}");
+    let wrong = json!({ "what": "time", "is": ">=", "than": { "what": "tokens", "of": "p1" } });
+    let wrong = call(
+        &mut app,
+        "simulate_model",
+        json!({ "time": 9, "until": wrong }),
+    );
+    assert!(wrong.unwrap_err().contains("time"));
+    let wrong = json!({ "what": "tokens", "of": "p1", "colour": "green", "is": "=", "value": 1 });
+    let wrong = call(
+        &mut app,
+        "simulate_model",
+        json!({ "time": 9, "until": wrong }),
+    );
+    assert!(wrong.unwrap_err().contains("green"));
+    let r = rev(&app);
+    let until = json!({ "what": "tokens", "of": "p1", "colour": "blue", "is": "=", "value": 1 });
+    let keep = json!({ "op": "set_stop_condition", "condition": until });
+    let keep = json!({ "expected_revision": r, "operations": [keep] });
+    call(&mut app, "edit_model", keep).unwrap();
+    let model = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(model["stop_when"]["all"][0]["colour"], "blue");
+    let tree = call(&mut app, "reachability_tree", json!({})).unwrap();
+    assert_eq!(
+        tree["nodes"][0]["marking"]["p0"],
+        json!({ "blue": 1, "red": 2 })
+    );
+    // An arc of one colour only has no plain tokens; a colour that is not there is refused.
+    let r = rev(&app);
+    let edit = |op| json!({ "expected_revision": r, "operations": [op] });
+    let wrong = edit(json!({ "op": "update", "item": "p1", "coloured": { "green": 1 } }));
+    assert!(call(&mut app, "edit_model", wrong).is_err());
+    let r = rev(&app);
+    call(
+        &mut app,
+        "edit_model",
+        json!({
+            "expected_revision": r,
+            "operations": [
+                { "op": "set_token_colour", "name": "red", "rename": "scarlet" },
+                { "op": "add_arc", "from": "t0", "to": "p0", "coloured": { "scarlet": 1 } },
+            ],
+        }),
+    )
+    .unwrap();
+    let net = app.document();
+    assert_eq!(net.arcs[2].weight, 0);
+    assert_eq!(net.places[0].coloured["scarlet"], 2);
+    assert!(net.validate(&app.registry).is_ok());
+}

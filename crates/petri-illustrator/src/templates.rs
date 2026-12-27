@@ -28,7 +28,9 @@ pub(crate) use adopt::{
     adopt_arcs, adopt_linked_copies, adopt_moves, arc_key, set_template_label, set_template_shared,
 };
 pub(crate) use derive::{derive, derive_all, rotate};
-pub(crate) use make::{from_object, remove_template, rename_template, template_name, unlink};
+pub(crate) use make::{
+    bring_colours, from_object, remove_template, rename_template, template_name, unlink,
+};
 pub(crate) use parameters::{parameter_for, parameter_items, set_parameter, template_value};
 pub(crate) use turn::{crossing_look, pattern_center};
 

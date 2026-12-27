@@ -87,6 +87,11 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, THEME_KEY, &self.theme);
         eframe::set_value(storage, LANGUAGE_KEY, &i18n::language().code());
+        eframe::set_value(
+            storage,
+            super::NOTATION_KEY,
+            &crate::numbers::notation().id(),
+        );
         if let Some(language) = self.export.language {
             eframe::set_value(storage, EXPORT_LANGUAGE_KEY, &language.code());
         }
@@ -154,6 +159,7 @@ impl eframe::App for App {
         self.new_window(&ctx);
         self.unsaved_dialog(&ctx);
         self.draft_window(&ctx);
+        self.colours_off_window(&ctx);
         self.copies_window(&ctx);
         self.export_window(&ctx);
         self.code_window(&ctx);

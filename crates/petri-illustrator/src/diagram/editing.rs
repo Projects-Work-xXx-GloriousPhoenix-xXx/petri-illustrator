@@ -182,6 +182,7 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
         .filter(|s| fragment.uses_of_symbol(&s.name).count() > 0)
         .cloned()
         .collect();
+    fragment.add_missing_colours(&net.colours);
     fragment
 }
 
@@ -214,6 +215,12 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
             net.symbols.push(symbol.clone());
         }
     }
+    net.colours.extend(
+        (fragment.colours.iter())
+            .filter(|c| net.colour(&c.name).is_none())
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
     let mut added = Vec::new();
     for place in &fragment.places {
         let reference = place.reference.and_then(|r| {

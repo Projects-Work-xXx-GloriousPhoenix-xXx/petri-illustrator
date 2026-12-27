@@ -111,9 +111,27 @@ fn opposite_arcs_are_parallel_lines() {
     let paths = arc_paths(&net);
     let mid = |i: usize| paths[i].label;
     assert!(mid(0).distance(mid(1)) > PARALLEL_SPACING * 0.9);
+    // Their labels are on the outer sides, not between them.
+    let outer = |i: usize, j: usize| (mid(i) - mid(j)).dot(paths[i].label_side) > 0.0;
+    assert!(outer(0, 1) && outer(1, 0));
     // Each arc still ends at its target's edge.
     let end_of_input = *paths[0].points.last().unwrap();
     assert!(t.shape(&net).contains(end_of_input, 0.5));
+}
+
+#[test]
+fn an_arc_with_bends_does_not_move_the_straight_one() {
+    let (mut net, p, t) = two_nodes();
+    connect(&mut net, p, t, "standard");
+    let alone = arc_paths(&net)[0].points.clone();
+    connect(&mut net, t, p, "standard");
+    assert_ne!(arc_paths(&net)[0].points, alone);
+    super::set_bends(
+        &mut net,
+        1,
+        &[Pos2::new(100.0, -80.0), Pos2::new(0.0, -80.0)],
+    );
+    assert_eq!(arc_paths(&net)[0].points, alone);
 }
 
 #[test]

@@ -205,6 +205,7 @@ fn rejects_unknown_kind_and_non_standard_output() {
         direction: Direction::Output,
         weight: 1,
         kind: "inhibitor".into(),
+        colours: crate::ArcColours::default(),
         weight_symbol: None,
         bends: ArcBends::default(),
         color: None,
@@ -367,4 +368,27 @@ fn a_transition_is_turned_in_one_view_only() {
     t.set_turn(View::Net, &[View::Net], up);
     assert_eq!(turns(t), [up; 3]);
     assert!(t.layouts.is_empty());
+}
+
+#[test]
+fn two_arcs_from_one_place_need_the_tokens_of_both() {
+    let registry = ArcKindRegistry::with_builtins();
+    let mut net = Net::new("n");
+    let t = net.add_transition("t", 0);
+    // More places than are kept without memory of its own.
+    let places: Vec<PlaceId> = (0..8).map(|i| net.add_place(format!("p{i}"), 3)).collect();
+    for &p in &places {
+        net.add_input(p, t, 2, "standard");
+        net.add_input(p, t, 1, "standard");
+        net.add_input(p, t, 3, "information");
+    }
+    let marking = net.initial_marking();
+    assert!(net.is_enabled(t, &marking, &registry).unwrap());
+    for p in [places[0], places[7]] {
+        let mut less = net.clone();
+        less[p].initial_tokens = 2;
+        less.arcs.retain(|a| a.kind == "standard");
+        let marking = less.initial_marking();
+        assert!(!less.is_enabled(t, &marking, &registry).unwrap());
+    }
 }

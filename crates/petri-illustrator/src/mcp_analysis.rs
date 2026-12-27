@@ -10,14 +10,22 @@ use crate::mcp::Output;
 use crate::mcp_tools::{Batch, names, place_name, required, revision, text, transition_name};
 use crate::repeats::{Found, Problem};
 use crate::{diagram, repeats};
-use petri_core::{Condition, Group, Net, ObjectId, PlaceId, Quantity, Sign, Test, TransitionId};
+use petri_core::{
+    Condition, Direction, Group, Measure, Net, ObjectId, OfColour, PlaceId, Quantity, Sign, Test,
+    TransitionId,
+};
 use petri_sim::{After, OMEGA, ReachabilityTree};
 use serde_json::{Map, Value, json};
 
 /// How a condition is written, for the descriptions of the tools.
 pub(crate) const CONDITION: &str = "A comparison {\"what\": \"tokens\", \"of\": place, \"is\": \
 \">=\", \"value\": 3}, {\"what\": \"ended\", \"of\": transition, ...} (how many of its firings \
-have ended) or {\"what\": \"time\", ...}; `is` is one of >=, <=, =, !=, >, <. Or a group of \
+have ended), {\"what\": \"firing\", \"of\": transition, ...} (how many are in progress now) or \
+{\"what\": \"time\", ...}; `than` in place of `value` compares with another of them, not the \
+time: {\"what\": \"tokens\", \"of\": place, \"colour\": \"red\", \"is\": \">=\", \"than\": {\"what\": \
+\"tokens\", \"of\": place, \"colour\": \"blue\"}}; `colour`, the name of a token colour or \"plain\", \
+counts only the tokens of that colour, or the firings with them (of a transition that takes any \
+colour); `is` is one of >=, <=, =, !=, >, <. Or a group of \
 conditions, groups among them: {\"all\": [...]} or {\"any\": [...]}.";
 
 fn sign(s: &str) -> Result<Sign, String> {
@@ -44,6 +52,78 @@ fn sign_text(s: Sign) -> &'static str {
     }
 }
 
+/// The `colour` of a comparison: tokens, or firings, of that colour only.
+fn colour(v: &Value, what: Quantity, net: &Net) -> Result<OfColour, String> {
+    let Some(name) = text(v, "colour") else {
+        return Ok(OfColour::All);
+    };
+    match what {
+        Quantity::Tokens(_) => {}
+        Quantity::Ended(t) | Quantity::Firing(t)
+            if (net.arcs.iter())
+                .any(|a| a.transition == t && a.direction == Direction::Input && a.colours.any) => {
+        }
+        Quantity::Ended(_) | Quantity::Firing(_) => {
+            return Err(
+                "`colour` of firings needs a transition that takes tokens of any colour".to_owned(),
+            );
+        }
+        Quantity::Unset | Quantity::Time => return Err("the time has no `colour`".to_owned()),
+    }
+    if net.colour(name).is_some() {
+        Ok(OfColour::Colour(name.to_owned()))
+    } else if name == "plain" {
+        Ok(OfColour::Plain)
+    } else {
+        Err(format!("the net has no token colour `{name}`"))
+    }
+}
+
+/// What a side of a comparison looks at.
+fn measure(v: &Value, net: &Net, batch: &Batch) -> Result<Measure, String> {
+    let kind = required(v, "what")?;
+    let what = match kind {
+        "time" => Quantity::Time,
+        "tokens" => {
+            let place = diagram::place_id(batch.place(net, required(v, "of")?)?);
+            Quantity::Tokens(net.resolve(place))
+        }
+        "ended" | "firing" => match batch.item(net, required(v, "of")?)?.node() {
+            Some(Node::Transition(t)) if kind == "ended" => Quantity::Ended(t),
+            Some(Node::Transition(t)) => Quantity::Firing(t),
+            _ => return Err(format!("`of` of `{kind}` must be a transition")),
+        },
+        other => {
+            return Err(format!(
+                "unknown quantity `{other}`: tokens, ended, firing or time (or a group: all, any)"
+            ));
+        }
+    };
+    let colour = colour(v, what, net)?;
+    Ok(Measure { what, colour })
+}
+
+/// A side of a comparison as [`measure`] reads it.
+fn describe_measure(side: &Measure) -> Value {
+    let (what, of) = match side.what {
+        Quantity::Unset => ("unset", None),
+        Quantity::Time => ("time", None),
+        Quantity::Tokens(p) => ("tokens", Some(format!("p{}", p.0))),
+        Quantity::Ended(t) => ("ended", Some(format!("t{}", t.0))),
+        Quantity::Firing(t) => ("firing", Some(format!("t{}", t.0))),
+    };
+    let mut v = json!({ "what": what });
+    if let Some(of) = of {
+        v["of"] = json!(of);
+    }
+    match &side.colour {
+        OfColour::All => {}
+        OfColour::Plain => v["colour"] = json!("plain"),
+        OfColour::Colour(name) => v["colour"] = json!(name),
+    }
+    v
+}
+
 fn condition(v: &Value, net: &Net, batch: &Batch) -> Result<Condition, String> {
     for (field, any) in [("all", false), ("any", true)] {
         if let Some(list) = v.get(field) {
@@ -57,30 +137,32 @@ fn condition(v: &Value, net: &Net, batch: &Batch) -> Result<Condition, String> {
             return Ok(Condition::Group(Group { any, of }));
         }
     }
-    let what = match required(v, "what")? {
-        "time" => Quantity::Time,
-        "tokens" => {
-            let place = diagram::place_id(batch.place(net, required(v, "of")?)?);
-            Quantity::Tokens(net.resolve(place))
+    let left = measure(v, net, batch)?;
+    let sign = sign(required(v, "is")?)?;
+    if let Some(than) = v.get("than").filter(|than| !than.is_null()) {
+        let than = measure(than, net, batch)?;
+        if [&left, &than]
+            .iter()
+            .any(|side| side.what == Quantity::Time)
+        {
+            return Err("the time is compared with a number only: give `value`".to_owned());
         }
-        "ended" => match batch.item(net, required(v, "of")?)?.node() {
-            Some(Node::Transition(t)) => Quantity::Ended(t),
-            _ => return Err("`of` of `ended` must be a transition".to_owned()),
-        },
-        other => {
-            return Err(format!(
-                "unknown quantity `{other}`: tokens, ended or time (or a group: all, any)"
-            ));
-        }
-    };
+        return Ok(Condition::Test(Test {
+            left,
+            sign,
+            value: 0.0,
+            than: Some(than),
+        }));
+    }
     let value = v
         .get("value")
         .and_then(Value::as_f64)
-        .ok_or("`value` of a condition must be a number")?;
+        .ok_or("a condition needs a number in `value`, or in `than` what to compare with")?;
     Ok(Condition::Test(Test {
-        what,
-        sign: sign(required(v, "is")?)?,
+        left,
+        sign,
         value,
+        than: None,
     }))
 }
 
@@ -107,16 +189,11 @@ pub(crate) fn describe_condition(group: &Group) -> Value {
         .map(|c| match c {
             Condition::Group(g) => describe_condition(g),
             Condition::Test(test) => {
-                let (what, of) = match test.what {
-                    Quantity::Unset => ("unset", None),
-                    Quantity::Time => ("time", None),
-                    Quantity::Tokens(p) => ("tokens", Some(format!("p{}", p.0))),
-                    Quantity::Ended(t) => ("ended", Some(format!("t{}", t.0))),
-                };
-                let mut v =
-                    json!({ "what": what, "is": sign_text(test.sign), "value": test.value });
-                if let Some(of) = of {
-                    v["of"] = json!(of);
+                let mut v = describe_measure(&test.left);
+                v["is"] = json!(sign_text(test.sign));
+                match &test.than {
+                    Some(than) => v["than"] = describe_measure(than),
+                    None => v["value"] = json!(test.value),
                 }
                 v
             }
@@ -214,6 +291,23 @@ impl App {
                 let marking: Map<String, Value> = (real.iter())
                     .filter_map(|&i| {
                         let copies = tokens(n, i);
+                        if tree.tokens_of(n, diagram::place_id(i), 0).is_some() {
+                            let held = |copy: usize| -> Map<String, Value> {
+                                (0..=net.colours.len())
+                                    .filter_map(|kind| {
+                                        let of = tree.tokens_of(n, diagram::place_id(i), kind)?;
+                                        let name = crate::mcp_tools::colours::kind_name(&net, kind);
+                                        (of[copy] > 0).then(|| (name.to_owned(), count(of[copy])))
+                                    })
+                                    .collect()
+                            };
+                            let value = match copies.len() {
+                                1 => json!(held(0)),
+                                many => json!((0..many).map(held).collect::<Vec<_>>()),
+                            };
+                            return (copies.iter().any(|&n| n > 0))
+                                .then(|| (format!("p{i}"), value));
+                        }
                         let value = match copies {
                             [one] => count(*one),
                             many => json!(many.iter().map(|&n| count(n)).collect::<Vec<_>>()),

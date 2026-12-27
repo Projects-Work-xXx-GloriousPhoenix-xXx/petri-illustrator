@@ -1,5 +1,6 @@
 //! Arcs.
 
+use super::colours::ArcColours;
 use super::node::{PlaceId, TransitionId};
 use super::view::View;
 use crate::Rgb;
@@ -68,6 +69,9 @@ pub struct Arc {
     /// Tokens needed or taken; for a dynamic-priority arc, the factor (may be negative).
     pub weight: i64,
     pub kind: String,
+    /// Which tokens it is about, if not only plain ones.
+    #[serde(default, skip_serializing_if = "ArcColours::is_empty")]
+    pub colours: ArcColours,
     /// The symbol its weight is bound to (see [`Net::apply_symbols`](crate::Net::apply_symbols)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_symbol: Option<String>,
@@ -80,6 +84,28 @@ pub struct Arc {
     /// Which arcs it is drawn over: those of a lower order, and those before it of the same one.
     #[serde(default, skip_serializing_if = "is_middle_layer")]
     pub order: i32,
+}
+
+impl Arc {
+    /// Its weight: that of the plain tokens or of those of any colour, or if it is about tokens of
+    /// one colour only, theirs.
+    pub fn only_weight(&mut self) -> &mut i64 {
+        if self.weight == 0
+            && let Some(weight) = self.colours.of.values_mut().next()
+        {
+            return weight;
+        }
+        &mut self.weight
+    }
+
+    /// Makes its weights ones of a kind that counts tokens: positive.
+    pub fn make_positive(&mut self) {
+        for weight in self.colours.of.values_mut() {
+            *weight = weight.saturating_abs().max(1);
+        }
+        let least = i64::from(self.colours.any || self.colours.of.is_empty());
+        self.weight = self.weight.saturating_abs().max(least);
+    }
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference

@@ -1,94 +1,16 @@
 //! The condition a run is wound on to: its editor in the panel of the Simulation mode.
 
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 use eframe::egui::{self, Stroke, Vec2};
-use petri_core::{Condition, Group, Net, PlaceId, Quantity, Sign, Test, TransitionId};
+use petri_core::{Condition, Group, Measure, Net, Quantity, Sign, Test};
+
+mod choices;
+use choices::Choices;
 
 use crate::tools_ui::{
-    action_button, dropdown, field, number, paint_cross, paint_step, quiet_button, quiet_icon,
-    section_heading,
+    action_button, dropdown, field, number, paint_cross, paint_step, paint_swap, quiet_button,
+    quiet_icon, section_heading,
 };
-use crate::tree_ui::names;
-
-/// What can be chosen in a comparison, with what it is called.
-struct Choices {
-    places: Vec<(PlaceId, String)>,
-    transitions: Vec<(TransitionId, String)>,
-}
-
-fn id(i: usize) -> u32 {
-    u32::try_from(i).unwrap_or(u32::MAX)
-}
-
-impl Choices {
-    fn new(net: &Net) -> Self {
-        let places: Vec<PlaceId> = (0..net.places.len())
-            .filter(|&i| net.places[i].reference.is_none())
-            .map(|i| PlaceId(id(i)))
-            .collect();
-        let place_names = names(
-            places
-                .iter()
-                .map(|&p| net.place_name(p).to_owned())
-                .collect(),
-            places
-                .iter()
-                .map(|&p| net.qualified_place_name(p))
-                .collect(),
-        );
-        let transitions: Vec<TransitionId> = (0..net.transitions.len())
-            .map(|i| TransitionId(id(i)))
-            .collect();
-        let transition_names = names(
-            net.transitions.iter().map(|t| t.name.clone()).collect(),
-            transitions
-                .iter()
-                .map(|&t| net.qualified_transition_name(t))
-                .collect(),
-        );
-        Self {
-            places: places.into_iter().zip(place_names).collect(),
-            transitions: transitions.into_iter().zip(transition_names).collect(),
-        }
-    }
-
-    fn name(&self, what: Quantity) -> String {
-        let found = match what {
-            Quantity::Unset => None,
-            Quantity::Time => return tr("Time").to_owned(),
-            Quantity::Tokens(p) => (self.places.iter())
-                .find(|(id, _)| *id == p)
-                .map(|(_, name)| name.clone()),
-            Quantity::Ended(t) => (self.transitions.iter())
-                .find(|(id, _)| *id == t)
-                .map(|(_, name)| trf!("{name}: ended", name)),
-        };
-        found.unwrap_or_else(|| tr("Choose…").to_owned())
-    }
-
-    fn pick(&self, ui: &mut egui::Ui, salt: egui::Id, what: &mut Quantity) {
-        field(ui, |ui| {
-            dropdown(salt)
-                .width(112.0)
-                .truncate()
-                .selected_text(self.name(*what))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(what, Quantity::Time, tr("Time"));
-                    ui.weak(tr("Tokens in a place"));
-                    for (p, name) in &self.places {
-                        ui.selectable_value(what, Quantity::Tokens(*p), name);
-                    }
-                    ui.weak(tr("Ended firings of a transition"));
-                    for (t, name) in &self.transitions {
-                        let text = trf!("{name}: ended", name);
-                        ui.selectable_value(what, Quantity::Ended(*t), text);
-                    }
-                })
-                .response
-                .on_hover_text(self.name(*what));
-        });
-    }
-}
 
 /// `condition` with reference places replaced by the places they stand for.
 pub(crate) fn resolved(net: &Net) -> Group {
@@ -120,13 +42,39 @@ fn lamp(ui: &mut egui::Ui, on: Option<bool>) {
     });
 }
 
+/// The number a comparison is with.
+fn amount(ui: &mut egui::Ui, test: &mut Test) {
+    let whole = test.left.what != Quantity::Time;
+    if whole && test.left.what != Quantity::Unset {
+        test.value = test.value.round();
+    }
+    let value = egui::DragValue::new(&mut test.value).range(0.0..=f64::MAX);
+    let value = if whole {
+        (value.speed(0.1).max_decimals(0)).custom_parser(crate::numbers::parse_count)
+    } else {
+        value.speed(1.0)
+    };
+    number(ui, value);
+}
+
+/// The button that puts another place or transition in place of the number, or a number back.
+fn swap(ui: &mut egui::Ui, two: bool) -> bool {
+    let hint = if two {
+        tr("Compare with a number")
+    } else {
+        tr("Compare with another place or transition, not with a number")
+    };
+    let button = quiet_icon(ui, paint_swap, hint);
+    button.on_hover_text(hint).clicked()
+}
+
 /// The rows of `group`; `value` gives the quantities in a run.
 fn rows(
     ui: &mut egui::Ui,
     salt: egui::Id,
     group: &mut Group,
     choices: &Choices,
-    value: Option<&dyn Fn(Quantity) -> f64>,
+    value: Option<&dyn Fn(&Measure) -> f64>,
 ) {
     let mut gone = None;
     for (i, condition) in group.of.iter_mut().enumerate() {
@@ -134,10 +82,13 @@ fn rows(
         let on = value.map(|value| condition.holds(value));
         match condition {
             Condition::Test(test) => {
+                let two = test.than.is_some();
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     lamp(ui, on);
-                    choices.pick(ui, salt.with("what"), &mut test.what);
+                    let left = two.then(|| choices.width(ui, &test.left));
+                    let right = test.than.as_ref().map(|side| choices.width(ui, side));
+                    choices.pick(ui, salt.with("what"), &mut test.left, left, true);
                     field(ui, |ui| {
                         dropdown(salt.with("sign"))
                             .width(40.0)
@@ -148,17 +99,17 @@ fn rows(
                                 }
                             });
                     });
-                    let whole = test.what != Quantity::Time;
-                    if whole && test.what != Quantity::Unset {
-                        test.value = test.value.round();
-                    }
-                    let mut value = egui::DragValue::new(&mut test.value).range(0.0..=f64::MAX);
-                    value = if whole {
-                        value.speed(0.1).max_decimals(0)
+                    if let Some(side) = &mut test.than {
+                        choices.pick(ui, salt.with("than"), side, right, false);
                     } else {
-                        value.speed(1.0)
-                    };
-                    number(ui, value);
+                        amount(ui, test);
+                    }
+                    if test.left.what == Quantity::Time {
+                        // The time is compared with a number only.
+                        test.than = None;
+                    } else if swap(ui, two) {
+                        test.than = (!two).then(Measure::default);
+                    }
                     if quiet_icon(ui, paint_cross, tr("Remove")).clicked() {
                         gone = Some(i);
                     }
@@ -226,7 +177,7 @@ fn joined(ui: &mut egui::Ui, salt: egui::Id, any: &mut bool) {
 pub(crate) fn editor(
     ui: &mut egui::Ui,
     net: &mut Net,
-    value: Option<&dyn Fn(Quantity) -> f64>,
+    value: Option<&dyn Fn(&Measure) -> f64>,
     running: bool,
 ) -> bool {
     section_heading(
@@ -234,7 +185,7 @@ pub(crate) fn editor(
         tr("Wind to a condition"),
         tr(
             "Runs at full speed and stops as soon as the condition comes true: tokens in places, \
-             ended firings of transitions, the time. States that last no time count too. Wind \
+             firings of transitions ended or in progress, the time. States that last no time count too. Wind \
              again to go to the next time it comes true",
         ),
     );
@@ -268,6 +219,7 @@ pub(crate) fn editor(
 mod tests {
     use super::*;
     use crate::app::{App, Mode};
+    use petri_core::{PlaceId, TransitionId};
 
     /// A generator with a counter: a token more in `done` every time unit.
     #[test]
@@ -280,7 +232,7 @@ mod tests {
         app.net.add_output(make, done, 1);
         app.set_mode(Mode::Simulate);
         app.sim.end = 10.0;
-        let row = |what, sign, value| Condition::Test(Test { what, sign, value });
+        let row = |what, sign, value| Condition::Test(Test::new(what, sign, value));
         app.net.stop_when.of = vec![row(Quantity::Tokens(done), Sign::AtLeast, 3.0)];
         let registry = petri_core::ArcKindRegistry::with_builtins();
         let wind = |app: &mut App| {
@@ -312,15 +264,16 @@ mod tests {
         let ctx = egui::Context::default();
         let mut net = Net::new("n");
         net.add_place("P", 0);
+        net.add_transition("T", 0);
         let inner = Group {
             any: true,
             of: vec![Condition::Test(Test::default())],
         };
         net.stop_when.of = vec![
+            Condition::Test(Test::new(Quantity::Tokens(PlaceId(0)), Sign::Equal, 2.0)),
             Condition::Test(Test {
-                what: Quantity::Tokens(PlaceId(0)),
-                sign: Sign::Equal,
-                value: 2.0,
+                than: Some(Measure::new(Quantity::Firing(TransitionId(0)))),
+                ..Test::new(Quantity::Tokens(PlaceId(0)), Sign::Less, 0.0)
             }),
             Condition::Group(inner),
         ];
@@ -337,5 +290,79 @@ mod tests {
             Choices::new(&net).name(Quantity::Tokens(PlaceId(7))),
             "Choose…"
         );
+    }
+
+    /// The texts of a frame, with where they are.
+    fn texts(shape: &egui::Shape, into: &mut Vec<(String, egui::Pos2)>) {
+        match shape {
+            egui::Shape::Text(t) => {
+                into.push((
+                    t.galley.text().to_owned(),
+                    t.visual_bounding_rect().center(),
+                ));
+            }
+            egui::Shape::Vec(all) => all.iter().for_each(|s| texts(s, into)),
+            // A box round a widget that took the place of another.
+            egui::Shape::Rect(r) if r.stroke.color == egui::Color32::RED => {
+                into.push(("red box".to_owned(), r.rect.center()));
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_number_is_changed_for_another_place_with_no_list_drawn_twice() {
+        let ctx = egui::Context::default();
+        let mut net = Net::new("n");
+        net.add_place("P", 0);
+        let test = Test::new(Quantity::Tokens(PlaceId(0)), Sign::Equal, 77.0);
+        net.stop_when.of = vec![Condition::Test(test)];
+        let frame = |net: &mut Net, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                editor(ui, net, None, false);
+            });
+            output.textures_delta.clear();
+            let mut seen = Vec::new();
+            for clipped in &output.shapes {
+                texts(&clipped.shape, &mut seen);
+            }
+            // What egui warns of in red over the widgets, in a debug build.
+            let warned = |text: &str| text.contains("use of") || text == "red box";
+            let clash = seen.iter().find(|(text, _)| warned(text));
+            assert_eq!(clash, None);
+            seen
+        };
+        let click = |net: &mut Net, at: egui::Pos2| {
+            frame(net, vec![egui::Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                let button = egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(net, vec![button]);
+            }
+            frame(net, Vec::new());
+            frame(net, Vec::new())
+        };
+        let far = egui::pos2(900.0, 900.0);
+        let shown = click(&mut net, far);
+        let number = shown.iter().find(|(text, _)| text == "77").unwrap().1;
+        // The button has no text: it is to the right of the number.
+        let row = click(&mut net, number + Vec2::new(38.0, 0.0));
+        assert!(row.iter().all(|(text, _)| text != "77"), "{row:?}");
+        let side = row.iter().find(|(text, _)| text == "Choose…").unwrap().1;
+        let list = click(&mut net, side);
+        let place = list.iter().rfind(|(text, _)| text == "P").unwrap().1;
+        click(&mut net, place);
+        let Condition::Test(test) = &net.stop_when.of[0] else {
+            panic!("a comparison");
+        };
+        assert_eq!(test.than, Some(Measure::new(Quantity::Tokens(PlaceId(0)))));
     }
 }

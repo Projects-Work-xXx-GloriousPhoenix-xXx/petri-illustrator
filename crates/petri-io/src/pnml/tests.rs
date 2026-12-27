@@ -89,7 +89,7 @@ fn round_trip_keeps_the_condition_to_wind_to() {
     let t = net.add_transition("serve", 0);
     net.transitions[t.0 as usize].object = Some(o);
     net.add_transition("other", 0);
-    let test = |what, sign, value| Condition::Test(Test { what, sign, value });
+    let test = |what, sign, value| Condition::Test(Test::new(what, sign, value));
     net.stop_when = Group {
         any: false,
         of: vec![
@@ -108,7 +108,7 @@ fn round_trip_keeps_the_condition_to_wind_to() {
     assert_eq!(back.warnings, Vec::<String>::new());
     let mut seen = Vec::new();
     back.net.stop_when.each(&mut |test| {
-        seen.push(match test.what {
+        seen.push(match test.left.what {
             Quantity::Tokens(p) => back.net.places[p.0 as usize].name.clone(),
             Quantity::Ended(t) => back.net.transitions[t.0 as usize].name.clone(),
             other => format!("{other:?} {} {}", test.sign.symbol(), test.value),
@@ -160,6 +160,52 @@ fn round_trip_keeps_probabilities_and_parameters() {
     let back = from_pnml(&text).unwrap();
     assert!(back.warnings.is_empty(), "{:?}", back.warnings);
     assert_eq!(back.net, net);
+}
+
+#[test]
+fn round_trip_keeps_coloured_tokens() {
+    use petri_core::{ColourValues, Condition, Delay, Measure, Quantity, Rgb, Test, TokenColour};
+    let mut net = Net::new("n");
+    for name in ["red <&>", "blue"] {
+        net.colours.push(TokenColour {
+            name: name.into(),
+            color: Rgb([1, 2, 3]),
+        });
+    }
+    let p = net.add_place("queue", 2);
+    let t = net.add_transition("serve", 0);
+    net.add_input(p, t, 2, "standard");
+    net.add_input(p, t, 0, "dynamic-priority");
+    net.add_output(t, p, 0);
+    net[p].coloured = [("red <&>".into(), 4)].into();
+    net[t].by_colour = [(
+        "blue".into(),
+        ColourValues {
+            delay: Some(Delay::Exponential { mean: 2.0 }),
+            priority: Some(3),
+        },
+    )]
+    .into();
+    net.arcs[0].colours.any = true;
+    net.arcs[1].colours.of = [("blue".into(), -1)].into();
+    net.arcs[2].colours.of = [("red <&>".into(), 1)].into();
+    net.stop_when.of = vec![Condition::Test(Test {
+        left: Measure {
+            what: Quantity::Tokens(p),
+            colour: petri_core::OfColour::Colour("red <&>".into()),
+        },
+        than: Some(Measure::new(Quantity::Firing(t))),
+        ..Test::default()
+    })];
+    net.validate(&petri_core::ArcKindRegistry::with_builtins())
+        .unwrap();
+    let back = from_pnml(&to_pnml(&net)).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(back.net, net);
+    assert_eq!(
+        crate::from_json(&crate::to_json(&net).unwrap()).unwrap(),
+        net
+    );
 }
 
 #[test]

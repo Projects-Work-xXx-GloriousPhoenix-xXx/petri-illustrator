@@ -113,6 +113,11 @@ pub(crate) fn paint_cross(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::CROSS, rect, ink);
 }
 
+/// Two arrows: one thing in place of another.
+pub(crate) fn paint_swap(painter: &Painter, rect: Rect, ink: Color32) {
+    crate::icons::paint(painter, crate::icons::SWAP, rect, ink);
+}
+
 /// A bookmark: keep in the library.
 pub(crate) fn paint_bookmark(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::BOOKMARK, rect, ink);
