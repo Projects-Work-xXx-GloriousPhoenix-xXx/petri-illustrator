@@ -16,7 +16,7 @@ create table if not exists public.library_tasks (
     id ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and id not in ('labs', 'coursework', 'exam', 'new', 'edit', 'login', 'templates', 'new-template')),
   section text not null check (section in ('labs', 'coursework', 'exam')),
   title text not null check (title <> ''),
-  -- "B11" is shown from the level and the number; label is a mark of another form.
+  -- Coursework has a level and a number, shown as "B11"; a lab task has its places in label, "5.2, 7.2".
   level text not null default '' check (level ~ '^[A-Z]?$'),
   number integer check (number > 0),
   label text not null default '',

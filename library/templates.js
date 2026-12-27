@@ -130,7 +130,7 @@ async function showTemplateEditor(name) {
   view.className = "form-page";
   view.innerHTML = `
     <form class="form" id="form"><h1>${old ? escapeHtml(old.name) : "Нові шаблони"}</h1>
-      ${old ? "" : `<label>Файл бібліотеки<input id="file" type="file" accept=".json" required>
+      ${old ? "" : `<label>Файл бібліотеки${fileField(`id="file" accept=".json" required`, "Вибрати файл")}
         <small>Його записує програма: Library → Export templates, або стрілка біля шаблону. Шаблон з такою ж назвою буде замінено.</small></label>`}
       <div id="chosen" class="pictures-form"></div>
       <p class="error" role="alert"></p>

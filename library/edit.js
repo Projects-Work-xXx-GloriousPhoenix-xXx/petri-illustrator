@@ -50,6 +50,15 @@ const safeName = (name) => name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
 const input = (key, title, value) =>
   `<input data-key="${key}" aria-label="${title}" placeholder="${title}" value="${escapeHtml(value || "")}">`;
 
+// A field for files with a button of the site's own: the browser's one has its own look and
+// language. The field itself lies over it, unseen, so files can also be dropped here.
+const fileField = (attributes, button) => `<span class="files"><span class="theme">${button}</span>
+  <span class="files-chosen" aria-live="polite">або перетягніть сюди</span><input type="file" ${attributes}></span>`;
+document.addEventListener("change", (e) => {
+  const chosen = e.target.type === "file" && e.target.parentElement.querySelector(".files-chosen");
+  if (chosen) chosen.textContent = [...e.target.files].map((f) => f.name).join(", ") || "або перетягніть сюди";
+});
+
 // The part of the form for one solution. `old` is the saved one; `onAbout` gets a chosen task.json.
 function solutionForm(old, onAbout) {
   const root = document.createElement("div");
@@ -58,7 +67,7 @@ function solutionForm(old, onAbout) {
     <div class="solution-head"><h2></h2><button type="button" class="theme danger" data-do="remove">Прибрати</button></div>
     <label>Назва розв'язку<input data-field="name" placeholder="Чиста мережа Петрі"></label>
     <label>Файли${old ? " (нові замінять усі теперішні)" : ""}
-      <input data-field="files" type="file" multiple accept=".pnml,.svg,.png,.json">
+      ${fileField(`data-field="files" multiple accept=".pnml,.svg,.png,.json"`, "Вибрати файли")}
       <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, порожні поля заповняться з нього.</small></label>
     <div class="pictures-form"></div>
     <label>Як побудована модель<textarea data-field="text" rows="8"></textarea></label>
@@ -160,6 +169,17 @@ function readTickets(text, id, tasks) {
   return [...new Set(places)].sort(byTicket);
 }
 
+// "7.2, 5.2" as the places of a lab task.
+function readLabs(text) {
+  const places = text.split(/[\s,;]+/).filter(Boolean);
+  const wrong = places.find((place) => !/^[1-9]\d*\.[1-9]\d*$/.test(place));
+  if (wrong) throw new Error(`Завдання лабораторних: «${wrong}» треба записати як номер роботи, крапка, номер завдання: 5.2`);
+  return labPlaces({ section: "labs", label: places.join(", ") }).map((p) => p.join(".")).join(", ");
+}
+
+// An example of an address in each section.
+const ADDRESSES = { labs: "lab-5-task-2", coursework: "coursework-b12", exam: "exam-40-2" };
+
 async function showEditor(id) {
   if (!session.get()) return showLogin();
   const tasks = await loadTasks();
@@ -169,18 +189,19 @@ async function showEditor(id) {
   view.innerHTML = `
     <form class="form" id="form"><h1>${old ? "Змінити задачу" : "Нова задача"}</h1>
       <div class="row">
-        <label>Адреса<input name="id" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="coursework-b12"${old ? " readonly" : ""}>
+        <label>Адреса<input name="id" required pattern="[a-z0-9]+(-[a-z0-9]+)*"${old ? " readonly" : ""}>
           <small>Малі латинські літери, цифри та «-»</small></label>
         <label>Розділ<select name="section">${SECTIONS.map((s) => `<option value="${s.id}">${escapeHtml(s.title)}</option>`).join("")}</select></label>
       </div>
       <label>Назва<input name="title" required></label>
       <div class="row">
-        <label>Рівень<input name="level" pattern="[A-Z]" maxlength="1" placeholder="B"><small>Одна велика латинська літера</small></label>
-        <label>Номер<input name="number" type="number" min="1" step="1" placeholder="12"></label>
-        <label>Інша позначка<input name="label" placeholder="5.2, 7.2"><small>Замість рівня з номером. Для лабораторних: номер роботи, крапка, номер завдання; кілька через кому</small></label>
+        <label data-of="labs">Завдання лабораторних<input name="label" required placeholder="5.2, 7.2">
+          <small>Номер роботи, крапка, номер завдання; кілька через кому</small></label>
+        <label data-of="coursework">Рівень<input name="level" pattern="[A-Z]" maxlength="1" placeholder="B"><small>Одна велика латинська літера</small></label>
+        <label data-of="coursework">Номер<input name="number" type="number" min="1" step="1" placeholder="12"></label>
+        <label data-of="exam">Білети<input name="tickets" placeholder="3.1, 40.2">
+          <small>Де трапляється задача: номер білета, крапка, номер завдання в ньому</small></label>
       </div>
-      <label id="tickets">Білети<input name="tickets" placeholder="3.1, 40.2">
-        <small>Де трапляється задача: номер білета, крапка, номер завдання в ньому</small></label>
       <label>Теги, через кому<input name="tags"></label>
       <label>Умова<textarea name="condition" rows="8" required></textarea>
         <small>Markdown: **жирний**, списки з «-», таблиці з «|». Абзаци розділяє порожній рядок.</small></label>
@@ -195,8 +216,15 @@ async function showEditor(id) {
   const holder = document.getElementById("solutions-form");
   let solutions = [];
 
-  // Tickets are of the exam only.
-  const showSection = () => { document.getElementById("tickets").hidden = field.section.value !== "exam"; };
+  // Each section has marks of its own: only its fields are shown, checked and saved.
+  const isOf = (section) => field.section.value === section;
+  const showSection = () => {
+    for (const label of form.querySelectorAll("[data-of]")) {
+      label.hidden = !isOf(label.dataset.of);
+      label.querySelector("input").disabled = label.hidden;
+    }
+    field.id.placeholder = ADDRESSES[field.section.value];
+  };
   const fill = (t) => {
     for (const name of ["title", "label", "level", "number", "condition"]) field[name].value ||= t[name] ?? "";
     field.tags.value ||= (t.tags || []).join(", ");
@@ -242,11 +270,11 @@ async function showEditor(id) {
         id: field.id.value,
         section: field.section.value,
         title: field.title.value.trim(),
-        level: field.level.value,
-        number: field.number.value ? Number(field.number.value) : null,
-        label: field.label.value.trim(),
+        level: isOf("coursework") ? field.level.value : "",
+        number: isOf("coursework") && field.number.value ? Number(field.number.value) : null,
+        label: isOf("labs") ? readLabs(field.label.value) : "",
         tags: tagsOf(field.tags.value.split(",")),
-        tickets: field.section.value === "exam" ? readTickets(field.tickets.value, field.id.value, tasks) : [],
+        tickets: isOf("exam") ? readTickets(field.tickets.value, field.id.value, tasks) : [],
         condition: field.condition.value.trim(),
         solutions: solutions.map((s, i) => s.read(titleOf(i))),
       };

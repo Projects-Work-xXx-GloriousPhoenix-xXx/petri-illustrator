@@ -83,11 +83,17 @@ function labPlaces(t) {
 }
 // "B11" of the level and the number, "5.2, 7.2" of a lab task, or a mark of another form.
 const markOf = (t) => labPlaces(t).map((p) => p.join(".")).join(", ") || t.label || `${t.level}${t.number ?? ""}`;
+const marksOf = (t) => markOf(t).split(", ").filter(Boolean);
+// Each mark leads to its section's list with the mark in the search.
 function markHtml(t) {
-  const labs = labPlaces(t).map(([lab, task]) => `<span class="label" title="Лабораторна ${lab}, завдання ${task}">${lab}.${task}</span>`);
-  const mark = markOf(t);
-  return labs.length ? `<span class="marks">${labs.join("")}</span>` : mark ? `<span class="label">${escapeHtml(mark)}</span>` : "";
+  const { id } = sectionOf(t);
+  const marks = marksOf(t).map((mark) => {
+    const title = id === "labs" && /^\d+\.\d+$/.test(mark) ? `Лабораторна ${mark.replace(".", ", завдання ")}` : `Знайти ${mark}`;
+    return `<a class="label" href="${listAddress(id, mark)}" title="${escapeHtml(title)}">${escapeHtml(mark)}</a>`;
+  });
+  return marks.length ? `<span class="marks">${marks.join("")}</span>` : "";
 }
+const listAddress = (section, asked) => `#/${section}${asked ? `/${encodeURIComponent(asked)}` : ""}`;
 const several = (t) => t.solutions.length > 1;
 const ticketOf = (place) => Number(place.split(".")[0]);
 const byTicket = (a, b) => ticketOf(a) - ticketOf(b) || a.localeCompare(b);
@@ -117,8 +123,13 @@ const FILTERS = [
 const inOrder = (a, b) => (typeof a === "number" ? a - b : a.localeCompare(b, "uk"));
 
 // What each section's list was left with, to come back from a task to the same: the words of the
-// search, the values chosen in the filters and the place on the page.
-const left = Object.fromEntries(SECTIONS.map((s) => [s.id, { search: "", chosen: {}, scroll: 0 }]));
+// search, the values chosen in the filters and the place on the page. `asked` are the words that
+// came with the address, as #/labs/5.3, for as long as the search has them.
+const left = Object.fromEntries(SECTIONS.map((s) => [s.id, { search: "", asked: "", chosen: {}, scroll: 0 }]));
+function ask(section, asked = "") {
+  const was = left[section.id];
+  if (was.asked !== asked) Object.assign(was, { search: asked, asked, chosen: {}, scroll: 0 });
+}
 
 async function showList(section) {
   document.title = `${section.title} — Бібліотека розв'язків`;
@@ -164,22 +175,28 @@ async function showList(section) {
   const draw = () => {
     was.search = search.value;
     was.chosen = Object.fromEntries(groups.map((g) => [g.title, g.chosen]));
+    if (was.asked && was.search !== was.asked) {
+      was.asked = "";
+      history.replaceState(null, "", listAddress(section.id));
+    }
     const q = search.value.trim().toLowerCase();
+    // A whole mark finds its own tasks only: "B1" is not "B12".
+    const marked = tasks.filter((t) => marksOf(t).some((mark) => mark.toLowerCase() === q));
     const shown = tasks.filter((t) =>
       groups.every((g) => !g.chosen.size || g.of(t).some((v) => g.chosen.has(v))) &&
-      (!q || [t.title, markOf(t), t.label, t.condition, ...t.tags, ...t.solutions.map((s) => s.name)].join(" ").toLowerCase().includes(q)));
+      (!q || (marked.length ? marked.includes(t) : [t.title, markOf(t), t.label, t.condition, ...t.tags, ...t.solutions.map((s) => s.name)].join(" ").toLowerCase().includes(q))));
     list.innerHTML = shown.map((t) => {
       const [first] = t.solutions;
       const picture = first && first.pictures[0];
-      return `<li><a class="card" href="#/${encodeURIComponent(t.id)}">
+      return `<li><article class="card">
         <span class="thumb">${picture ? `<img data-picture="${escapeHtml(first.file(picture.file))}" alt="">` : ""}</span>
         <span class="card-text">
           <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
-          <span class="card-title">${escapeHtml(t.title)}</span>
+          <a class="card-title" href="#/${encodeURIComponent(t.id)}">${escapeHtml(t.title)}</a>
           ${t.tickets.length ? `<span class="muted">${ticketsText(t)}</span>` : ""}
           <span class="excerpt">${escapeHtml(plain(t.condition))}</span>
           <span class="muted tags">${t.tags.map(escapeHtml).join(" · ")}</span>
-        </span></a></li>`;
+        </span></article></li>`;
     }).join("");
     list.querySelectorAll("[data-picture]").forEach((img) => nearWindow.observe(img));
     document.getElementById("empty").hidden = shown.length > 0;
@@ -242,7 +259,7 @@ async function showTask(id, chosen) {
   showSections(section, all);
   view.innerHTML = `
     <div class="about">
-      <p class="crumbs"><a class="link back" href="#/${section.id}">${escapeHtml(section.title)}</a>
+      <p class="crumbs"><a class="link back" href="${listAddress(section.id, left[section.id].asked)}">${escapeHtml(section.title)}</a>
         ${session.get() ? `<a class="link" href="#/edit/${encodeURIComponent(id)}">Змінити</a>` : ""}</p>
       ${markHtml(t)}
       <h1>${escapeHtml(t.title)}</h1>
@@ -261,7 +278,7 @@ async function route() {
   const [id, more] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const section = SECTIONS.find((s) => s.id === id);
   // Another solution of the same task: the page stays where it is.
-  const same = id === page && more && id !== "templates";
+  const same = id === page && more && id !== "templates" && !section;
   page = id;
   if (id !== "login") beforeLogin = location.hash || "#";
   leaveCanvas();
@@ -275,7 +292,11 @@ async function route() {
     else if (id === "edit") await showEditor(more);
     else if (id === "new-template") await showTemplateEditor();
     else if (id === "templates") await (more ? showTemplateEditor(more) : showTemplates());
-    else await (id && !section ? showTask(id, more) : showList(section || SECTIONS[0]));
+    else if (id && !section) await showTask(id, more);
+    else {
+      ask(section || SECTIONS[0], more);
+      await showList(section || SECTIONS[0]);
+    }
   } catch (e) {
     view.className = "list";
     view.innerHTML = `<p><a class="link back" href="#">До списку</a></p><p class="error">Не вдалося завантажити: ${escapeHtml(e.message)}</p>`;
