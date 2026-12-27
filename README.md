@@ -27,7 +27,7 @@
 - **Runs them**: the token game by hand, or a timed stochastic simulation with statistics, at any
   speed, to a time or until a condition comes true. Also builds the reachability tree.
 - **Petri-object models**: objects that share places, templates with parameters, one object drawn
-  for 200 equal ones, object priorities. Views of the plain net, the objects and the folded model.
+  for 200 equal ones, object priorities. A library of your templates, with more of them online. Views of the plain net, the objects and the folded model.
 - **Goes beyond plain nets**: inhibitor, information, holding and dynamic-priority arcs, coloured
   tokens, channels, delays of six laws, probabilities, parameters.
 - **Opens and saves PNML**, PetriObjModelPaint files included, or its own JSON.

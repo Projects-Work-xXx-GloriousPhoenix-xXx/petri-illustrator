@@ -21,6 +21,7 @@ mod icons;
 mod labels;
 mod languages_ui;
 mod layout;
+mod library;
 mod links;
 mod mcp;
 mod mcp_analysis;

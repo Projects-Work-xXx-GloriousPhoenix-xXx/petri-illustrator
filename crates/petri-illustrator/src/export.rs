@@ -14,7 +14,7 @@ mod tests;
 use eframe::egui;
 use eframe::egui::{Color32, Pos2, Rect, Shape, Vec2};
 
-pub(crate) use files::{Settings, fused, layout, write};
+pub(crate) use files::{Settings, file_name, fused, layout, write};
 pub(crate) use window::Job;
 
 /// Space around the drawing, in pixels at scale 1.

@@ -291,6 +291,7 @@ impl App {
                 ui.separator();
                 Self::language_menu(ui);
             });
+            ui.menu_button(tr("Library"), |ui| self.library_menu(ui));
             ui.menu_button("MCP", |ui| self.mcp_menu(ui));
             ui.menu_button(tr("Help"), |ui| self.help_menu(ui));
         });

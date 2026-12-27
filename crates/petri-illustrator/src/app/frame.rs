@@ -183,6 +183,7 @@ impl eframe::App for App {
         self.code_window(&ctx);
         self.mcp_window(&ctx);
         self.help_window(&ctx);
+        self.library_windows(&ctx);
 
         if self.mode == Mode::Edit {
             self.keep_consistent();

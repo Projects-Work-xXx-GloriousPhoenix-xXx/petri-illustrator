@@ -40,6 +40,7 @@ impl App {
         self.asks_to_save()
             || self.new_document.is_some()
             || self.colours_off_asked
+            || self.library_windows.open()
             || !self.recovery.found.is_empty()
     }
 

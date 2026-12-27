@@ -134,7 +134,7 @@ impl App {
             "list_templates" => Ok(Output::Json(self.tool_templates())),
             "insert_template" => self.tool_insert(args),
             "make_template" => self.tool_make_template(args),
-            "change_library" => self.tool_library(args),
+            "change_library" => self.tool_library(ctx, args),
             "simulate_model" => self.tool_simulate(args),
             "reachability_tree" => self.tool_tree(args),
             "find_repeats" => self.tool_find_repeats(args),
