@@ -144,7 +144,9 @@ impl App {
 
     /// The library: templates kept between sessions, for any net.
     fn library_section(&mut self, ui: &mut egui::Ui, editing: bool) {
-        use crate::tools_ui::{list_row, paint_cross, paint_plus, row_icons, section_heading};
+        use crate::tools_ui::{
+            list_row, paint_cross, paint_export, paint_plus, row_icons, section_heading,
+        };
         section_heading(
             ui,
             tr("Library"),
@@ -153,12 +155,13 @@ impl App {
              net keeps it here. Drag one onto the net, or ＋, for an instance",
             ),
         );
+        self.library_buttons(ui);
         if self.library.is_empty() {
             ui.label(RichText::new(tr("Empty")).weak());
             return;
         }
         let names: Vec<String> = self.library.iter().map(|t| t.name.clone()).collect();
-        let mut remove = None;
+        let (mut export, mut remove) = (None, None);
         for (k, name) in names.iter().enumerate() {
             let id = egui::Id::unique(("library-drag", k));
             let row = ui
@@ -171,6 +174,7 @@ impl App {
                     paint_plus as crate::tools_ui::PaintFn,
                     tr("Place an instance in the middle of the net"),
                 ),
+                (paint_export, tr("Write it to a file")),
                 (
                     paint_cross,
                     tr("Remove it from the library (nets using it keep their copy)"),
@@ -188,11 +192,15 @@ impl App {
                     let at = free_spot(&self.net, &pattern, at.unwrap_or(egui::Pos2::ZERO));
                     self.place_dragged(TemplateDrag::Library(k), at);
                 }
-                Some(1) => remove = Some(k),
+                Some(1) => export = Some(k),
+                Some(2) => remove = Some(k),
                 _ => {
                     row.on_hover_text(tr("Drag onto the net for an instance there"));
                 }
             }
+        }
+        if let Some(k) = export {
+            self.ask_export_library(ui.ctx(), Some(&names[k]));
         }
         if let Some(k) = remove {
             let name = self.library.remove(k).name;

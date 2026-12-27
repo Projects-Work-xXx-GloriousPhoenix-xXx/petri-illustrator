@@ -43,6 +43,29 @@ impl Picture {
 
     /// The picture as a PNG, `scale` times its size.
     pub(crate) fn png(&self, background: Option<Color32>, scale: f32) -> Result<Vec<u8>, String> {
+        let pixmap = self.pixels(background, scale)?;
+        pixmap.encode_png().map_err(|e| e.to_string())
+    }
+
+    /// The same as an image to show in the window.
+    pub(crate) fn image(
+        &self,
+        background: Option<Color32>,
+        scale: f32,
+    ) -> Result<egui::ColorImage, String> {
+        let pixmap = self.pixels(background, scale)?;
+        let size = [pixmap.width() as usize, pixmap.height() as usize];
+        Ok(egui::ColorImage::from_rgba_premultiplied(
+            size,
+            pixmap.data(),
+        ))
+    }
+
+    fn pixels(
+        &self,
+        background: Option<Color32>,
+        scale: f32,
+    ) -> Result<resvg::tiny_skia::Pixmap, String> {
         let svg = self.svg(background);
         // Only Japanese has kana.
         let kana = svg.chars().any(|c| matches!(c, '\u{3041}'..='\u{30ff}'));
@@ -67,7 +90,7 @@ impl Picture {
             resvg::tiny_skia::Transform::from_scale(scale, scale),
             &mut pixmap.as_mut(),
         );
-        pixmap.encode_png().map_err(|e| e.to_string())
+        Ok(pixmap)
     }
 }
 

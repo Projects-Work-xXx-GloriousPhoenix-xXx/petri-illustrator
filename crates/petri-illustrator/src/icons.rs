@@ -115,6 +115,12 @@ pub(crate) const BOOKMARK: Icon = Icon {
     svg: include_str!("../assets/icons/bookmark.svg"),
 };
 
+/// An arrow out of a tray: write to a file.
+pub(crate) const EXPORT: Icon = Icon {
+    name: "export",
+    svg: include_str!("../assets/icons/export.svg"),
+};
+
 /// Two bars: pause.
 pub(crate) const PAUSE: Icon = Icon {
     name: "pause",
@@ -254,6 +260,7 @@ mod tests {
             CROSS,
             SWAP,
             BOOKMARK,
+            EXPORT,
             PAUSE,
             STEP,
             RESET,

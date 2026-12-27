@@ -9,9 +9,12 @@ use super::{index, revision};
 use crate::app::App;
 use crate::diagram;
 use crate::diagram::Node;
+use crate::library::{Arrivals, Choice};
 use crate::mcp::Output;
+use eframe::egui;
 use petri_core::{Net, ObjectId, View};
 use serde_json::{Value, json};
+use std::path::Path;
 
 impl App {
     pub(super) fn tool_insert(&mut self, args: &Value) -> Result<Output, String> {
@@ -183,10 +186,22 @@ impl App {
         })))
     }
 
-    pub(super) fn tool_library(&mut self, args: &Value) -> Result<Output, String> {
+    pub(super) fn tool_library(
+        &mut self,
+        ctx: &egui::Context,
+        args: &Value,
+    ) -> Result<Output, String> {
         let (keep, remove) = (text(args, "keep"), text(args, "remove"));
-        if keep.is_none() && remove.is_none() {
-            return Err("`keep` or `remove` (the name of a template) is required".to_owned());
+        let (import, export) = (text(args, "import"), text(args, "export"));
+        if [keep, remove, import, export].iter().all(Option::is_none) {
+            return Err("one of `keep`, `remove`, `import`, `export` is required".to_owned());
+        }
+        if [import, export]
+            .iter()
+            .flatten()
+            .any(|p| !Path::new(p).is_absolute())
+        {
+            return Err("`import` and `export` must be absolute paths".to_owned());
         }
         if let Some(name) = remove
             && !self.library.iter().any(|t| t.name == name)
@@ -204,6 +219,28 @@ impl App {
         }
         if let Some(name) = remove {
             self.library.retain(|t| t.name != name);
+        }
+        if let Some(path) = import {
+            let templates = self.read_library(Path::new(path))?;
+            let mut arrivals = Arrivals::new(&self.library, templates);
+            match text(args, "clashes") {
+                Some("replace") => arrivals.choose(Choice::Replace),
+                Some("keep-both") => arrivals.choose(Choice::KeepBoth),
+                Some("skip") => arrivals.choose(Choice::Skip),
+                _ if arrivals.clashes.is_empty() => {}
+                _ => {
+                    let names: Vec<&str> = arrivals.clashes.iter().map(|c| c.0.as_str()).collect();
+                    return Err(format!(
+                        "the library has other templates named {}: ask the user, then say in \
+                         `clashes` what to do with the new ones",
+                        names.join(", ")
+                    ));
+                }
+            }
+            arrivals.settle(&mut self.library);
+        }
+        if let Some(path) = export {
+            self.export_library(ctx, None, Path::new(path))?;
         }
         let names: Vec<&str> = self.library.iter().map(|t| t.name.as_str()).collect();
         Ok(Output::Json(json!({ "library": names })))

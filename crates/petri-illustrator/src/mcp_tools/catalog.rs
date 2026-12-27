@@ -152,13 +152,16 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "change_library",
             title: "Change the library",
-            description: "Keeps a template of the net in the library, for other nets (one of the same name there is replaced), or removes one from it (nets that use it keep their copy). The library is the user's, for all nets, and undo does not bring it back: change it only when they ask.",
+            description: "Keeps a template of the net in the library, for other nets (one of the same name there is replaced), or removes one from it (nets that use it keep their copy); imports the templates of a library file into it, or exports it whole to a file. The library is the user's, for all nets, and undo does not bring it back: change it only when they ask.",
             schema: || {
                 json!({
                     "type": "object",
                     "properties": {
                         "keep": { "type": "string", "description": "Name of a template of the net." },
                         "remove": { "type": "string", "description": "Name of a template of the library." },
+                        "import": { "type": "string", "description": "Absolute path of a library file (JSON) whose templates to add." },
+                        "clashes": { "type": "string", "enum": ["replace", "keep-both", "skip"], "description": "For import: what to do with templates named as others in the library. Ask the user." },
+                        "export": { "type": "string", "description": "Absolute path of the library file (JSON) to write." },
                     },
                 })
             },

@@ -164,6 +164,7 @@ pub(crate) struct App {
     pub(crate) canvas_center: Option<egui::Pos2>,
     /// Templates kept between sessions, for any net.
     pub(crate) library: Vec<petri_core::Template>,
+    pub(crate) library_windows: crate::library::Windows,
     /// The export window.
     pub(crate) export: crate::export::Settings,
     /// The window with code, when it is open.
@@ -268,6 +269,7 @@ impl Default for App {
             expected: false,
             canvas_center: None,
             library: Vec::new(),
+            library_windows: crate::library::Windows::default(),
             export: crate::export::Settings::default(),
             code: None,
             repeats: None,

@@ -19,6 +19,43 @@ const ICONS = {
 const icon = (path) =>
   `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
 
+// The program fills a drawing's whole background; without it the grid shows between the elements,
+// and they keep their own fill.
+const svgSource = (svg) => URL.createObjectURL(
+  new Blob([svg.replace(/<rect width="100%" height="100%"[^>]*\/>/, "")], { type: "image/svg+xml" }));
+
+const sources = new Map();
+function pictureSource(address) {
+  if (!sources.has(address)) {
+    sources.set(address, fetch(address).then(async (r) => {
+      if (!r.ok) throw new Error(r.status);
+      return svgSource(await r.text());
+    }));
+    sources.get(address).catch(() => sources.delete(address));
+  }
+  return sources.get(address);
+}
+
+// Shows the picture at `address`. One that is no SVG is laid over the grid as it is.
+async function setPicture(img, address) {
+  img.dataset.picture = address;
+  const svg = /\.svg$/i.test(address);
+  const source = svg ? await pictureSource(address).catch(() => address) : address;
+  // Another may have been asked for meanwhile.
+  if (img.dataset.picture !== address) return;
+  img.classList.toggle("flat", source === address);
+  img.src = source;
+}
+
+// Pictures of a list are read as they come near the window.
+const nearWindow = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    nearWindow.unobserve(target);
+    setPicture(target, target.dataset.picture);
+  }
+}, { rootMargin: "400px" });
+
 // The kind of drawing chosen last: another solution opens with the same.
 let lastDrawing = "";
 
@@ -94,7 +131,7 @@ function startCanvas(t, s) {
     lastDrawing = drawingName(p, i);
     fitted = true;
     img.style.visibility = "hidden";
-    img.src = s.file(p.file);
+    setPicture(img, s.file(p.file));
     img.alt = p.caption || t.title;
     stage.querySelector("p").hidden = true;
     root.querySelector(".caption").textContent = p.caption || "";

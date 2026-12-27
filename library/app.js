@@ -1,6 +1,7 @@
 // The library of solutions: a list of tasks (#) and a page for each (#/<id>, and #/<id>/2 for its
 // second solution).
-// store.js reads the tasks; edit.js has the editor's pages; canvas.js shows the drawings.
+// store.js reads the tasks; edit.js has the editor's pages; canvas.js shows the drawings;
+// templates.js has the pages of the templates.
 "use strict";
 
 const view = document.getElementById("view");
@@ -95,9 +96,11 @@ const solutionsText = (t) => (several(t) ? `${t.solutions.length} ${t.solutions.
 
 // The sections in the header, with how many tasks each has once they are read.
 const sections = document.getElementById("sections");
-function showSections(active, tasks) {
+function showSections(active, tasks, templates) {
   sections.innerHTML = SECTIONS.map((s) => `<a href="#/${s.id}"${s === active ? ` aria-current="true"` : ""}>${s.short}${
-    tasks ? ` <span class="count">${tasks.filter((t) => sectionOf(t) === s).length}</span>` : ""}</a>`).join("");
+    tasks ? ` <span class="count">${tasks.filter((t) => sectionOf(t) === s).length}</span>` : ""}</a>`).join("") +
+    `<a class="apart" href="#/templates"${active === "templates" ? ` aria-current="true"` : ""}>Шаблони${
+      templates === undefined ? "" : ` <span class="count">${templates}</span>`}</a>`;
 }
 showSections();
 
@@ -169,7 +172,7 @@ async function showList(section) {
       const [first] = t.solutions;
       const picture = first && first.pictures[0];
       return `<li><a class="card" href="#/${encodeURIComponent(t.id)}">
-        <span class="thumb">${picture ? `<img src="${escapeHtml(first.file(picture.file))}" alt="" loading="lazy">` : ""}</span>
+        <span class="thumb">${picture ? `<img data-picture="${escapeHtml(first.file(picture.file))}" alt="">` : ""}</span>
         <span class="card-text">
           <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
           <span class="card-title">${escapeHtml(t.title)}</span>
@@ -178,6 +181,7 @@ async function showList(section) {
           <span class="muted tags">${t.tags.map(escapeHtml).join(" · ")}</span>
         </span></a></li>`;
     }).join("");
+    list.querySelectorAll("[data-picture]").forEach((img) => nearWindow.observe(img));
     document.getElementById("empty").hidden = shown.length > 0;
     reset.hidden = !q && !groups.some((g) => g.chosen.size);
     bar.querySelectorAll(".chip").forEach((c) => {
@@ -257,11 +261,11 @@ async function route() {
   const [id, more] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const section = SECTIONS.find((s) => s.id === id);
   // Another solution of the same task: the page stays where it is.
-  const same = id === page && more;
+  const same = id === page && more && id !== "templates";
   page = id;
   if (id !== "login") beforeLogin = location.hash || "#";
   leaveCanvas();
-  if (["login", "new", "edit"].includes(id)) {
+  if (["login", "new", "edit", "new-template"].includes(id)) {
     view.className = "form-page";
     showSections();
   }
@@ -269,6 +273,8 @@ async function route() {
     if (id === "login") showLogin();
     else if (id === "new") await showEditor();
     else if (id === "edit") await showEditor(more);
+    else if (id === "new-template") await showTemplateEditor();
+    else if (id === "templates") await (more ? showTemplateEditor(more) : showTemplates());
     else await (id && !section ? showTask(id, more) : showList(section || SECTIONS[0]));
   } catch (e) {
     view.className = "list";
@@ -283,8 +289,9 @@ async function route() {
 // The editor's links in the header.
 const account = document.getElementById("account");
 function showAccount() {
+  const [to, what] = page === "templates" ? ["new-template", "Додати шаблони"] : ["new", "Додати задачу"];
   account.innerHTML = session.get()
-    ? `<a class="icon" href="#/new" title="Додати задачу" aria-label="Додати задачу">${icon(ICONS.add)}</a>
+    ? `<a class="icon" href="#/${to}" title="${what}" aria-label="${what}">${icon(ICONS.add)}</a>
       <button class="icon" type="button" title="Вийти" aria-label="Вийти">${icon(ICONS.leave)}</button>`
     : `<a class="icon" href="#/login" title="Увійти" aria-label="Увійти">${icon(ICONS.enter)}</a>`;
   account.querySelector("button")?.addEventListener("click", async () => {
