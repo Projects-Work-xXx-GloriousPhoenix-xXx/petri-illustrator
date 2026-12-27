@@ -91,7 +91,7 @@ pub(crate) fn adopt_moves(net: &mut Net, before: &Net) -> bool {
                 continue;
             };
             let from = s.position(pattern);
-            let to = turn.snap(from + turn.undo(d));
+            let to = turn.snap((from + turn.undo(d)).to_vec2()).to_pos2();
             let step = to - from;
             if step == Vec2::ZERO {
                 // Too short a move for the template's grid: the node stays where it was.
@@ -113,7 +113,7 @@ pub(crate) fn adopt_moves(net: &mut Net, before: &Net) -> bool {
                         } else {
                             m.position(net)
                         };
-                        m.set_position(net, turn.snap(start + turn.apply(step)));
+                        m.set_position(net, start + turn.snap(turn.apply(step)));
                     }
                 }
             }

@@ -105,6 +105,29 @@ fn a_turned_instance_keeps_its_centre_and_lies_on_the_grid() {
 }
 
 #[test]
+fn a_turned_instance_may_be_moved_by_any_step() {
+    let (mut net, cashier, _, _) = bank();
+    let (index, _) = from_object(&mut net, cashier).unwrap();
+    let second = place_instance(&mut net, index, Pos2::new(-300.0, 300.0)).unwrap();
+    for degrees in [30.0, 90.0, 150.0, 270.0, 330.0] {
+        rotate(&mut net, second, degrees);
+        for step in [
+            Vec2::new(10.0, 0.0),
+            Vec2::new(0.0, -10.0),
+            Vec2::new(3.5, 317.0),
+        ] {
+            for n in diagram::nodes_within(&net, second) {
+                let p = n.position(&net);
+                n.set_position(&mut net, p + step);
+            }
+            let moved = net.clone();
+            derive_all(&mut net);
+            assert_eq!(net, moved, "{degrees} {step:?}");
+        }
+    }
+}
+
+#[test]
 fn a_node_moved_in_an_instance_moves_in_its_template() {
     let (mut net, cashier, _, _) = bank();
     let (index, _) = from_object(&mut net, cashier).unwrap();

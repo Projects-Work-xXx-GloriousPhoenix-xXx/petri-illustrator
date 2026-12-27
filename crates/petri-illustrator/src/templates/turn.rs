@@ -45,13 +45,13 @@ impl Turn {
         )
     }
 
-    /// A turned node lies on the grid, rounded to the nearest point; an unturned one stays
-    /// where its template puts it.
-    pub(crate) fn snap(self, p: Pos2) -> Pos2 {
+    /// `v` in whole squares of the grid, if turned; an unturned layout stays as its template
+    /// has it.
+    pub(crate) fn snap(self, v: Vec2) -> Vec2 {
         if self.degrees == 0.0 {
-            p
+            v
         } else {
-            (p / GRID).round() * GRID
+            (v / GRID).round() * GRID
         }
     }
 
