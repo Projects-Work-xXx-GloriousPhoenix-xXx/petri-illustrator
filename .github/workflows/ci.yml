@@ -45,8 +45,9 @@ jobs:
       fail-fast: false
       matrix:
         # A pull request is checked on Linux only, the quickest. Windows and macOS run on main (after
-        # a merge, and by hand): what fails there is mended by a hotfix.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        # a merge, and by hand): what fails there is mended by a hotfix. macOS on Intel: for the ARM
+        # machines of macos-latest GitHub had no room for hours.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-26-intel"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
