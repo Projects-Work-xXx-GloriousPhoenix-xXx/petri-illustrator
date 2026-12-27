@@ -77,6 +77,9 @@ cargo test --workspace
    workflow builds the program for each system into a draft release.
 3. Try the builds, edit the notes, publish the draft.
 
+The names of the files have no version and stay the same: the README links to those of the latest
+release.
+
 Run by hand (*Actions → Release → Run workflow*), the workflow only builds. After changing
 `crates/petri-illustrator/assets/app/icon.svg`, `cargo test -- --ignored icon` renews the files made
 from it.
