@@ -177,8 +177,9 @@ pub(crate) struct App {
     pub(crate) textbook: bool,
     /// Tool calls of AI assistants that wait for the next frame.
     pub(crate) calls: std::collections::VecDeque<crate::mcp::Call>,
-    /// The MCP server, for AI assistants; `None` until the window starts it.
+    /// The MCP server, for AI assistants; `None` until the window starts it, and while it is off.
     pub(crate) mcp: Option<crate::mcp::Server>,
+    pub(crate) mcp_settings: crate::mcp::settings::Settings,
     /// The window telling how to connect an AI assistant.
     pub(crate) mcp_help: bool,
     /// The help window open, if any.
@@ -279,6 +280,7 @@ impl Default for App {
             textbook: false,
             calls: std::collections::VecDeque::new(),
             mcp: None,
+            mcp_settings: crate::mcp::settings::Settings::default(),
             mcp_help: false,
             help: None,
             start_minimized: false,

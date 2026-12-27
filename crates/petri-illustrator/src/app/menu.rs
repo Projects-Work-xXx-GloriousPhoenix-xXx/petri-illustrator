@@ -301,7 +301,12 @@ impl App {
                 Self::language_menu(ui);
             });
             ui.menu_button(tr("Library"), |ui| self.library_menu(ui));
-            ui.menu_button("MCP", |ui| self.mcp_menu(ui));
+            // Stays open while a port is typed in it.
+            let stays = egui::containers::menu::MenuConfig::new()
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            egui::containers::menu::MenuButton::new("MCP")
+                .config(stays)
+                .ui(ui, |ui| self.mcp_menu(ui));
             ui.menu_button(tr("Help"), |ui| self.help_menu(ui));
         });
     }
