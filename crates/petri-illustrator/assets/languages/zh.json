@@ -1,5 +1,6 @@
 {
   "texts": {
+    "The Folded view only shows the model: draw in the Objects view.": "折叠视图仅显示模型：请在“对象”视图中绘制。",
     "Here the copies of objects ×N can be moved, renamed and coloured. The net itself is changed in the Objects view.": "在此可以移动、重命名对象 ×N 的副本并为其着色。网本身请在“对象”视图中修改。",
     "Started anew: the Petri net view runs every copy as nodes of its own.": "已重新开始：在 Petri 网视图中，每个副本都有自己的节点。",
     "Select": "选择",

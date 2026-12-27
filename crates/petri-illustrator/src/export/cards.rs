@@ -178,6 +178,15 @@ pub(crate) fn draw_cards(painter: &egui::Painter, net: &petri_core::Net) -> Vec<
     // The cards.
     for (&o, &rect) in &cards {
         let object = &net.objects[o as usize];
+        for behind in crate::diagram::stacked(rect, object.count) {
+            painter.rect(
+                behind,
+                9.0,
+                Color32::WHITE,
+                Stroke::new(1.0, ink),
+                StrokeKind::Inside,
+            );
+        }
         painter.rect(
             rect,
             9.0,

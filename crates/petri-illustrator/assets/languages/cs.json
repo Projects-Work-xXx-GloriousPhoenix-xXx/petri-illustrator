@@ -1,5 +1,6 @@
 {
   "texts": {
+    "The Folded view only shows the model: draw in the Objects view.": "Sbalený pohled model jen ukazuje: kreslete v pohledu Objekty.",
     "Here the copies of objects ×N can be moved, renamed and coloured. The net itself is changed in the Objects view.": "Zde lze kopie objektů ×N přesouvat, přejmenovat a barvit. Samotná síť se mění v pohledu Objekty.",
     "Started anew: the Petri net view runs every copy as nodes of its own.": "Spuštěno znovu: v pohledu Petriho sítě má každá kopie vlastní uzly.",
     "Select": "Výběr",

@@ -83,3 +83,31 @@ fn plus_and_minus_change_tokens_and_weights() {
     press(&mut app, Key::Plus, Modifiers::NONE);
     assert_eq!(app.net.places[0].initial_tokens, 0);
 }
+
+#[test]
+fn nothing_is_drawn_in_the_folded_view() {
+    use crate::app::Tool;
+    use petri_core::View;
+    let mut app = chain();
+    app.selection = diagram::select_all(&app.net);
+    app.make_object();
+    app.net.views = vec![View::Objects, View::Folded];
+    app.show_view(View::Folded);
+    app.selection = vec![Selection::Object(petri_core::ObjectId(0))];
+    let before = app.net.clone();
+    for (key, modifiers) in [
+        (Tool::Place.key(), Modifiers::NONE),
+        (Tool::Arc.key(), Modifiers::NONE),
+        (Key::D, Modifiers::COMMAND),
+        (Key::G, Modifiers::COMMAND),
+    ] {
+        app.status = None;
+        press(&mut app, key, modifiers);
+        assert!(app.status.is_some(), "{key:?} says where to draw");
+        assert!(app.tool == Tool::Select && app.wheel.is_none());
+        assert_eq!(app.net, before);
+    }
+    app.show_view(View::Objects);
+    press(&mut app, Tool::Place.key(), Modifiers::NONE);
+    assert!(app.tool == Tool::Place);
+}

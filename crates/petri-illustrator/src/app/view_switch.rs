@@ -33,6 +33,23 @@ impl App {
         self.tab.is_some() || self.net.view == petri_core::View::Objects
     }
 
+    /// Whether nodes, arcs and objects are drawn here: the folded view only shows what the model is
+    /// made of.
+    pub(crate) fn can_draw(&self) -> bool {
+        self.tab.is_some() || self.net.view != petri_core::View::Folded
+    }
+
+    /// Says where to draw instead, if not here.
+    pub(crate) fn refuses_drawing(&mut self) -> bool {
+        if self.can_draw() {
+            return false;
+        }
+        self.info(tr(
+            "The Folded view only shows the model: draw in the Objects view.",
+        ));
+        true
+    }
+
     /// The drawings of the net that the user has made, each with its own layout, and a ＋ for
     /// each that can be added.
     pub(super) fn view_switch(&mut self, ui: &mut egui::Ui) {

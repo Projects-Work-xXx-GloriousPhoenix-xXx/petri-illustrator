@@ -1,5 +1,6 @@
 {
   "texts": {
+    "The Folded view only shows the model: draw in the Objects view.": "Свёрнутый вид только показывает модель: рисуйте в виде «Объекты».",
     "Here the copies of objects ×N can be moved, renamed and coloured. The net itself is changed in the Objects view.": "Здесь копии объектов ×N можно двигать, переименовывать и красить. Сама сеть меняется в виде «Объекты».",
     "Started anew: the Petri net view runs every copy as nodes of its own.": "Прогон начат заново: в виде сети Петри у каждой копии свои узлы.",
     "Select": "Выбор",

@@ -16,6 +16,16 @@ pub(crate) fn folded(net: &Net, o: ObjectId) -> Option<ObjectId> {
         .rfind(|x| net.objects.get(x.0 as usize).is_some_and(|x| x.collapsed))
 }
 
+/// The boxes behind that of an object there are `count` of, the farthest first: one for two of it,
+/// two for more.
+pub(crate) fn stacked(front: Rect, count: u32) -> impl Iterator<Item = Rect> {
+    const STEP: Vec2 = Vec2::new(5.0, -5.0);
+    let behind = count.saturating_sub(1).min(2);
+    (1..=behind)
+        .rev()
+        .map(move |k| front.translate(STEP * k as f32))
+}
+
 /// How an object is drawn: a frame around its nodes, or a box if it is collapsed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Frame {

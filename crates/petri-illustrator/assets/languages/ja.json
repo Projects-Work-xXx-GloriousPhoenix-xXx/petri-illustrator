@@ -1,5 +1,6 @@
 {
   "texts": {
+    "The Folded view only shows the model: draw in the Objects view.": "折りたたみビューはモデルを表示するだけです。描画は「オブジェクト」ビューで行ってください。",
     "Here the copies of objects ×N can be moved, renamed and coloured. The net itself is changed in the Objects view.": "ここではオブジェクト ×N のコピーを移動、改名、色付けできます。ネット自体は「オブジェクト」ビューで変更します。",
     "Started anew: the Petri net view runs every copy as nodes of its own.": "最初からやり直しました。ペトリネットビューでは各コピーが独自のノードを持ちます。",
     "Select": "選択",

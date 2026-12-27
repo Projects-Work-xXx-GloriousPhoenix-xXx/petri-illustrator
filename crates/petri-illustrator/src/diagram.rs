@@ -25,7 +25,7 @@ pub(crate) use checks::{object_priority_decides, priority_decides, unfinished};
 pub(crate) use editing::{
     add_place, add_transition, delete_all, extract, merge, select_all, select_in_rect, unique_name,
 };
-pub(crate) use frames::{Frame, center, folded, frames};
+pub(crate) use frames::{Frame, center, folded, frames, stacked};
 pub(crate) use objects::{
     Link, add_reference, connect_reference, duplicate_object, group, link, links, make_object,
     object_at, shared_places, stood_for, unlink,
