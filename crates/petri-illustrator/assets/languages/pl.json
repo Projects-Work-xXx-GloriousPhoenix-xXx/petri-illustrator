@@ -166,6 +166,8 @@
     "Zoom 100%": "Powiększenie 100%",
     "Show zero delays and priorities": "Pokazuj zerowe opóźnienia i priorytety",
     "Under each transition, also d = 0 and p = 0 (hidden by default)": "Pod każdym przejściem także d = 0 i p = 0 (domyślnie ukryte)",
+    "Show names of model parameters": "Pokazuj nazwy parametrów modelu",
+    "In places, on arcs and under transitions, the name of the parameter a field is bound to, such as n, in place of its value, 25. In a run places show their tokens": "W miejscach, na łukach i pod przejściami nazwa parametru, z którym związane jest pole, na przykład n, zamiast jego wartości 25. W trakcie przebiegu miejsca pokazują swoje znaczniki",
     "Show links between Petri objects": "Pokazuj powiązania między obiektami Petriego",
     "A dashed line from every reference place to the place it stands for; otherwise only for the selected or hovered one": "Kreskowana linia od każdego miejsca referencyjnego do miejsca, które ono reprezentuje; w przeciwnym razie tylko dla zaznaczonego lub wskazanego kursorem",
     "Show every token move in a run": "Pokazuj każdy ruch znaczników w przebiegu",

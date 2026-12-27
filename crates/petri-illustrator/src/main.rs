@@ -131,6 +131,7 @@ fn main() -> eframe::Result {
                     .unwrap_or(false)
             };
             app.show_zero_parameters = flag(app::SHOW_ZERO_KEY);
+            app.parameter_names = flag(app::PARAMETER_NAMES_KEY);
             app.show_links = flag(app::SHOW_LINKS_KEY);
             let crossings = |key| {
                 (cc.storage)

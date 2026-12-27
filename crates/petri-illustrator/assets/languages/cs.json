@@ -166,6 +166,8 @@
     "Zoom 100%": "Měřítko 100%",
     "Show zero delays and priorities": "Zobrazovat nulová zpoždění a priority",
     "Under each transition, also d = 0 and p = 0 (hidden by default)": "Pod každým přechodem také d = 0 a p = 0 (standardně skryté)",
+    "Show names of model parameters": "Zobrazovat názvy parametrů modelu",
+    "In places, on arcs and under transitions, the name of the parameter a field is bound to, such as n, in place of its value, 25. In a run places show their tokens": "V místech, na hranách a pod přechody název parametru, na který je pole navázáno, například n, místo jeho hodnoty 25. Za běhu místa ukazují své značky",
     "Show links between Petri objects": "Zobrazovat vazby mezi Petriho objekty",
     "A dashed line from every reference place to the place it stands for; otherwise only for the selected or hovered one": "Čárkovaná čára od každého referenčního místa k místu, které zastupuje; jinak jen u vybraného nebo toho pod kurzorem",
     "Show every token move in a run": "Ukazovat každý pohyb značek v běhu",

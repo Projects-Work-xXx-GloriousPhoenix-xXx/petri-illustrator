@@ -166,6 +166,8 @@
     "Zoom 100%": "倍率 100%",
     "Show zero delays and priorities": "0 の遅延と優先度を表示",
     "Under each transition, also d = 0 and p = 0 (hidden by default)": "各トランジションの下に d = 0 と p = 0 も表示します（通常は非表示）",
+    "Show names of model parameters": "モデルのパラメータ名を表示",
+    "In places, on arcs and under transitions, the name of the parameter a field is bound to, such as n, in place of its value, 25. In a run places show their tokens": "プレース内、アーク上、トランジションの下に、値 25 の代わりに、項目が結び付けられたパラメータの名前（n など）を表示します。実行中、プレースはトークンを表示します",
     "Show links between Petri objects": "ペトリオブジェクト間のリンクを表示",
     "A dashed line from every reference place to the place it stands for; otherwise only for the selected or hovered one": "各参照プレースから、それが表すプレースへの破線です。オフの場合は、選択中またはポインターの下のものだけに表示します",
     "Show every token move in a run": "実行中のトークンの動きをすべて表示",

@@ -7,6 +7,7 @@ mod keys;
 mod lines;
 mod node_labels;
 mod nodes;
+mod parameter_names;
 mod pointer;
 
 #[cfg(test)]

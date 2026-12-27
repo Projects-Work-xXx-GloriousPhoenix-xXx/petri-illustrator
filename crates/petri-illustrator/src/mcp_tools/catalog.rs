@@ -254,6 +254,7 @@ pub(super) fn tools() -> Vec<Tool> {
                         "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
                         "crossing_size": { "type": "number", "minimum": 2, "maximum": 30, "description": "Of the marks where lines cross, across. As in the window if left out." },
                         "colour_names": { "type": "boolean", "default": false, "description": "The names of the colours of tokens beside their dots, for a black and white print." },
+                        "parameter_names": { "type": "boolean", "description": "Fields bound to a model parameter written by its name (n), not its value (25). As in the window if left out." },
                         "scale": { "type": "number", "minimum": 0.25, "maximum": 2, "default": 1 },
                     },
                 })
@@ -276,6 +277,7 @@ pub(super) fn tools() -> Vec<Tool> {
                         "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
                         "crossing_size": { "type": "number", "minimum": 2, "maximum": 30, "description": "Of the marks where lines cross, across. As in the window if left out." },
                         "colour_names": { "type": "boolean", "default": false, "description": "The names of the colours of tokens beside their dots, for a black and white print." },
+                        "parameter_names": { "type": "boolean", "description": "Fields bound to a model parameter written by its name (n), not its value (25). As in the window if left out." },
                         "transparent": { "type": "boolean", "default": false },
                         "language": { "type": "string", "enum": Language::ALL.map(Language::code), "default": "en", "description": "Of the words added to the pictures (\"an instance of\")." },
                     },

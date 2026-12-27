@@ -31,6 +31,7 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
         link_crossings: (text(args, "link_crossings").or_else(|| text(args, "crossings")))
             .and_then(petri_core::CrossingStyle::from_id),
         colour_names: (args.get("colour_names").and_then(Value::as_bool)).unwrap_or(false),
+        parameter_names: args.get("parameter_names").and_then(Value::as_bool),
         ..crate::export::Settings::default()
     };
     if let Some(scale) = args.get("scale").and_then(Value::as_f64) {

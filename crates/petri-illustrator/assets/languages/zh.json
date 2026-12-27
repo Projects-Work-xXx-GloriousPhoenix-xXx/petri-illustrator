@@ -166,6 +166,8 @@
     "Zoom 100%": "缩放 100%",
     "Show zero delays and priorities": "显示为零的延迟和优先级",
     "Under each transition, also d = 0 and p = 0 (hidden by default)": "在每个变迁下方也显示 d = 0 和 p = 0（默认隐藏）",
+    "Show names of model parameters": "显示模型参数的名称",
+    "In places, on arcs and under transitions, the name of the parameter a field is bound to, such as n, in place of its value, 25. In a run places show their tokens": "在库所中、弧上和变迁下方，显示字段所绑定参数的名称（例如 n），而不是其值 25。运行时库所显示其托肯",
     "Show links between Petri objects": "显示 Petri 对象之间的链接",
     "A dashed line from every reference place to the place it stands for; otherwise only for the selected or hovered one": "从每个引用库所到它所代表的库所画一条虚线；否则只对选中的或指针所指的显示",
     "Show every token move in a run": "在运行中显示每次托肯移动",

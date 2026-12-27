@@ -203,7 +203,10 @@ impl App {
                 painter.line(points, band);
             }
             let stroke = self.arc_stroke(i, palette);
-            draw_arc(painter, tf, arc, path, &lines[i], stroke, palette);
+            let parameter = self.weight_parameter(arc);
+            draw_arc(
+                painter, tf, arc, path, &lines[i], parameter, stroke, palette,
+            );
         }
     }
 
@@ -289,7 +292,8 @@ impl App {
                 points: path.points.clone(),
                 arcs: Vec::new(),
             };
-            draw_arc(painter, tf, arc, path, &line, stroke, palette);
+            let parameter = self.weight_parameter(arc);
+            draw_arc(painter, tf, arc, path, &line, parameter, stroke, palette);
         }
     }
 

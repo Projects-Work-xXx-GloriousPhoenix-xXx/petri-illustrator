@@ -23,6 +23,8 @@ impl crate::app::App {
         self.crossing_size = arcs.unwrap_or(sizes[0]);
         self.link_crossing_size = links.unwrap_or(sizes[1]);
         self.colour_names = settings.colour_names;
+        let by_name = self.parameter_names;
+        self.parameter_names = settings.parameter_names.unwrap_or(by_name);
         self.crossings = settings.crossings.unwrap_or(in_window.0);
         self.link_crossings = settings.link_crossings.unwrap_or(in_window.1);
         let pictures = in_language(settings.language.unwrap_or_else(language), || {
@@ -31,6 +33,7 @@ impl crate::app::App {
         (self.crossings, self.link_crossings) = in_window;
         [self.crossing_size, self.link_crossing_size] = sizes;
         self.colour_names = false;
+        self.parameter_names = by_name;
         pictures
     }
 

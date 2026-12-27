@@ -206,6 +206,8 @@ pub(crate) struct App {
     pub(crate) home_requested: bool,
     /// Show zero delays and priorities under transitions too.
     pub(crate) show_zero_parameters: bool,
+    /// Fields bound to a parameter of the model are written by its name, not its value.
+    pub(crate) parameter_names: bool,
     /// Always show the links of reference places, not only of the selected or hovered ones.
     pub(crate) show_links: bool,
     /// Coloured tokens are offered though the net has none yet.
@@ -292,6 +294,7 @@ impl Default for App {
             fit_requested: false,
             home_requested: false,
             show_zero_parameters: false,
+            parameter_names: false,
             show_links: false,
             colours_on: false,
             colours_off_asked: false,
@@ -325,6 +328,8 @@ pub(crate) const RECENT_KEY: &str = "recent-files";
 
 /// Storage keys of view options.
 pub(crate) const SHOW_ZERO_KEY: &str = "show-zero-parameters";
+/// Key of [`App::parameter_names`] in the app's storage.
+pub(crate) const PARAMETER_NAMES_KEY: &str = "parameter-names";
 
 pub(crate) const SHOW_LINKS_KEY: &str = "show-links";
 

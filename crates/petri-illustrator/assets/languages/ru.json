@@ -166,6 +166,8 @@
     "Zoom 100%": "Масштаб 100%",
     "Show zero delays and priorities": "Показывать нулевые задержки и приоритеты",
     "Under each transition, also d = 0 and p = 0 (hidden by default)": "Под каждым переходом также d = 0 и p = 0 (обычно скрыты)",
+    "Show names of model parameters": "Показывать имена параметров модели",
+    "In places, on arcs and under transitions, the name of the parameter a field is bound to, such as n, in place of its value, 25. In a run places show their tokens": "В позициях, на дугах и под переходами — имя параметра, к которому привязано поле, например n, вместо его значения 25. В прогоне позиции показывают свои маркеры",
     "Show links between Petri objects": "Показывать связи между Петри-объектами",
     "A dashed line from every reference place to the place it stands for; otherwise only for the selected or hovered one": "Пунктирная линия от каждой позиции-ссылки к позиции, которую она представляет; иначе только для выделенной или той, на которую наведён курсор",
     "Show every token move in a run": "Показывать каждое движение маркеров в прогоне",
