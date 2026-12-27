@@ -46,7 +46,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      PACKAGE: petri-illustrator-${{ needs.version.outputs.version }}-${{ matrix.name }}
+      # No version in the names: the README links to the files of the latest release.
+      PACKAGE: petri-illustrator-${{ matrix.name }}
     defaults:
       run:
         shell: bash
