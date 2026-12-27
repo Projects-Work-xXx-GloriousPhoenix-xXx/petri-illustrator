@@ -49,7 +49,6 @@ mod tree_ui;
 mod view_layouts;
 mod views;
 
-use crate::i18n::trf;
 use eframe::egui;
 
 fn main() -> eframe::Result {
@@ -131,6 +130,7 @@ fn main() -> eframe::Result {
                     .unwrap_or(false)
             };
             app.show_zero_parameters = flag(app::SHOW_ZERO_KEY);
+            app.parameter_names = flag(app::PARAMETER_NAMES_KEY);
             app.show_links = flag(app::SHOW_LINKS_KEY);
             let crossings = |key| {
                 (cc.storage)
@@ -158,14 +158,8 @@ fn main() -> eframe::Result {
                 .and_then(|s| eframe::get_value::<String>(s, app::LIBRARY_KEY))
                 .and_then(|json| serde_json::from_str(&json).ok())
                 .unwrap_or_default();
-            let server = mcp::Server::start(&cc.egui_ctx);
-            if let Err(e) = &server.state {
-                app.error(trf!(
-                    "AI assistants cannot connect: {e}",
-                    e = crate::i18n::problem(&e)
-                ));
-            }
-            app.mcp = Some(server);
+            app.mcp_settings = mcp::settings::Settings::now();
+            app.start_mcp(&cc.egui_ctx);
             app.start_minimized = background;
             app.start(!background);
             app.start_recovery(!background);

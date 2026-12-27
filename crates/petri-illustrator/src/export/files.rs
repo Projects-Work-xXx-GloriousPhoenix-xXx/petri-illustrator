@@ -36,6 +36,8 @@ pub(crate) struct Settings {
     pub(crate) mark_sizes: [Option<f32>; 2],
     /// The names of the colours of tokens beside their dots, for print without colours.
     pub(crate) colour_names: bool,
+    /// Fields bound to a parameter of the model by its name; `None`: as in the window.
+    pub(crate) parameter_names: Option<bool>,
 }
 
 impl Default for Settings {
@@ -57,6 +59,7 @@ impl Default for Settings {
             link_crossings: None,
             mark_sizes: [None; 2],
             colour_names: false,
+            parameter_names: None,
         }
     }
 }

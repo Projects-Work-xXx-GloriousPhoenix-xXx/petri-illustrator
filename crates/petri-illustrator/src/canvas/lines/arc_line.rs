@@ -18,6 +18,7 @@ pub(super) fn draw_hops(painter: &egui::Painter, line: &Hopped, points: &[Pos2],
 
 /// Draws one arc, its kind shown by the line and the end (see [`draw_arc_line`]); a kind the
 /// editor has no style for is drawn as standard with its name next to it.
+/// `parameter` is what the weight is written by in place of its number, if anything.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_arc(
     painter: &egui::Painter,
@@ -25,6 +26,7 @@ pub(super) fn draw_arc(
     arc: &Arc,
     path: &ArcPath,
     line: &Hopped,
+    parameter: Option<&str>,
     stroke: Stroke,
     palette: &Palette,
 ) {
@@ -36,12 +38,17 @@ pub(super) fn draw_arc(
     draw_hops(painter, line, &points, stroke);
     let dir = path.end_direction;
     let normal = path.label_side;
+    // With the parameter beside the line, the circle of a dynamic priority has only a plus.
+    let weight = match parameter {
+        Some(_) => 1,
+        None => arc.clone().only_weight().to_owned(),
+    };
     let styled = draw_arc_line(
         painter,
         points,
         dir,
         kind,
-        arc.clone().only_weight().to_owned(),
+        weight,
         tf.view.zoom,
         stroke,
         palette.background,
@@ -61,11 +68,12 @@ pub(super) fn draw_arc(
         return;
     }
     // A dynamic-priority arc shows its weight in the circle on the line.
-    if arc.weight != 1 && kind != "dynamic-priority" {
+    let number = (arc.weight != 1 && kind != "dynamic-priority").then(|| arc.weight.to_string());
+    if let Some(text) = parameter.map(str::to_owned).or(number) {
         painter.text(
             tf.to_screen(path.label) + normal * tf.scale(10.0),
             Align2::CENTER_CENTER,
-            arc.weight.to_string(),
+            text,
             FontId::proportional(tf.scale(12.0).clamp(7.0, 24.0)),
             stroke.color,
         );

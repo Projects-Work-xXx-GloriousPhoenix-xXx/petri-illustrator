@@ -176,7 +176,8 @@ progress to the window; the system fonts are loaded once.
 
 ## MCP server
 
-`mcp` is the protocol: a `tiny_http` server on a thread of its own, at `127.0.0.1:8766/mcp`
+`mcp` is the protocol: a `tiny_http` server on a thread of its own (`mcp::server`, started and
+stopped from the *MCP* menu), at `127.0.0.1:8766/mcp` or the port chosen (`mcp::settings`)
 (JSON-RPC 2.0 over HTTP POST, single messages and batches; requests with a foreign `Origin` are
 refused). `initialize`, `ping` and `tools/list` are answered there; a `tools/call` is sent over a
 channel to the window, which wakes, runs it in its next frame (`App::serve_mcp`) and sends the

@@ -1,7 +1,8 @@
 //! The Model Context Protocol (MCP) server: lets an AI assistant read and edit the net open in
 //! the window, run simulations, and save or export it.
 //!
-//! The window listens on `http://127.0.0.1:<port>/mcp` (JSON-RPC over HTTP POST). Assistants
+//! The window listens on `http://127.0.0.1:<port>/mcp` (JSON-RPC over HTTP POST), unless the user
+//! turned that off (see [`settings`]). Assistants
 //! that talk to a program over its standard input and output start `petri-illustrator
 //! --mcp-stdio`, a bridge that passes each message on to the window, and opens the window for the
 //! first tool call if it is not running.
@@ -10,10 +11,13 @@
 //! a tool call is handed to the window, which runs it in its next frame on the net it shows:
 //! the user sees the change at once and can undo it.
 
+mod server;
+pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
 
-use eframe::egui;
+pub(crate) use server::{RELEASE, Server};
+
 use serde_json::{Value, json};
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::sync::mpsc;
@@ -22,23 +26,17 @@ use std::time::Duration;
 /// The window opened by the bridge gets this flag: it starts minimized and without the focus.
 pub(crate) const BACKGROUND_FLAG: &str = "--background";
 
-/// The port when `PETRI_ILLUSTRATOR_MCP_PORT` does not set one. (PetriObjModelPaint uses 8765.)
-pub(crate) const DEFAULT_PORT: u16 = 8766;
-
 /// Newest protocol version this server knows; an older one the client asks for is accepted.
 const PROTOCOL: &str = "2025-06-18";
 
 const KNOWN_PROTOCOLS: [&str; 3] = ["2024-11-05", "2025-03-26", "2025-06-18"];
 
+/// What an assistant is told while the user has MCP off.
+pub(crate) const OFF: &str =
+    "the user has turned MCP off in Petri Illustrator; it is turned on in its MCP menu";
+
 /// How long a tool call may wait for the window (a long simulation, a busy dialog).
 const CALL_TIMEOUT: Duration = Duration::from_secs(300);
-
-pub(crate) fn port() -> u16 {
-    std::env::var("PETRI_ILLUSTRATOR_MCP_PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(DEFAULT_PORT)
-}
 
 /// What a tool returns: JSON for the assistant to read, or a picture with a note.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,101 +51,6 @@ pub(crate) struct Call {
     pub(crate) tool: String,
     pub(crate) arguments: Value,
     pub(crate) reply: mpsc::Sender<Result<Output, String>>,
-}
-
-/// The server's side in the window: calls to run, and how the server started.
-#[derive(Debug)]
-pub(crate) struct Server {
-    pub(crate) calls: mpsc::Receiver<Call>,
-    /// The address served, or why there is none.
-    pub(crate) state: Result<String, String>,
-}
-
-impl Server {
-    /// Starts listening on localhost; calls wake `ctx`.
-    pub(crate) fn start(ctx: &egui::Context) -> Self {
-        let (sender, calls) = mpsc::channel();
-        let port = port();
-        let state = match tiny_http::Server::http(("127.0.0.1", port)) {
-            Ok(server) => {
-                let ctx = ctx.clone();
-                std::thread::Builder::new()
-                    .name("mcp".into())
-                    .spawn(move || serve(&server, &sender, &ctx))
-                    .map(|_| format!("http://127.0.0.1:{port}/mcp"))
-                    .map_err(|e| e.to_string())
-            }
-            Err(e) => Err(format!(
-                "port {port} is taken ({e}); another Petri Illustrator window may be serving"
-            )),
-        };
-        Self { calls, state }
-    }
-}
-
-fn serve(server: &tiny_http::Server, calls: &mpsc::Sender<Call>, ctx: &egui::Context) {
-    for mut request in server.incoming_requests() {
-        // Only local programs, not web pages a browser was sent to (DNS rebinding).
-        let foreign_origin = request.headers().iter().any(|h| {
-            h.field.equiv("Origin") && {
-                let origin = h.value.as_str();
-                !(origin == "null"
-                    || origin.starts_with("http://127.0.0.1")
-                    || origin.starts_with("http://localhost"))
-            }
-        });
-        let response = if foreign_origin {
-            status(403).boxed()
-        } else if request.url() != "/mcp" && request.url() != "/" {
-            status(404).boxed()
-        } else if *request.method() != tiny_http::Method::Post {
-            status(405).boxed()
-        } else {
-            let mut body = String::new();
-            match request.as_reader().read_to_string(&mut body) {
-                Ok(_) => match handle_text(&body, &|tool, arguments| {
-                    call_window(calls, ctx, tool, arguments)
-                }) {
-                    Some(text) => tiny_http::Response::from_string(text)
-                        .with_header(json_header())
-                        .boxed(),
-                    None => status(202).boxed(),
-                },
-                Err(_) => status(400).boxed(),
-            }
-        };
-        let _ = request.respond(response);
-    }
-}
-
-fn json_header() -> tiny_http::Header {
-    tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
-        .unwrap_or_else(|()| unreachable!("a valid header"))
-}
-
-fn status(code: u16) -> tiny_http::Response<std::io::Empty> {
-    tiny_http::Response::empty(code)
-}
-
-/// Hands a tool call to the window and waits for its result.
-fn call_window(
-    calls: &mpsc::Sender<Call>,
-    ctx: &egui::Context,
-    tool: &str,
-    arguments: Value,
-) -> Result<Output, String> {
-    let (reply, result) = mpsc::channel();
-    calls
-        .send(Call {
-            tool: tool.to_owned(),
-            arguments,
-            reply,
-        })
-        .map_err(|_| "the window is closing".to_owned())?;
-    ctx.request_repaint();
-    result
-        .recv_timeout(CALL_TIMEOUT)
-        .map_err(|_| "the window did not answer in time".to_owned())?
 }
 
 /// Answers a JSON-RPC message or batch; `None` when nothing is to be sent back (notifications).
@@ -261,7 +164,6 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 /// `--mcp-stdio`: passes newline-delimited JSON-RPC messages between standard input and output
 /// and the window's server.
 pub(crate) fn bridge() -> std::io::Result<()> {
-    let port = port();
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -269,7 +171,8 @@ pub(crate) fn bridge() -> std::io::Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        let text = relay(port, &line, &open_window);
+        // Read each time: the user may have changed them in the window meanwhile.
+        let text = relay(settings::Settings::now(), &line, &open_window);
         if !text.is_empty() {
             writeln!(stdout, "{text}")?;
             stdout.flush()?;
@@ -280,12 +183,17 @@ pub(crate) fn bridge() -> std::io::Result<()> {
 
 /// The reply to one message, empty if it needs none. With no window, only a tool call opens one
 /// (by `open`): a client greets the server and lists its tools as soon as it starts itself, and
-/// is answered here.
-fn relay(port: u16, line: &str, open: &dyn Fn()) -> String {
+/// is answered here. None is opened while the user has MCP off.
+fn relay(settings: settings::Settings, line: &str, open: &dyn Fn()) -> String {
+    let port = settings.port;
     if !listening(port) {
         if !calls_tool(line) {
             let no_window = |_: &str, _: Value| Err("no window is open".to_owned());
             return handle_text(line, &no_window).unwrap_or_default();
+        }
+        if !settings.on {
+            let off = |_: &str, _: Value| Err(OFF.to_owned());
+            return handle_text(line, &off).unwrap_or_default();
         }
         open();
         // Up to half a minute for the window to come up.

@@ -1,7 +1,10 @@
 //! Tests of [`super`].
 
-use super::{Output, PROTOCOL, base64, handle_text, post, relay, status};
+use super::server::status;
+use super::settings::Settings;
+use super::{OFF, Output, PROTOCOL, RELEASE, Server, base64, handle_text, post, relay};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 fn no_window(_: &str, _: Value) -> Result<Output, String> {
     Ok(Output::Json(json!({ "ok": true })))
@@ -115,10 +118,7 @@ fn the_bridge_reaches_the_server_over_http() {
 
 #[test]
 fn the_bridge_opens_a_window_for_a_tool_call_only() {
-    // A port nothing listens on.
-    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
+    let port = free_port();
     let opened = std::cell::Cell::new(0);
     let open = || {
         opened.set(opened.get() + 1);
@@ -134,17 +134,114 @@ fn the_bridge_opens_a_window_for_a_tool_call_only() {
     };
     let ask = |method: &str, params: Value| {
         let line = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-        serde_json::from_str::<Value>(&relay(port, &line.to_string(), &open)).unwrap()
+        serde_json::from_str::<Value>(&relay(on(port), &line.to_string(), &open)).unwrap()
     };
     let hello = ask("initialize", json!({}));
     assert_eq!(hello["result"]["serverInfo"]["name"], "petri-illustrator");
     assert!(ask("tools/list", json!({}))["result"]["tools"].is_array());
     let note = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
-    assert_eq!(relay(port, note, &open), "");
+    assert_eq!(relay(on(port), note, &open), "");
     assert_eq!(opened.get(), 0);
 
     let reply = ask("tools/call", json!({ "name": "get_model" }));
     assert!(reply["result"]["isError"].is_null(), "{reply}");
     ask("tools/call", json!({ "name": "get_model" }));
     assert_eq!(opened.get(), 1);
+}
+
+/// A port nothing listens on.
+fn free_port() -> u16 {
+    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    free.local_addr().unwrap().port()
+}
+
+fn on(port: u16) -> Settings {
+    Settings { on: true, port }
+}
+
+const CALL: &str =
+    r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_model"}}"#;
+
+#[test]
+fn the_bridge_opens_no_window_while_mcp_is_off() {
+    let settings = Settings {
+        on: false,
+        port: free_port(),
+    };
+    let open = || panic!("a window was opened");
+    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#;
+    assert!(relay(settings, hello, &open).contains("petri-illustrator"));
+    let reply: Value = serde_json::from_str(&relay(settings, CALL, &open)).unwrap();
+    assert_eq!(reply["result"]["isError"], true);
+    assert_eq!(reply["result"]["content"][0]["text"], OFF);
+}
+
+#[test]
+fn settings_are_kept_in_a_file_and_nonsense_is_passed_over() {
+    let folder = std::env::temp_dir().join(format!("petri-mcp-{}", std::process::id()));
+    let file = folder.join("mcp.json");
+    assert_eq!(Settings::read(&file), Settings::default());
+    let chosen = Settings {
+        on: false,
+        port: 9000,
+    };
+    chosen.write(&file).unwrap();
+    assert_eq!(Settings::read(&file), chosen);
+    for text in ["", "{", r#"{"port":80}"#, r#"{"port":99999}"#] {
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(Settings::read(&file), Settings::default(), "{text}");
+    }
+    std::fs::write(&file, r#"{"port":9000}"#).unwrap();
+    assert_eq!(Settings::read(&file), on(9000));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_stopped_server_answers_who_waits_and_frees_its_port() {
+    let ctx = eframe::egui::Context::default();
+    let port = free_port();
+    let server = Server::start(&ctx, port, RELEASE);
+    assert!(server.state.is_ok(), "{:?}", server.state);
+    // A call nobody runs: the window never takes it.
+    let waiting = std::thread::spawn(move || post(port, CALL).unwrap());
+    let call = server.calls.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(call.tool, "get_model");
+    drop(call);
+    assert!(waiting.join().unwrap().contains(OFF));
+    server.stop();
+    // At once again on the same port.
+    let server = Server::start(&ctx, port, RELEASE);
+    assert!(server.state.is_ok(), "{:?}", server.state);
+    assert!(post(port, r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).is_ok());
+    server.stop();
+}
+
+#[test]
+fn the_window_changes_port_and_turns_mcp_off() {
+    let ctx = eframe::egui::Context::default();
+    let mut app = crate::app::App::default();
+    let ping = |port| post(port, r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).is_ok();
+    let (first, second) = (free_port(), free_port());
+    app.set_mcp(&ctx, on(first));
+    assert!(ping(first));
+    app.set_mcp(&ctx, on(second));
+    assert!(ping(second));
+    assert_eq!(app.mcp_settings, on(second));
+    // A port that is taken: the server at work goes on.
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    app.set_mcp(&ctx, on(taken.local_addr().unwrap().port()));
+    assert_eq!(app.mcp_settings, on(second));
+    assert!(ping(second));
+    let off = Settings {
+        on: false,
+        port: second,
+    };
+    app.set_mcp(&ctx, off);
+    assert!(app.mcp.is_none());
+    assert_eq!(app.mcp_settings, off);
+    // Nothing starts at the next start either, until it is turned on.
+    app.start_mcp(&ctx);
+    assert!(app.mcp.is_none());
+    app.set_mcp(&ctx, on(second));
+    assert!(ping(second));
 }

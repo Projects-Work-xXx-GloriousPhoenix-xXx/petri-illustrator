@@ -3,8 +3,8 @@
 use super::{
     App, CROSSING_SIZE_KEY, CROSSINGS_KEY, EXACT_MOVES_KEY, EXPORT_CROSSINGS_KEY,
     EXPORT_LANGUAGE_KEY, EXPORT_LINK_CROSSINGS_KEY, EXPORT_MARK_SIZES_KEY, LANGUAGE_KEY,
-    LIBRARY_KEY, LINK_CROSSING_SIZE_KEY, LINK_CROSSINGS_KEY, Mode, Pending, RECENT_KEY,
-    SHOW_LINKS_KEY, SHOW_ZERO_KEY, THEME_KEY, Tool,
+    LIBRARY_KEY, LINK_CROSSING_SIZE_KEY, LINK_CROSSINGS_KEY, Mode, PARAMETER_NAMES_KEY, Pending,
+    RECENT_KEY, SHOW_LINKS_KEY, SHOW_ZERO_KEY, THEME_KEY, Tool,
 };
 use crate::i18n;
 use crate::i18n::trf;
@@ -112,6 +112,7 @@ impl eframe::App for App {
         eframe::set_value(storage, LINK_CROSSING_SIZE_KEY, &self.link_crossing_size);
         eframe::set_value(storage, RECENT_KEY, &self.recent);
         eframe::set_value(storage, SHOW_ZERO_KEY, &self.show_zero_parameters);
+        eframe::set_value(storage, PARAMETER_NAMES_KEY, &self.parameter_names);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);
         eframe::set_value(storage, EXACT_MOVES_KEY, &self.sim.exact_moves);
         if let Ok(json) = serde_json::to_string(&self.library) {

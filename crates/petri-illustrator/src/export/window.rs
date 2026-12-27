@@ -53,6 +53,9 @@ impl crate::app::App {
             (self.link_crossings, self.link_crossing_size),
         ];
         let coloured = document.knows_colours();
+        let bound =
+            document.has_bindings() || document.templates.iter().any(|t| t.net.has_bindings());
+        let by_name = self.parameter_names;
         let settings = &mut self.export;
         egui::Window::new(tr("Export picture"))
             .open(&mut open)
@@ -137,6 +140,12 @@ impl crate::app::App {
                             "Beside the dots of arcs and under the names of places: for a black \
                              and white print",
                         ));
+                }
+                if bound {
+                    let mut by_name = settings.parameter_names.unwrap_or(by_name);
+                    if (ui.checkbox(&mut by_name, tr("Show names of model parameters"))).changed() {
+                        settings.parameter_names = Some(by_name);
+                    }
                 }
                 egui::Grid::new("export-crossings").show(ui, |ui| {
                     ui.spacing_mut().slider_width = 60.0;

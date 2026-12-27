@@ -240,6 +240,15 @@ impl App {
                 .on_hover_text(tr(
                     "Under each transition, also d = 0 and p = 0 (hidden by default)",
                 ));
+                ui.checkbox(
+                    &mut self.parameter_names,
+                    tr("Show names of model parameters"),
+                )
+                .on_hover_text(tr(
+                    "In places, on arcs and under transitions, the name of the parameter a field is \
+                     bound to, such as n, in place of its value, 25. In a run places show their \
+                     tokens",
+                ));
                 if self.allows_objects() {
                     let view = self.net.view;
                     if self.take_layout_button(ui, view) {
@@ -292,7 +301,12 @@ impl App {
                 Self::language_menu(ui);
             });
             ui.menu_button(tr("Library"), |ui| self.library_menu(ui));
-            ui.menu_button("MCP", |ui| self.mcp_menu(ui));
+            // Stays open while a port is typed in it.
+            let stays = egui::containers::menu::MenuConfig::new()
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            egui::containers::menu::MenuButton::new("MCP")
+                .config(stays)
+                .ui(ui, |ui| self.mcp_menu(ui));
             ui.menu_button(tr("Help"), |ui| self.help_menu(ui));
         });
     }

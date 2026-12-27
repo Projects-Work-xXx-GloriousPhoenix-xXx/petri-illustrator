@@ -1,6 +1,7 @@
 //! Drawing places and transitions.
 
 use super::node_labels::{delay_named, delay_text, signed};
+use super::parameter_names::draw_in_place;
 use super::{Palette, Transform};
 use crate::app::{App, Mode};
 use crate::diagram::{Node, Selection};
@@ -92,7 +93,12 @@ impl App {
                         Mode::Simulate => (running.as_ref())
                             .map_or_else(|| self.starting_dots(id), |m| self.dots_in(m, id)),
                     };
-                    draw_place_tokens(painter, tf, center, &dots, palette.ink);
+                    match self.tokens_parameter(id) {
+                        Some(name) if !(self.textbook && reference) => {
+                            draw_in_place(painter, tf, center, name, palette);
+                        }
+                        _ => draw_place_tokens(painter, tf, center, &dots, palette.ink),
+                    }
                 }
                 Node::Transition(id) => {
                     let size = match node.shape(&self.net) {
@@ -149,19 +155,21 @@ impl App {
             // What the copies of its object differ in is called by the parameter's name, or in
             // a run, has the value of the copy shown.
             let (delay, priority) = self.of_copies(id);
-            if let Some(delay) = delay {
+            if let Some(delay) = delay.or_else(|| self.delay_parameter(transition)) {
                 lines.push((delay, true));
             } else if all || transition.delay.mean() != 0.0 {
                 lines.push((delay_text(&transition.delay), true));
             }
             // A priority of 0 too where it decides a conflict, as against a higher one.
-            if let Some(priority) = priority {
+            if let Some(priority) = priority.or_else(|| self.priority_parameter(transition)) {
                 lines.push((priority, true));
             } else if all || transition.priority != 0 || diagram::priority_decides(&self.net, id) {
                 lines.push((format!("p = {}", transition.priority), true));
             }
             #[allow(clippy::float_cmp)]
-            if all || transition.probability != 1.0 {
+            if let Some(probability) = self.probability_parameter(transition) {
+                lines.push((probability, true));
+            } else if all || transition.probability != 1.0 {
                 lines.push((format!("r = {}", transition.probability), true));
             }
             for (name, own) in &transition.by_colour {
