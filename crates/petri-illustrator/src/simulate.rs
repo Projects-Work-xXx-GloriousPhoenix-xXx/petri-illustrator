@@ -11,7 +11,7 @@ use eframe::egui;
 use petri_core::{ArcKindRegistry, Marking, Measure, Net, ObjectId, Quantity, TransitionId};
 use petri_sim::{EventKind, SimError, Simulation, Sought};
 
-pub(crate) use fields::{channels_editor, delay_editor};
+pub(crate) use fields::{channels_editor, delay_editor, probability_editor};
 
 /// Events kept for the trace in the panel.
 const TRACE_LIMIT: usize = 500;

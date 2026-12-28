@@ -368,7 +368,8 @@ pub(crate) fn tidy_template(template: &mut Template) {
         match p.target {
             ParameterTarget::Delay { transition }
             | ParameterTarget::Priority { transition }
-            | ParameterTarget::Channels { transition } => transitions.contains(&transition),
+            | ParameterTarget::Channels { transition }
+            | ParameterTarget::Probability { transition } => transitions.contains(&transition),
             ParameterTarget::Tokens { place } => places.contains(&place),
             ParameterTarget::Weight { .. } => target_in(net, None, p.target),
         }

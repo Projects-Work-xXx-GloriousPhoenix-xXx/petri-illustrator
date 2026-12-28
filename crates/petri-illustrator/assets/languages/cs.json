@@ -151,6 +151,7 @@
     "{count} objects made, instances of the template {name}. The net works as before.": "Vytvořené objekty: {count}, instance šablony {name}. Síť funguje jako dříve.",
     "{name}: delay": "{name}: zpoždění",
     "{name}: priority": "{name}: priorita",
+    "{name}: probability": "{name}: pravděpodobnost",
     "{name}: channels": "{name}: kanály",
     "{name}: tokens": "{name}: značky",
     "{a} → {b}: weight": "{a} → {b}: váha",

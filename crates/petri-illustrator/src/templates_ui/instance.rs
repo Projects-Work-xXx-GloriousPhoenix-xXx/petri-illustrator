@@ -55,6 +55,10 @@ impl App {
                 targets.push((tr("Delay"), ParameterTarget::Delay { transition: r }));
                 targets.push((tr("Priority"), ParameterTarget::Priority { transition: r }));
                 targets.push((tr("Channels"), ParameterTarget::Channels { transition: r }));
+                targets.push((
+                    tr("Probability"),
+                    ParameterTarget::Probability { transition: r },
+                ));
             }
             Selection::Node(node @ Node::Place(p)) => {
                 let Some(r) = role(node) else { return };
@@ -240,7 +244,8 @@ impl App {
                 (
                     ParameterTarget::Delay { transition }
                     | ParameterTarget::Priority { transition }
-                    | ParameterTarget::Channels { transition },
+                    | ParameterTarget::Channels { transition }
+                    | ParameterTarget::Probability { transition },
                     Selection::Node(n @ Node::Transition(_)),
                 ) => roles(&self.net, n) == Some(transition),
                 (ParameterTarget::Tokens { place }, Selection::Node(n @ Node::Place(_))) => {
@@ -452,6 +457,7 @@ impl App {
                     );
                 }
                 ParameterValue::Channels(c) => crate::simulate::channels_editor(ui, c),
+                ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, p),
             }
             if matches!(parameter.target, ParameterTarget::Weight { .. })
                 && let ParameterValue::Number(n) = &mut value

@@ -151,6 +151,7 @@
     "{count} objects made, instances of the template {name}. The net works as before.": "Utworzone obiekty: {count}, instancje szablonu {name}. Sieć działa jak dotychczas.",
     "{name}: delay": "{name}: opóźnienie",
     "{name}: priority": "{name}: priorytet",
+    "{name}: probability": "{name}: prawdopodobieństwo",
     "{name}: channels": "{name}: kanały",
     "{name}: tokens": "{name}: znaczniki",
     "{a} → {b}: weight": "{a} → {b}: waga",

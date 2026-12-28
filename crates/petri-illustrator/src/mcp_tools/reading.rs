@@ -307,6 +307,7 @@ fn describe_template(template: &Template, net: &Net) -> Value {
                     ParameterTarget::Delay { .. } => "delay",
                     ParameterTarget::Priority { .. } => "priority",
                     ParameterTarget::Channels { .. } => "channels",
+                    ParameterTarget::Probability { .. } => "probability",
                     ParameterTarget::Tokens { .. } => "tokens",
                     ParameterTarget::Weight { .. } => "weight",
                 };

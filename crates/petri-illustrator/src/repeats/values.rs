@@ -53,6 +53,10 @@ impl Found {
             values.push((Field::Delay(i), ParameterValue::Delay(t.delay.clone())));
             values.push((Field::Priority(i), ParameterValue::Number(t.priority)));
             values.push((Field::Channels(i), ParameterValue::Channels(t.channels)));
+            values.push((
+                Field::Probability(i),
+                ParameterValue::Probability(t.probability),
+            ));
         }
         let places = part.places.iter().zip(&self.selected).enumerate();
         for (i, (&p, _)) in places.filter(|(_, (_, selected))| **selected) {
@@ -112,6 +116,7 @@ impl Found {
                 Field::Delay(i) => trf!("{name}: delay", name = t(i)),
                 Field::Priority(i) => trf!("{name}: priority", name = t(i)),
                 Field::Channels(i) => trf!("{name}: channels", name = t(i)),
+                Field::Probability(i) => trf!("{name}: probability", name = t(i)),
                 Field::Tokens(i) => trf!("{name}: tokens", name = p(i)),
                 Field::Weight(i) => {
                     let link = &self.arcs[i];
@@ -132,6 +137,7 @@ pub(super) enum Field {
     Delay(usize),
     Priority(usize),
     Channels(usize),
+    Probability(usize),
     Tokens(usize),
     Weight(usize),
 }

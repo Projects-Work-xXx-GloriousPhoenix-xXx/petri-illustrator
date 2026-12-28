@@ -96,6 +96,7 @@ impl ParameterValue {
             Self::Number(_) => Self::Number(whole(n)?),
             Self::Tokens(_) => Self::Tokens(whole(n)?),
             Self::Channels(_) => Self::Channels(Some(whole::<u32>(n).filter(|&c| c > 0)?)),
+            Self::Probability(_) => Self::Probability(Some(n).filter(|p| (0.0..=1.0).contains(p))?),
         })
     }
 }

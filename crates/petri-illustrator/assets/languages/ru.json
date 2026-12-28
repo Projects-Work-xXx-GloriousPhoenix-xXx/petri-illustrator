@@ -151,6 +151,7 @@
     "{count} objects made, instances of the template {name}. The net works as before.": "Создано объектов: {count}, это экземпляры шаблона {name}. Сеть работает как прежде.",
     "{name}: delay": "{name}: задержка",
     "{name}: priority": "{name}: приоритет",
+    "{name}: probability": "{name}: вероятность",
     "{name}: channels": "{name}: каналы",
     "{name}: tokens": "{name}: маркеры",
     "{a} → {b}: weight": "{a} → {b}: кратность",

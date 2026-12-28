@@ -151,6 +151,7 @@
     "{count} objects made, instances of the template {name}. The net works as before.": "{count} oggetti creati, istanze del template {name}. La rete funziona come prima.",
     "{name}: delay": "{name}: ritardo",
     "{name}: priority": "{name}: priorità",
+    "{name}: probability": "{name}: probabilità",
     "{name}: channels": "{name}: canali",
     "{name}: tokens": "{name}: token",
     "{a} → {b}: weight": "{a} → {b}: peso",

@@ -151,6 +151,7 @@
     "{count} objects made, instances of the template {name}. The net works as before.": "テンプレート {name} のインスタンスとして、オブジェクトを {count} 個作成しました。ネットの動作は変わりません。",
     "{name}: delay": "{name}: 遅延",
     "{name}: priority": "{name}: 優先度",
+    "{name}: probability": "{name}: 確率",
     "{name}: channels": "{name}: チャネル",
     "{name}: tokens": "{name}: トークン",
     "{a} → {b}: weight": "{a} → {b}: 重み",

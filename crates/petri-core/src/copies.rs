@@ -45,6 +45,9 @@ impl ParameterValue {
             (ParameterTarget::Delay { .. }, Self::Delay(d)) => transition.delay = d.clone(),
             (ParameterTarget::Priority { .. }, Self::Number(n)) => transition.priority = *n,
             (ParameterTarget::Channels { .. }, Self::Channels(c)) => transition.channels = *c,
+            (ParameterTarget::Probability { .. }, Self::Probability(p)) => {
+                transition.probability = *p;
+            }
             _ => {}
         }
     }
@@ -90,7 +93,8 @@ impl Net {
             .filter_map(|home| match parameter.target {
                 ParameterTarget::Delay { transition: t }
                 | ParameterTarget::Priority { transition: t }
-                | ParameterTarget::Channels { transition: t } => {
+                | ParameterTarget::Channels { transition: t }
+                | ParameterTarget::Probability { transition: t } => {
                     transition(home, t).map(Element::Transition)
                 }
                 ParameterTarget::Tokens { place: p } => place(home, p).map(Element::Place),

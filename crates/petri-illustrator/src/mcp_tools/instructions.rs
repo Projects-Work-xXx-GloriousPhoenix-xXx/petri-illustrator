@@ -53,7 +53,7 @@ Objects that differ in anything else are objects of their own.
 
 Templates are patterns of objects. An instance (object with a template) is kept equal to its \
 template: change the template (edit_model with template: <name>), not the instance's nodes. \
-Template parameters (delay, priority, channels, tokens, arc weight) take values per instance \
+Template parameters (delay, priority, probability, channels, tokens, arc weight) take values per instance \
 (update an object's values). A template's inputs are places its instances get from outside, as \
 reference places. insert_template places an instance; make_template turns an object into one. \
 An object with objects inside (instances of other templates among them) makes a composite \

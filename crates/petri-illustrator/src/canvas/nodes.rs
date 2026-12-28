@@ -155,7 +155,7 @@ impl App {
             let all = self.show_zero_parameters;
             // What the copies of its object differ in is called by the parameter's name, or in
             // a run, has the value of the copy shown.
-            let (delay, priority) = self.of_copies(id);
+            let (delay, priority, chance) = self.of_copies(id);
             if let Some(delay) = delay.or_else(|| self.delay_parameter(transition)) {
                 lines.push((delay, true));
             } else if all || transition.delay.mean() != 0.0 {
@@ -168,7 +168,7 @@ impl App {
                 lines.push((format!("p = {}", transition.priority), true));
             }
             #[allow(clippy::float_cmp)]
-            if let Some(probability) = self.probability_parameter(transition) {
+            if let Some(probability) = chance.or_else(|| self.probability_parameter(transition)) {
                 lines.push((probability, true));
             } else if all || transition.probability != 1.0 {
                 lines.push((format!("r = {}", transition.probability), true));
@@ -188,11 +188,11 @@ impl App {
         lines
     }
 
-    /// The lines of the delay and the priority of `t` where the copies of an object around it
-    /// have some of their own.
-    fn of_copies(&self, t: TransitionId) -> (Option<String>, Option<String>) {
+    /// The lines of the delay, the priority and the probability of `t` where the copies of an
+    /// object around it have some of their own.
+    fn of_copies(&self, t: TransitionId) -> (Option<String>, Option<String>, Option<String>) {
         use petri_core::{Element, ParameterTarget, ParameterValue};
-        let (mut delay, mut priority) = (None, None);
+        let (mut delay, mut priority, mut probability) = (None, None, None);
         let transition = &self.net.transitions[t.0 as usize];
         let around = (transition.object.into_iter()).chain(
             transition
@@ -233,11 +233,18 @@ impl App {
                             Some(_) => format!("p = {}", transition.priority),
                         });
                     }
+                    ParameterTarget::Probability { .. } => {
+                        probability = Some(match shown {
+                            None => format!("r = {}", parameter.name),
+                            Some(Some(ParameterValue::Probability(r))) => format!("r = {r}"),
+                            Some(_) => format!("r = {}", transition.probability),
+                        });
+                    }
                     _ => {}
                 }
             }
         }
-        (delay, priority)
+        (delay, priority, probability)
     }
 }
 

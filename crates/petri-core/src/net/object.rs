@@ -140,6 +140,9 @@ pub enum ParameterTarget {
     Channels {
         transition: u32,
     },
+    Probability {
+        transition: u32,
+    },
     Tokens {
         place: u32,
     },
@@ -161,4 +164,5 @@ pub enum ParameterValue {
     Tokens(u64),
     /// Channels; `None` for no limit.
     Channels(Option<u32>),
+    Probability(f64),
 }

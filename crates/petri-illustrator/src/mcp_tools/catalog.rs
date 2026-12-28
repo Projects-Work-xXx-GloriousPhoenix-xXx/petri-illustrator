@@ -56,7 +56,7 @@ pub(super) fn tools() -> Vec<Tool> {
 - set_stop_condition {condition (as until of simulate_model; null: none)}: the condition kept with the net, to which the user can wind a run.\n\
 - arrange {items?}: lays out the nodes (all of the net without items; objects count with all their members) left to right along the flow, on the grid; Petri objects as whole blocks, instances keeping their template's shape; in the folded view the boxes, in columns and in line, what is inside them staying as it is. Moves nothing else.\n\
 - add_template {name}: an empty template, to be drawn by edit_model with `template`; it needs instances only once it is a finished object. rename_template {template, name}. remove_template {template}: its instances stay, as plain objects. detach {object}: makes one instance a plain object, which no longer follows its template.\n\
-- with `template`, also: set_input {place, input}, set_parameter {item, field (delay, priority, channels, tokens, weight), on, name?} (an item in an object of the template: the value reaches every instance of that object's template there).",
+- with `template`, also: set_input {place, input}, set_parameter {item, field (delay, priority, probability, channels, tokens, weight), on, name?} (an item in an object of the template: the value reaches every instance of that object's template there).",
             schema: || {
                 json!({
                     "type": "object",

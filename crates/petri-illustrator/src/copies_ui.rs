@@ -71,6 +71,7 @@ fn cell(
                 crate::tools_ui::number(ui, field);
             }
             ParameterValue::Channels(c) => crate::simulate::channels_editor(ui, c),
+            ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, p),
         }
         let delay = match &value {
             ParameterValue::Delay(d) => Some(crate::canvas::delay_text(d)),

@@ -151,6 +151,7 @@
     "{count} objects made, instances of the template {name}. The net works as before.": "{count} Objekte erstellt, Instanzen der Vorlage {name}. Das Netz arbeitet wie zuvor.",
     "{name}: delay": "{name}: Verzögerung",
     "{name}: priority": "{name}: Priorität",
+    "{name}: probability": "{name}: Wahrscheinlichkeit",
     "{name}: channels": "{name}: Kanäle",
     "{name}: tokens": "{name}: Marken",
     "{a} → {b}: weight": "{a} → {b}: Gewicht",

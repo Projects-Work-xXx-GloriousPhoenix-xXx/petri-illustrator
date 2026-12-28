@@ -151,6 +151,7 @@
     "{count} objects made, instances of the template {name}. The net works as before.": "已创建 {count} 个对象，均为模板 {name} 的实例。网的行为与之前相同。",
     "{name}: delay": "{name}：延迟",
     "{name}: priority": "{name}：优先级",
+    "{name}: probability": "{name}：概率",
     "{name}: channels": "{name}：通道",
     "{name}: tokens": "{name}：托肯",
     "{a} → {b}: weight": "{a} → {b}：权重",
