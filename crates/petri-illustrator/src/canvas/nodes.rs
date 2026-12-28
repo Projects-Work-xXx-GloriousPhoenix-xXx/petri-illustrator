@@ -7,6 +7,7 @@ use crate::app::{App, Mode};
 use crate::colors_ui::shown;
 use crate::diagram::{Node, Selection};
 use crate::geometry::PLACE_RADIUS;
+use crate::i18n::tr;
 use crate::token_colours::{Dot, draw_place_tokens, paint_dot};
 use crate::{diagram, geometry};
 use eframe::egui;
@@ -78,6 +79,7 @@ impl App {
                             painter.circle_stroke(center, radius - tf.scale(2.2), inner);
                         }
                     }
+                    let place = id;
                     let id = if self.mode == Mode::Simulate {
                         let shown = |o| self.sim.copy(&self.net, o) as usize - 1;
                         self.net.resolve_in(id, |o| Some(shown(o)))
@@ -89,8 +91,13 @@ impl App {
                         Mode::Edit if self.textbook && reference => Vec::new(),
                         Mode::Edit => self.starting_dots(id),
                         Mode::Play => self.dots_in(&self.marking, id),
-                        Mode::Simulate => (running.as_ref())
-                            .map_or_else(|| self.starting_dots(id), |m| self.dots_in(m, id)),
+                        Mode::Simulate => {
+                            let next = (self.net.next_copy_of(place))
+                                .filter(|_| self.net.resolve(place) == id)
+                                .and_then(|o| self.sim.marking_next(&self.net, o));
+                            (next.as_ref().or(running.as_ref()))
+                                .map_or_else(|| self.starting_dots(id), |m| self.dots_in(m, id))
+                        }
                     };
                     match self.tokens_parameter(id) {
                         Some(name) if !(self.textbook && reference) => {
@@ -150,12 +157,17 @@ impl App {
         {
             lines.extend(self.tokens_named(id).map(|named| (named, true)));
         }
+        if let Node::Place(id) = node
+            && self.net.next_copy_of(id).is_some()
+        {
+            lines.push((tr("next copy").to_owned(), true));
+        }
         if let Node::Transition(id) = node {
             let transition = &self.net.transitions[id.0 as usize];
             let all = self.show_zero_parameters;
             // What the copies of its object differ in is called by the parameter's name, or in
             // a run, has the value of the copy shown.
-            let (delay, priority) = self.of_copies(id);
+            let (delay, priority, chance) = self.of_copies(id);
             if let Some(delay) = delay.or_else(|| self.delay_parameter(transition)) {
                 lines.push((delay, true));
             } else if all || transition.delay.mean() != 0.0 {
@@ -168,7 +180,7 @@ impl App {
                 lines.push((format!("p = {}", transition.priority), true));
             }
             #[allow(clippy::float_cmp)]
-            if let Some(probability) = self.probability_parameter(transition) {
+            if let Some(probability) = chance.or_else(|| self.probability_parameter(transition)) {
                 lines.push((probability, true));
             } else if all || transition.probability != 1.0 {
                 lines.push((format!("r = {}", transition.probability), true));
@@ -188,11 +200,11 @@ impl App {
         lines
     }
 
-    /// The lines of the delay and the priority of `t` where the copies of an object around it
-    /// have some of their own.
-    fn of_copies(&self, t: TransitionId) -> (Option<String>, Option<String>) {
+    /// The lines of the delay, the priority and the probability of `t` where the copies of an
+    /// object around it have some of their own.
+    fn of_copies(&self, t: TransitionId) -> (Option<String>, Option<String>, Option<String>) {
         use petri_core::{Element, ParameterTarget, ParameterValue};
-        let (mut delay, mut priority) = (None, None);
+        let (mut delay, mut priority, mut probability) = (None, None, None);
         let transition = &self.net.transitions[t.0 as usize];
         let around = (transition.object.into_iter()).chain(
             transition
@@ -233,11 +245,18 @@ impl App {
                             Some(_) => format!("p = {}", transition.priority),
                         });
                     }
+                    ParameterTarget::Probability { .. } => {
+                        probability = Some(match shown {
+                            None => format!("r = {}", parameter.name),
+                            Some(Some(ParameterValue::Probability(r))) => format!("r = {r}"),
+                            Some(_) => format!("r = {}", transition.probability),
+                        });
+                    }
                     _ => {}
                 }
             }
         }
-        (delay, priority)
+        (delay, priority, probability)
     }
 }
 

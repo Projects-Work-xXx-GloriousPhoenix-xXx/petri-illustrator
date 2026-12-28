@@ -281,6 +281,8 @@ fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ou
             .then(|| serde_json::to_string(&place.copy_references).ok())
             .flatten()
             .map(|v| format!("<copyReferences>{}</copyReferences>", escape(&v))),
+        (place.reference.is_some() && place.next_copy)
+            .then(|| "<nextCopy>true</nextCopy>".to_owned()),
         json_extra("coloured", !place.coloured.is_empty(), &place.coloured),
         place.shared.then(|| "<shared>true</shared>".to_owned()),
     ];

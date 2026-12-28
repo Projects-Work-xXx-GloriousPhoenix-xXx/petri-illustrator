@@ -181,6 +181,15 @@ pub(crate) fn channels_editor(ui: &mut egui::Ui, channels: &mut Option<u32>) {
     });
 }
 
+/// The field of a transition's probability.
+pub(crate) fn probability_editor(ui: &mut egui::Ui, probability: &mut f64) {
+    let field = egui::DragValue::new(probability)
+        .speed(0.01)
+        .range(0.0..=1.0)
+        .max_decimals(4);
+    crate::tools_ui::number(ui, field);
+}
+
 fn law_name(delay: &Delay) -> &'static str {
     match delay {
         Delay::Constant { .. } => tr("constant"),

@@ -66,10 +66,10 @@ impl App {
             // Room around File, Edit and View, so that their highlight does not hug the word.
             ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
             ui.menu_button(tr("File"), |ui| {
-                if shortcut_button(ui, tr("New…"), &SHORTCUT_NEW).clicked() {
+                if shortcut_button(ui, tr("New"), &SHORTCUT_NEW).clicked() {
                     self.ask_new();
                 }
-                if shortcut_button(ui, tr("Open…"), &SHORTCUT_OPEN).clicked() {
+                if shortcut_button(ui, tr("Open"), &SHORTCUT_OPEN).clicked() {
                     self.request(&ctx, Pending::Open);
                 }
                 ui.add_enabled_ui(!self.recent.is_empty(), |ui| {
@@ -101,12 +101,12 @@ impl App {
                 if shortcut_button(ui, tr("Save"), &SHORTCUT_SAVE).clicked() {
                     self.request_save(&ctx, false, None);
                 }
-                if shortcut_button(ui, tr("Save as…"), &SHORTCUT_SAVE_AS).clicked() {
+                if shortcut_button(ui, tr("Save as"), &SHORTCUT_SAVE_AS).clicked() {
                     self.request_save(&ctx, true, None);
                 }
                 ui.separator();
                 if ui
-                    .button(tr("Export picture…"))
+                    .button(tr("Export picture"))
                     .on_hover_text(tr("The net, its objects or templates as SVG or PNG"))
                     .clicked()
                 {
@@ -308,6 +308,7 @@ impl App {
                 .config(stays)
                 .ui(ui, |ui| self.mcp_menu(ui));
             ui.menu_button(tr("Help"), |ui| self.help_menu(ui));
+            self.update_button(ui);
         });
     }
 

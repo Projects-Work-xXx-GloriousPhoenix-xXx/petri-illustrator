@@ -68,6 +68,9 @@ pub(super) fn add_reference(net: &mut Net, batch: &mut Batch, op: &Value) -> Res
     let place = batch.place(net, required(op, "place")?)?;
     let object = owner(batch, net, op)?;
     let r = diagram::add_reference(net, diagram::place_id(place), object);
+    if op["next_copy"] == true {
+        link_next(net, r.0 as usize, place)?;
+    }
     if let Some(name) = text(op, "name") {
         name.trim().clone_into(&mut net.places[r.0 as usize].name);
     }
@@ -76,6 +79,31 @@ pub(super) fn add_reference(net: &mut Net, batch: &mut Batch, op: &Value) -> Res
     }
     batch.remember(op, Item::Place(r.0 as usize))?;
 
+    Ok(())
+}
+
+/// Makes `reference` stand for `place` of the same object in the next copy.
+fn link_next(net: &mut Net, reference: usize, place: usize) -> Result<(), String> {
+    let (r, to) = (diagram::place_id(reference), diagram::place_id(place));
+    let to = net.resolve(to);
+    if net.next_copy_between(r, to).is_none() {
+        return Err(format!(
+            "p{reference} and p{} are not two places of one object with a count above 1: only \
+             its copies have a next one",
+            to.0
+        ));
+    }
+    if !crate::templates::may_unlink(net, r) {
+        return Err(format!(
+            "p{reference} is no input of its template: make it one (set_input), or link it there"
+        ));
+    }
+    if !diagram::link_next(net, r, to) {
+        return Err(format!(
+            "p{reference} and p{} both have tokens, or another place stands for p{reference}",
+            to.0
+        ));
+    }
     Ok(())
 }
 
@@ -107,13 +135,18 @@ pub(super) fn link(net: &mut Net, batch: &mut Batch, op: &Value) -> Result<(), S
         }
         return Err("`place` is required".to_owned());
     };
+    if op["next_copy"] == true {
+        link_next(net, reference, place)?;
+        return own.map_or(Ok(()), |own| link_copies(net, reference, &own));
+    }
     if unconnected_input(net, reference) {
         // An input of an instance becomes a reference to the place outside.
         let r = diagram::place_id(reference);
         let target = net.resolve(diagram::place_id(place));
         if Node::Place(target).object(net) == Node::Place(r).object(net) {
             return Err(format!(
-                "p{place} is in the same object: an input connects to a place outside"
+                "p{place} is in the same object: an input connects to a place outside, or, in an \
+                 object with a count, to one of the next copy (next_copy: true)"
             ));
         }
         diagram::connect_reference(net, r, diagram::place_id(place));
@@ -187,8 +220,8 @@ pub(super) fn merge_objects(net: &mut Net, batch: &mut Batch, op: &Value) -> Res
         }
         objects.push(object);
     }
-    crate::templates::take_in(net, &objects)?;
-    for name in &names[1..] {
+    let left = crate::templates::take_in(net, &objects)?[0];
+    for (name, _) in names.iter().zip(&objects).filter(|(_, o)| **o != left) {
         let object = batch.item(net, name)?;
         batch.remove(net, object, true)?;
     }

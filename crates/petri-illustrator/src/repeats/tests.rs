@@ -109,18 +109,30 @@ fn equal_parts_are_found_whatever_their_numbers() {
 }
 
 #[test]
-fn another_kind_direction_or_probability_is_another_part() {
-    for change in 0..3 {
+fn another_kind_or_direction_is_another_part() {
+    for change in 0..2 {
         let mut net = shop(2);
         let last = net.arcs.len() - 1;
         match change {
             0 => net.arcs[last - 3].kind = "information".to_owned(),
-            1 => net.arcs[last].direction = Direction::Input,
-            _ => net.transitions[2].probability = 0.5,
+            _ => net.arcs[last].direction = Direction::Input,
         }
         let found = find(&net, &cashier(&net, 1)).unwrap();
         assert_eq!(found.parts.len(), 1, "{change}");
     }
+}
+
+#[test]
+fn another_probability_becomes_a_parameter() {
+    let mut net = shop(2);
+    net.transitions[2].probability = 0.5;
+    let found = find(&net, &cashier(&net, 1)).unwrap();
+    assert_eq!(found.parts.len(), 2);
+    let names = found.varying_names(&net, &[true; 2]);
+    assert!(
+        names.contains(&"Serve: probability".to_owned()),
+        "{names:?}"
+    );
 }
 
 #[test]

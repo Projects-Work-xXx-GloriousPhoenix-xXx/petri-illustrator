@@ -50,6 +50,7 @@ impl crate::app::App {
             std::mem::replace(&mut self.net, document.clone()),
             self.stash.take(),
             self.tab.take(),
+            self.copies_from.take(),
         );
         // Each picture of the model is drawn in its own view, with its own layout.
         let unfolded = crate::views::in_view(document, petri_core::View::Objects);
@@ -57,11 +58,18 @@ impl crate::app::App {
         if settings.net && document.has_view(petri_core::View::Net) {
             let net = crate::views::in_view(document, petri_core::View::Net);
             // With the copies of objects ×N, as the canvas shows them.
-            let net = crate::net_copies::drawn(&net).map_or(net, |(net, _)| net);
+            let net = match crate::net_copies::drawn(&net, true) {
+                Some((drawn, from)) => {
+                    self.copies_from = Some(from);
+                    drawn
+                }
+                None => net,
+            };
             self.net = fused(&net);
             // Fused, the net has no references to hide: draw it as a plain net.
             self.net.view = petri_core::View::Objects;
             let picture = self.picture(ctx, "", None, settings.textbook, false);
+            self.copies_from = None;
             pictures.extend(picture.map(|p| p.in_group(Group::Net)));
         }
         if settings.model && document.has_view(petri_core::View::Objects) {
@@ -141,7 +149,7 @@ impl crate::app::App {
                     .in_group(Group::Scheme)
             }));
         }
-        (self.net, self.stash, self.tab) = saved;
+        (self.net, self.stash, self.tab, self.copies_from) = saved;
         pictures
     }
 }

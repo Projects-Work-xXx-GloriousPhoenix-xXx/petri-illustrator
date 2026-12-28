@@ -317,6 +317,9 @@ pub(crate) fn convert(net: &mut Net, found: &Found, ticks: &[bool], name: &str) 
                 Field::Channels(i) => ParameterTarget::Channels {
                     transition: transition_roles[i],
                 },
+                Field::Probability(i) => ParameterTarget::Probability {
+                    transition: transition_roles[i],
+                },
                 Field::Tokens(i) => ParameterTarget::Tokens {
                     place: place_roles[i],
                 },

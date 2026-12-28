@@ -45,9 +45,12 @@ impl App {
     }
 
     /// A line from a place to a place: links a reference place to the other one.
-    pub(super) fn link(&mut self, a: PlaceId, b: PlaceId) {
+    pub(crate) fn link(&mut self, a: PlaceId, b: PlaceId) {
         // One place already: only its line may change.
         let same = self.net.resolve(a) == self.net.resolve(b);
+        if !same && self.link_next_copy(a, b) {
+            return;
+        }
         // An input of an instance that is not connected yet is a place of its own.
         for (input, other) in [(a, b), (b, a)] {
             if !same
@@ -100,6 +103,77 @@ impl App {
                 "Both places have tokens: a linked place has one marking. Leave tokens in only \
                  one of them, then draw the line again.",
             )),
+        }
+    }
+
+    /// A line between two places of one object ×N: the first stands for the other in the next
+    /// copy, so that the copies follow each other in a ring. Returns whether it was one.
+    fn link_next_copy(&mut self, a: PlaceId, b: PlaceId) -> bool {
+        let (mut from, mut to) = (a, b);
+        let net = &self.net;
+        if self.tab.is_some()
+            || Node::Place(a).object(net) != Node::Place(b).object(net)
+            || (net.next_copy_between(a, b).or(net.next_copy_between(b, a))).is_none()
+        {
+            return false;
+        }
+        // The one that is a reference or an input already is what stands for the other.
+        let ready =
+            |p: PlaceId| net.places[p.0 as usize].reference.is_some() || self.unconnected_input(p);
+        if ready(b) && !ready(a) {
+            (from, to) = (b, a);
+        }
+        let instance = (Node::Place(from).object(net))
+            .is_some_and(|o| crate::templates::instance_root(net, o).is_some());
+        if instance && !crate::templates::may_unlink(net, from) && !self.may_be_input(from) {
+            return false;
+        }
+        if !diagram::link_next(&mut self.net, from, to) {
+            self.error(tr(
+                "Both places have tokens, or another place stands for the first: it cannot stand \
+                 for one of the next copy.",
+            ));
+            return true;
+        }
+        if instance {
+            self.mark_input(from);
+            self.expected = true;
+        }
+        self.select(Some(Selection::Node(Node::Place(from))));
+        let (from, to) = (self.net.place_name(from), self.net.place_name(to));
+        let text = trf!(
+            "{from} of each copy is now {to} of the next one, and of the last copy, of the first.",
+            from,
+            to
+        );
+        self.info(text);
+        true
+    }
+
+    /// Whether `p` is a place of an instance that its template could have as an input.
+    fn may_be_input(&self, p: PlaceId) -> bool {
+        let place = &self.net.places[p.0 as usize];
+        place.reference.is_none()
+            && place.role.is_some()
+            && (place
+                .object
+                .and_then(|o| self.net.objects.get(o.0 as usize)))
+            .is_some_and(|o| o.template.is_some())
+    }
+
+    /// Makes `p`, a place of an instance, an input of its template.
+    fn mark_input(&mut self, p: PlaceId) {
+        let place = &self.net.places[p.0 as usize];
+        let (Some(o), Some(role)) = (place.object, place.role) else {
+            return;
+        };
+        let name = self.net.objects[o.0 as usize].template.clone();
+        let template = (self.net.templates.iter_mut()).find(|t| Some(&t.name) == name.as_ref());
+        if let Some(template) = template
+            && !template.inputs.contains(&role)
+        {
+            template.inputs.push(role);
+            template.inputs.sort_unstable();
         }
     }
 

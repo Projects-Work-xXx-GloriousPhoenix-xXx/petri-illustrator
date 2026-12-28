@@ -220,7 +220,12 @@ impl App {
     }
 
     /// Runs `action` now, or first asks about unsaved changes.
-    pub(super) fn request(&mut self, ctx: &egui::Context, action: Pending) {
+    /// Whether the window is about to close, or asks what to do first.
+    pub(crate) fn closes(&self) -> bool {
+        self.allow_close || self.pending.is_some()
+    }
+
+    pub(crate) fn request(&mut self, ctx: &egui::Context, action: Pending) {
         if self.dirty() {
             self.pending = Some(action);
         } else {
@@ -285,7 +290,7 @@ impl App {
             |n| n.to_string_lossy().into_owned(),
         );
         let mark = if self.dirty() { "• " } else { "" };
-        let title = format!("{mark}{file} — Petri Illustrator");
+        let title = format!("{mark}{file} – Petri Illustrator");
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;

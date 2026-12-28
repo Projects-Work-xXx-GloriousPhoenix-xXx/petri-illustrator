@@ -56,6 +56,7 @@ impl App {
             b = self.net.transitions.len(),
             c = self.net.arcs.len()
         ));
+        self.sample_note(ui);
         ui.separator();
 
         let Some(selection) = self.single() else {
@@ -246,13 +247,7 @@ impl App {
                         &mut symbols.probability,
                         false,
                         |ui| {
-                            crate::tools_ui::number(
-                                ui,
-                                egui::DragValue::new(probability)
-                                    .speed(0.01)
-                                    .range(0.0..=1.0)
-                                    .max_decimals(4),
-                            );
+                            crate::simulate::probability_editor(ui, probability);
                         },
                     );
                     ui.end_row();

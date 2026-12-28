@@ -65,6 +65,9 @@ pub(super) fn set_role(
             (Item::Transition(i), "channels") => ParameterTarget::Channels {
                 transition: role_t(i)?,
             },
+            (Item::Transition(i), "probability") => ParameterTarget::Probability {
+                transition: role_t(i)?,
+            },
             (Item::Place(i), "tokens") => ParameterTarget::Tokens {
                 place: net.places[i].role.ok_or("no role")?,
             },

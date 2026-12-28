@@ -46,8 +46,10 @@ mod theme;
 mod token_colours;
 mod tools_ui;
 mod tree_ui;
+mod update;
 mod view_layouts;
 mod views;
+mod web;
 
 use eframe::egui;
 
@@ -77,6 +79,7 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    update::tidy();
     // Opened for an AI assistant (by the bridge): minimized on the taskbar, not taking the
     // focus from what the user is doing.
     let background = std::env::args().any(|a| a == mcp::BACKGROUND_FLAG);
@@ -158,6 +161,12 @@ fn main() -> eframe::Result {
                 .and_then(|s| eframe::get_value::<String>(s, app::LIBRARY_KEY))
                 .and_then(|json| serde_json::from_str(&json).ok())
                 .unwrap_or_default();
+            app.updates.at_start = (cc.storage)
+                .and_then(|s| eframe::get_value::<bool>(s, app::UPDATES_KEY))
+                .unwrap_or(true);
+            if app.updates.at_start {
+                app.updates.look(&cc.egui_ctx, false);
+            }
             app.mcp_settings = mcp::settings::Settings::now();
             app.start_mcp(&cc.egui_ctx);
             app.start_minimized = background;
@@ -165,5 +174,7 @@ fn main() -> eframe::Result {
             app.start_recovery(!background);
             Ok(Box::new(app))
         }),
-    )
+    )?;
+    update::start_next();
+    Ok(())
 }

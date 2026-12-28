@@ -68,6 +68,9 @@ fn describe(net: &Net) -> Value {
                 if let Some(to) = net.link_end(diagram::place_id(i)).filter(|&to| to != r) {
                     v["line_to"] = json!(format!("p{}", to.0));
                 }
+                if net.next_copy_of(diagram::place_id(i)).is_some() {
+                    v["next_copy"] = json!(true);
+                }
                 if !p.copy_references.is_empty() {
                     let own = p.copy_references.iter().map(|to| to.unwrap_or(r));
                     v["copies_to"] = json!(own.map(|to| format!("p{}", to.0)).collect::<Vec<_>>());
@@ -307,6 +310,7 @@ fn describe_template(template: &Template, net: &Net) -> Value {
                     ParameterTarget::Delay { .. } => "delay",
                     ParameterTarget::Priority { .. } => "priority",
                     ParameterTarget::Channels { .. } => "channels",
+                    ParameterTarget::Probability { .. } => "probability",
                     ParameterTarget::Tokens { .. } => "tokens",
                     ParameterTarget::Weight { .. } => "weight",
                 };

@@ -28,9 +28,9 @@ looked up in an `ArcKindRegistry` and answers:
 Conflicts between enabled transitions are resolved by dynamic priority (the sum of bonuses), then
 by static priority, then at random.
 
-The built-in kinds use the same mechanism as new ones. Behaviour that depends on time — such as the
+The built-in kinds use the same mechanism as new ones. Behaviour that depends on time – such as the
 *holding arc*, which interrupts a transition in progress when its place loses its token (the kind is
-registered already; for now it acts as an information arc) — will add
+registered already; for now it acts as an information arc) – will add
 hooks that the simulation engine calls; those hooks belong to the arc kind, not to the engine.
 
 ## Simulation
@@ -84,6 +84,8 @@ a net made by `petri_sim::write_out`, and the model waits in `App::stash` with `
 telling which copy of what each node is. After every edit the drawing goes back to the model
 (`net_copies/keep.rs`): `Layouts::copies`, `ArcBends::copies` and `CrossingLook::copies` hold the
 look of each copy; anything else done to a copy is undone. `App::document` is always the model.
+Of more than 300 nodes `petri_sim::write_out_ends` gives the first two copies and the last; that
+drawing is only looked at and moved, and a run takes the model (`App::leave_sample`).
 
 Templates: `Net::templates` holds each `Template`, a small net of its own with its inputs (roles
 of places each instance connects outside) and parameters (`ParameterTarget`: a field of a node or
@@ -196,6 +198,13 @@ the fonts lack. Japanese and Chinese are drawn with a font of the system (`i18n:
 our own would be many megabytes. A new language is a file, a flag in `assets/flags` and a line in
 `i18n/language.rs`. Errors of the other crates stay English there and are recognised by their fixed parts when shown
 (`i18n::problem`). Tool calls run in English (`i18n::in_english`).
+
+`update` asks GitHub for the latest release when the program starts, in a thread of its own; a
+failure shows only when the user asked. The archive for the system is checked against the SHA-256
+GitHub gives for it. A running program can be renamed but not overwritten on Windows: it becomes
+`….old0`, the new one takes its name, and the next start removes the old one. The names of the
+archives and of the folder in them are those of `.github/workflows/release.yml`; to try an update,
+set `PETRI_ILLUSTRATOR_UPDATES` to an address that answers as GitHub does.
 
 `mcp_tools` holds the tools. Elements have ids of the revision read (`p3`, `t0`, `a5`, `o1`);
 the revision is a hash of the document, and an edit given an older one is refused. An

@@ -264,6 +264,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         p.layouts = layouts_of(*node);
         p.color = node_colors(*node);
+        p.next_copy = tool_value(*node, OURS, "nextCopy").is_some_and(|v| v.trim() == "true");
         if let Some(label) = tool_value(*node, OURS, "label").and_then(|v| kebab(&v)) {
             p.label = label;
         }

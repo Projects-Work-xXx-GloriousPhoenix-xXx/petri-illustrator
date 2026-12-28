@@ -208,7 +208,7 @@ impl crate::app::App {
                     .weak(),
                 );
                 if ui
-                    .add_enabled(count > 0, egui::Button::new(tr("Export…")))
+                    .add_enabled(count > 0, egui::Button::new(tr("Export")))
                     .clicked()
                 {
                     go = true;

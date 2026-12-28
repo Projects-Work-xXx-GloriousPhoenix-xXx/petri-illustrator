@@ -9,6 +9,7 @@ mod node_labels;
 mod nodes;
 mod parameter_names;
 mod pointer;
+mod rings;
 
 #[cfg(test)]
 mod firings_tests;
@@ -244,7 +245,7 @@ impl App {
         self.draw_arcs_of_copies(&painter, tf, &palette);
         self.draw_arcs(&painter, tf, &paths, &lines.arcs, &palette);
         self.draw_frames(&painter, tf, &frames, &palette, true, &links.ports, None);
-        self.draw_links(&painter, tf, &lines.links, &palette);
+        self.draw_links(&painter, tf, &lines.links, &palette, None);
         self.draw_crossings(&painter, tf, &lines, &palette);
         let free = pointer.filter(|_| hovered.is_none());
         self.draw_crossing_rings(&painter, tf, &lines, free, &palette);
@@ -252,6 +253,7 @@ impl App {
         self.draw_link_ends(&painter, tf, &links, pointer, &palette);
         self.draw_box_corners(&painter, tf, &frames, &palette);
         self.draw_arc_preview(&painter, tf, &links, pointer, &palette);
+        self.draw_gaps(&painter, tf, &palette, None);
         self.draw_nodes(&painter, tf, hovered, &palette);
         let labels = self.draw_labels(&painter, tf, &paths, &palette, None);
         self.draw_arc_colours(&painter, tf, &paths, &labels, &palette);
@@ -365,6 +367,12 @@ impl App {
         for node in diagram::nodes(&self.net) {
             bounds.extend_with(node.position(&self.net));
         }
+        for frame in diagram::frames(&self.net) {
+            if diagram::rings::in_ring(&self.net, frame.object) {
+                let under = if frame.collapsed { 0.0 } else { 20.0 };
+                bounds.extend_with(frame.rect.center_bottom() + Vec2::new(0.0, under));
+            }
+        }
         if self.net.view != petri_core::View::Net {
             for bend in (self.net.places.iter()).flat_map(|p| &p.line.route(self.net.view).bends) {
                 bounds.extend_with(Pos2::new(bend[0], bend[1]));
@@ -428,7 +436,7 @@ impl App {
         let picture = crate::export::Picture::capture(ctx, name, crop, |painter| {
             self.draw_frames(painter, tf, &boxes, &palette, false, &[], Some(&mut texts));
             if frames {
-                self.draw_links(painter, tf, &lines.links, &palette);
+                self.draw_links(painter, tf, &lines.links, &palette, Some(&mut texts));
             }
             self.draw_arcs_of_copies(painter, tf, &palette);
             self.draw_arcs(painter, tf, &paths, &lines.arcs, &palette);
@@ -443,6 +451,7 @@ impl App {
             );
             self.draw_crossings(painter, tf, &lines, &palette);
             self.draw_ports(painter, tf, &links.ports, &palette, Some(&mut texts));
+            self.draw_gaps(painter, tf, &palette, Some(&mut texts));
             self.draw_nodes(painter, tf, None, &palette);
             let labels = self.draw_labels(painter, tf, &paths, &palette, Some(&mut texts));
             self.draw_arc_colours(painter, tf, &paths, &labels, &palette);

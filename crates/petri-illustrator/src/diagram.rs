@@ -6,6 +6,7 @@ mod checks;
 mod editing;
 mod frames;
 mod objects;
+pub(crate) mod rings;
 
 #[cfg(test)]
 mod tests;
@@ -28,8 +29,8 @@ pub(crate) use editing::{
 };
 pub(crate) use frames::{Frame, center, folded, frames, stacked};
 pub(crate) use objects::{
-    Link, add_reference, connect_reference, duplicate_object, group, link, links, make_object,
-    object_at, shared_places, stood_for, unlink,
+    Link, add_reference, connect_reference, duplicate_object, group, link, link_next, links,
+    make_object, object_at, shared_places, stood_for, unlink,
 };
 
 /// Least space between an object's frame and the nodes in it, room for their labels.
@@ -185,7 +186,9 @@ impl Node {
     /// false for a reference place (it lies under the place it stands for).
     pub(crate) fn visible(self, net: &Net) -> bool {
         if net.view == petri_core::View::Net {
-            return !matches!(self, Self::Place(id) if net.places[id.0 as usize].reference.is_some());
+            // The end of a copy is where the next one starts, not this one.
+            return !matches!(self, Self::Place(id)
+                if net.places[id.0 as usize].reference.is_some() && net.next_copy_of(id).is_none());
         }
         self.folded_into(net).is_none()
     }

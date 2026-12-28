@@ -186,10 +186,12 @@ impl App {
     /// The Help menu of the menu bar.
     pub(crate) fn help_menu(&mut self, ui: &mut egui::Ui) {
         for help in [Help::Shortcuts, Help::Guide] {
-            if ui.button(format!("{}…", help.title())).clicked() {
+            if ui.button(help.title()).clicked() {
                 self.help = Some(help);
             }
         }
+        ui.separator();
+        self.update_menu(ui);
         ui.separator();
         for (text, path) in [
             (tr("Documentation on GitHub"), "#readme"),

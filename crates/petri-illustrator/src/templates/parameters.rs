@@ -22,7 +22,8 @@ pub(crate) fn parameter_items(template: &Template, parameter: &Parameter) -> Vec
         .filter_map(|at| match parameter.target {
             ParameterTarget::Delay { transition }
             | ParameterTarget::Priority { transition }
-            | ParameterTarget::Channels { transition } => {
+            | ParameterTarget::Channels { transition }
+            | ParameterTarget::Probability { transition } => {
                 transition_in(net, at, transition).map(|t| format!("t{}", t.0))
             }
             ParameterTarget::Tokens { place } => {
@@ -42,7 +43,8 @@ pub(super) fn target_in(net: &Net, object: Option<u32>, target: ParameterTarget)
     match target {
         ParameterTarget::Delay { transition }
         | ParameterTarget::Priority { transition }
-        | ParameterTarget::Channels { transition } => {
+        | ParameterTarget::Channels { transition }
+        | ParameterTarget::Probability { transition } => {
             transition_in(net, object, transition).is_some()
         }
         ParameterTarget::Tokens { place } => place_in(net, object, place).is_some(),
@@ -85,6 +87,9 @@ pub(crate) fn template_value(template: &Template, parameter: &Parameter) -> Opti
         ParameterTarget::Channels { transition: r } => {
             ParameterValue::Channels(transition(r)?.channels)
         }
+        ParameterTarget::Probability { transition: r } => {
+            ParameterValue::Probability(transition(r)?.probability)
+        }
         ParameterTarget::Tokens { place } => {
             ParameterValue::Tokens(net.places[place_in(net, at, place)?.0 as usize].initial_tokens)
         }
@@ -120,6 +125,11 @@ pub(super) fn apply(net: &mut Net, nodes: &[Node], target: ParameterTarget, valu
         (ParameterTarget::Channels { transition }, ParameterValue::Channels(c)) => {
             if let Some(Node::Transition(t)) = find(net, false, transition) {
                 net.transitions[t.0 as usize].channels = c;
+            }
+        }
+        (ParameterTarget::Probability { transition }, ParameterValue::Probability(p)) => {
+            if let Some(Node::Transition(t)) = find(net, false, transition) {
+                net.transitions[t.0 as usize].probability = p;
             }
         }
         (ParameterTarget::Tokens { place }, ParameterValue::Tokens(n)) => {
@@ -164,6 +174,7 @@ pub(crate) fn parameter_name(
         ParameterTarget::Delay { transition } => format!("{} delay", t(transition)),
         ParameterTarget::Priority { transition } => format!("{} priority", t(transition)),
         ParameterTarget::Channels { transition } => format!("{} channels", t(transition)),
+        ParameterTarget::Probability { transition } => format!("{} probability", t(transition)),
         ParameterTarget::Tokens { place } => format!("{} tokens", p(place)),
         ParameterTarget::Weight {
             place,

@@ -165,6 +165,7 @@ pub(crate) struct App {
     /// Templates kept between sessions, for any net.
     pub(crate) library: Vec<petri_core::Template>,
     pub(crate) library_windows: crate::library::Windows,
+    pub(crate) updates: crate::update::Updates,
     /// The export window.
     pub(crate) export: crate::export::Settings,
     /// The window with code, when it is open.
@@ -273,6 +274,7 @@ impl Default for App {
             canvas_center: None,
             library: Vec::new(),
             library_windows: crate::library::Windows::default(),
+            updates: crate::update::Updates::default(),
             export: crate::export::Settings::default(),
             code: None,
             repeats: None,
@@ -349,6 +351,7 @@ pub(crate) const EXACT_MOVES_KEY: &str = "exact-token-moves";
 
 /// Storage key of the template library (JSON text).
 pub(crate) const LIBRARY_KEY: &str = "template-library";
+pub(crate) const UPDATES_KEY: &str = "check-for-updates";
 
 /// Storage key of the language of the interface.
 pub(crate) const LANGUAGE_KEY: &str = "language";

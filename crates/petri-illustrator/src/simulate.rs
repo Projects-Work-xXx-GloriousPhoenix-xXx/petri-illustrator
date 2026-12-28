@@ -11,7 +11,7 @@ use eframe::egui;
 use petri_core::{ArcKindRegistry, Marking, Measure, Net, ObjectId, Quantity, TransitionId};
 use petri_sim::{EventKind, SimError, Simulation, Sought};
 
-pub(crate) use fields::{channels_editor, delay_editor};
+pub(crate) use fields::{channels_editor, delay_editor, probability_editor};
 
 /// Events kept for the trace in the panel.
 const TRACE_LIMIT: usize = 500;
@@ -112,6 +112,16 @@ impl SimPanel {
     /// The marking to draw, if a run has started: of a counted object, that of the copy shown.
     pub(crate) fn marking(&self) -> Option<Marking> {
         self.run.as_ref().map(|run| run.marking_in(&self.chosen()))
+    }
+
+    /// The same with the copy of `o` after the one shown.
+    pub(crate) fn marking_next(&self, net: &Net, o: ObjectId) -> Option<Marking> {
+        let count = net.objects[o.0 as usize].count.max(1);
+        // From 0, so that the number from 1 of the copy shown is that of the next.
+        let next = self.copy(net, o) % count;
+        let chosen = self.chosen();
+        let run = self.run.as_ref()?;
+        Some(run.marking_in(&|x| if x == o { next } else { chosen(x) }))
     }
 
     /// How many firings of `t` are in progress, in the copy shown.

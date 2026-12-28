@@ -90,9 +90,7 @@ impl Search<'_> {
             &net.transitions[other.0 as usize],
         );
         // What an instance cannot have of its own must be equal.
-        #[allow(clippy::float_cmp)]
-        let same = a.probability == b.probability
-            && a.symbols == b.symbols
+        let same = a.symbols == b.symbols
             && a.by_colour == b.by_colour
             && self.index.signature(id) == self.index.signature(other);
         if b.object.is_some()
@@ -102,7 +100,9 @@ impl Search<'_> {
         {
             return None;
         }
+        #[allow(clippy::float_cmp)]
         let numbers = u8::from(a.delay != b.delay)
+            + u8::from(a.probability != b.probability)
             + u8::from(a.priority != b.priority)
             + u8::from(a.channels != b.channels);
         Some(self.cost(

@@ -161,10 +161,14 @@ impl Writer<'_> {
             let _ = writeln!(out, "    net[{name}].channels = Some({channels});");
         }
         out.push_str(&super::colours::of_transition(t, name));
+        let parameter = self.parameter(
+            t.object,
+            |x| matches!(x, ParameterTarget::Probability { transition } if Some(*transition) == t.role),
+        );
         #[allow(clippy::float_cmp)]
-        if t.probability != 1.0 || t.symbols.probability.is_some() {
+        if t.probability != 1.0 || t.symbols.probability.is_some() || parameter.is_some() {
             let symbol = t.symbols.probability.as_ref();
-            let probability = self.field(None, symbol, "f64", format!("{:?}", t.probability));
+            let probability = self.field(parameter, symbol, "f64", format!("{:?}", t.probability));
             let _ = writeln!(out, "    net[{name}].probability = {probability};");
         }
     }

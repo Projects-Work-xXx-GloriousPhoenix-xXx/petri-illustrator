@@ -28,9 +28,7 @@ desktop.ini
 .env.*
 
 # Works
-works/*.json
-works/*.pnml
-works
+/tmp/
 
 # Examples
 examples/

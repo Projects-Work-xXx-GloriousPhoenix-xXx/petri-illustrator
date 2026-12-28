@@ -4,7 +4,7 @@
 //! The first row is the object itself: its values and links are those its panel shows, and the
 //! copies without some of their own have them too.
 
-mod columns;
+pub(crate) mod columns;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -26,6 +26,11 @@ pub(crate) use columns::{bind, fill, set_symbol, set_target, set_value};
 const COLUMN_WIDTH: f32 = 136.0;
 
 const NUMBER_WIDTH: f32 = 26.0;
+
+/// What place `p` of the next copy of its object is called in a list of places.
+pub(crate) fn next_copy_name(net: &Net, p: PlaceId) -> String {
+    trf!("{place} of the next copy", place = net.place_name(p))
+}
 
 /// What a cell of a value was changed to.
 enum Change {
@@ -71,6 +76,7 @@ fn cell(
                 crate::tools_ui::number(ui, field);
             }
             ParameterValue::Channels(c) => crate::simulate::channels_editor(ui, c),
+            ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, p),
         }
         let delay = match &value {
             ParameterValue::Delay(d) => Some(crate::canvas::delay_text(d)),
@@ -133,7 +139,7 @@ impl App {
             .map(|c| title(&self.net, o, c))
             .collect();
         if ui
-            .button(tr("Differences between copies…"))
+            .button(tr("Differences between copies"))
             .on_hover_text(tr(
                 "A table of the copies: values of parameters and outside places that each has \
                  of its own",
@@ -279,7 +285,8 @@ fn copies_header(ui: &mut egui::Ui, net: &mut Net, o: ObjectId, columns: &[Colum
                     ui.data_mut(|d| d.insert_temp(id, text));
                 }
                 Column::Place(p) => {
-                    let several = family(net, target(net, *p, 0)).len() > 1;
+                    let several = net.next_copy_of(*p).is_none()
+                        && family(net, target(net, *p, 0)).len() > 1;
                     if ui
                         .add_enabled(several, egui::Button::new(tr("In turn")))
                         .on_hover_text(tr(
@@ -323,13 +330,21 @@ fn copies_row(
                 }
                 Column::Place(p) => {
                     let now = target(net, *p, k);
+                    let next = (net.next_copy_of(*p)).map(|_| net.resolve(*p));
                     let mut chosen = now;
                     crate::tools_ui::field(ui, |ui| {
                         crate::tools_ui::dropdown(("copy-place", i))
                             .width(COLUMN_WIDTH - 12.0)
                             .truncate()
-                            .selected_text(net.qualified_place_name(now))
+                            .selected_text(match next {
+                                Some(place) if place == now => next_copy_name(net, now),
+                                _ => net.qualified_place_name(now),
+                            })
                             .show_ui(ui, |ui| {
+                                if let Some(place) = next {
+                                    let name = next_copy_name(net, place);
+                                    ui.selectable_value(&mut chosen, place, name);
+                                }
                                 for (q, name) in targets {
                                     ui.selectable_value(&mut chosen, *q, name);
                                 }

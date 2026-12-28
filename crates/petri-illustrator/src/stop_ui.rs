@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(Choices::new(&net).name(Quantity::Tokens(PlaceId(0))), "P");
         assert_eq!(
             Choices::new(&net).name(Quantity::Tokens(PlaceId(7))),
-            "Choose…"
+            "Choose"
         );
     }
 
@@ -422,7 +422,7 @@ mod tests {
         // The button has no text: it is to the right of the number.
         let row = click(&mut net, number + Vec2::new(38.0, 0.0));
         assert!(row.iter().all(|(text, _)| text != "77"), "{row:?}");
-        let side = row.iter().find(|(text, _)| text == "Choose…").unwrap().1;
+        let side = row.iter().find(|(text, _)| text == "Choose").unwrap().1;
         let list = click(&mut net, side);
         let place = list.iter().rfind(|(text, _)| text == "P").unwrap().1;
         click(&mut net, place);

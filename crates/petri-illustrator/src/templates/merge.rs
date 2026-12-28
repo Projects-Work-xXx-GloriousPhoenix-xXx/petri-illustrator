@@ -9,6 +9,7 @@ use petri_core::{
 
 use super::adopt::{NodeKey, instance_key};
 use super::derive::remove;
+use super::merge_ring::ring;
 use super::{inside_instance, template_value};
 use crate::diagram::{self, Node};
 use crate::i18n::{tr, trf};
@@ -25,7 +26,7 @@ fn nodes_of(net: &Net, object: ObjectId) -> Vec<Node> {
         .collect()
 }
 
-fn by_key(net: &Net, object: ObjectId) -> Nodes {
+pub(super) fn by_key(net: &Net, object: ObjectId) -> Nodes {
     (nodes_of(net, object).into_iter())
         .map(|n| (instance_key(net, object, n), n))
         .collect()
@@ -89,7 +90,12 @@ pub(crate) fn why_not_merged(net: &Net, objects: &[ObjectId]) -> Option<String> 
             ));
         }
     }
+    let in_ring = ring(net, objects).is_some();
     for (i, place) in net.places.iter().enumerate() {
+        // From one to the next, as the copies of an object can.
+        if in_ring && all.contains(&Node::Place(diagram::place_id(i))) {
+            continue;
+        }
         let used = (place.reference.into_iter())
             .chain(place.copy_references.iter().copied().flatten())
             .find(|&p| all.contains(&Node::Place(p)));
@@ -268,14 +274,18 @@ fn common_name(net: &Net, objects: &[ObjectId]) -> String {
 }
 
 /// Makes the first of `objects` as many as all of them are, with what the others have of their own.
-/// The others are then to be removed with their nodes.
+/// The others are then to be removed with their nodes. Returns the objects in the order of the
+/// copies, the one left first: those of a ring or a chain follow each other.
 ///
 /// # Errors
 /// What keeps them from it (see [`why_not_merged`]).
-pub(crate) fn take_in(net: &mut Net, objects: &[ObjectId]) -> Result<(), String> {
+pub(crate) fn take_in(net: &mut Net, objects: &[ObjectId]) -> Result<Vec<ObjectId>, String> {
     if let Some(why) = why_not_merged(net, objects) {
         return Err(why);
     }
+    let (order, ends) =
+        ring(net, objects).map_or((objects.to_vec(), HashMap::new()), |r| (r.order, r.ends));
+    let objects = &order[..];
     let first = objects[0];
     let counts: Vec<usize> = (objects.iter())
         .map(|o| net.objects[o.0 as usize].count as usize)
@@ -318,6 +328,20 @@ pub(crate) fn take_in(net: &mut Net, objects: &[ObjectId]) -> Result<(), String>
                         to.clear();
                     }
                 }
+                if ends.contains_key(key) {
+                    // Each leads to the next copy, the last of a chain out of it.
+                    let last = to.pop().flatten();
+                    let out = last.filter(|&r| {
+                        !net.places[r.0 as usize]
+                            .object
+                            .is_some_and(|o| objects.iter().any(|&own| net.within(o, own)))
+                    });
+                    to.clear();
+                    if out.is_some() {
+                        to.resize(objects.len() - 1, None);
+                        to.push(out);
+                    }
+                }
                 places.push((p, to, drawn));
             }
         }
@@ -355,6 +379,14 @@ pub(crate) fn take_in(net: &mut Net, objects: &[ObjectId]) -> Result<(), String>
             place.layouts.copies = drawn;
         }
     }
+    for (end, start) in &ends {
+        if let (Node::Place(end), Node::Place(start)) = (parts[0][end], parts[0][start]) {
+            let place = &mut net.places[end.0 as usize];
+            place.reference = Some(start);
+            place.next_copy = true;
+            place.line = petri_core::LinkLine::default();
+        }
+    }
     for (t, drawn) in transitions {
         if !drawn.is_empty() {
             net.transitions[t.0 as usize].layouts.copies = drawn;
@@ -368,7 +400,7 @@ pub(crate) fn take_in(net: &mut Net, objects: &[ObjectId]) -> Result<(), String>
     object.copies = copies;
     object.copy_symbols = symbols;
     object.name = name;
-    Ok(())
+    Ok(order)
 }
 
 /// Makes `objects` one object ×N, in the place of the first of them; the net works as before.
@@ -377,7 +409,7 @@ pub(crate) fn take_in(net: &mut Net, objects: &[ObjectId]) -> Result<(), String>
 /// # Errors
 /// What keeps them from it (see [`why_not_merged`]).
 pub(crate) fn merge(net: &mut Net, objects: &[ObjectId]) -> Result<ObjectId, String> {
-    take_in(net, objects)?;
+    let objects = &take_in(net, objects)?[..];
     let first = objects[0];
     let gone: Vec<Node> = (objects[1..].iter())
         .flat_map(|&o| nodes_of(net, o))

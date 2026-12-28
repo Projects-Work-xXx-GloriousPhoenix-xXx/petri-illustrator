@@ -49,12 +49,16 @@ and in the outside places their references stand for (link {reference, places: [
 one entry a copy: 4 ports that differ in a delay and an output are one port ×4. A \
 place inside it that all the copies must have in common (a buffer of 4 spaces for all the ports) \
 is marked with update {item: p1, shared: true}, with no need of an object outside to hold it. \
+Copies that follow each other in a ring (legs of a route: the end of one is the start of the \
+next, of the last the start of the first) are one object too: link {reference: its end, place: \
+its start, next_copy: true}; instances already drawn one after another become one with \
+merge_objects. \
 Objects that differ in anything else are objects of their own.
 
 Templates are patterns of objects. An instance (object with a template) is kept equal to its \
 template: change the template (edit_model with template: <name>), not the instance's nodes. \
-Template parameters (delay, priority, channels, tokens, arc weight) take values per instance \
-(update an object's values). A template's inputs are places its instances get from outside, as \
+Template parameters (delay, priority, probability, channels, tokens, arc weight) take values \
+per instance (update an object's values). A template's inputs are places its instances get from outside, as \
 reference places. insert_template places an instance; make_template turns an object into one. \
 An object with objects inside (instances of other templates among them) makes a composite \
 template: its instances hold such objects too, made by it (change the template, not them), and a \

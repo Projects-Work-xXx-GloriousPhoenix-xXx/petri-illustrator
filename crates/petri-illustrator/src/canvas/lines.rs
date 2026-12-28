@@ -31,6 +31,7 @@ impl App {
     pub(crate) fn link_shown(&self, line: &Line, hovered: Option<Node>) -> bool {
         if self.show_links
             || self.net.view == petri_core::View::Folded
+            || self.net.next_copy_of(line.reference).is_some()
             || self.is_selected(Selection::Link(line.reference))
             || (self.selected_crossing())
                 .is_some_and(|(ids, _)| ids.contains(&petri_core::LineId::Link(line.reference)))
@@ -142,7 +143,7 @@ impl App {
         Stroke::new(if selected { 2.5 } else { 1.4 }, color)
     }
 
-    fn link_stroke(&self, reference: PlaceId, palette: &Palette) -> Stroke {
+    pub(super) fn link_stroke(&self, reference: PlaceId, palette: &Palette) -> Stroke {
         let own = self.net.places[reference.0 as usize].line.color;
         let own = own.map(crate::colors_ui::shown);
         if self.is_selected(Selection::Link(reference)) {
@@ -160,8 +161,10 @@ impl App {
         tf: Transform,
         lines: &[(PlaceId, Hopped)],
         palette: &Palette,
+        mut texts: Option<&mut Vec<crate::export::Text>>,
     ) {
         for (reference, line) in lines {
+            self.draw_ring_order(painter, tf, *reference, line, palette, texts.as_deref_mut());
             let stroke = self.link_stroke(*reference, palette);
             let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
             // As a selected arc: on a wide band, its own colour kept.

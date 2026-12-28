@@ -136,12 +136,26 @@ impl App {
     pub(super) fn reference_properties(&mut self, ui: &mut egui::Ui, id: PlaceId) -> bool {
         let original = self.net.resolve(id);
         let objects = object_names(&self.net);
-        let original_name = self.net.qualified_place_name(original);
-        let targets: Vec<(PlaceId, String)> = (0..self.net.places.len())
-            .map(diagram::place_id)
-            .filter(|&p| self.net.places[p.0 as usize].reference.is_none())
-            .map(|p| (p, self.net.qualified_place_name(p)))
-            .collect();
+        let net = &self.net;
+        let mut targets: Vec<(PlaceId, bool, String)> = Vec::new();
+        for p in (0..net.places.len()).map(diagram::place_id) {
+            if net.places[p.0 as usize].reference.is_some() {
+                continue;
+            }
+            let next = net.next_copy_between(id, p).is_some();
+            if next {
+                targets.push((p, true, crate::copies_ui::next_copy_name(net, p)));
+            }
+            if !next || Node::Place(p).object(net) != Node::Place(id).object(net) {
+                targets.push((p, false, net.qualified_place_name(p)));
+            }
+        }
+        let next = net.next_copy_of(id).is_some();
+        let original_name = if next {
+            crate::copies_ui::next_copy_name(net, original)
+        } else {
+            net.qualified_place_name(original)
+        };
         let shown = self.net.place_name(id).to_owned();
         let its_name = self.net.place_name(original).to_owned();
         properties_ui::header(ui, tr("Reference place"), &shown, paint_place);
@@ -167,13 +181,11 @@ impl App {
                 crate::tools_ui::dropdown("reference-original")
                     .selected_text(original_name)
                     .show_ui(ui, |ui| {
-                        for (p, name) in &targets {
-                            if ui
-                                .selectable_label(place.reference == Some(*p), name)
-                                .clicked()
-                                && place.reference != Some(*p)
-                            {
+                        for (p, of_next, name) in &targets {
+                            let now = place.reference == Some(*p) && next == *of_next;
+                            if ui.selectable_label(now, name).clicked() && !now {
                                 place.reference = Some(*p);
+                                place.next_copy = *of_next;
                                 place.line = place.line.redrawn(None);
                             }
                         }
@@ -236,7 +248,7 @@ impl App {
             ));
             crate::tools_ui::field(ui, |ui| {
                 crate::tools_ui::dropdown("reference-target")
-                    .selected_text(tr("another object…"))
+                    .selected_text(tr("another object"))
                     .show_ui(ui, |ui| {
                         for (o, name) in &others {
                             if ui.selectable_label(false, name).clicked() {

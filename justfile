@@ -29,7 +29,7 @@ install:
     if (Test-Path target/release/petri-illustrator.exe) { Move-Item target/release/petri-illustrator.exe "target/release/petri-illustrator.old-$(Get-Date -Format yyyyMMdd-HHmmss).exe" }
     Copy-Item target/install/release/petri-illustrator.exe target/release/petri-illustrator.exe
 
-# Format, lint and test — what CI checks
+# Format, lint and test – what CI checks
 check:
     cargo fmt --all
     cargo clippy --workspace --all-targets -- -D warnings

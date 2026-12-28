@@ -45,6 +45,9 @@ impl ParameterValue {
             (ParameterTarget::Delay { .. }, Self::Delay(d)) => transition.delay = d.clone(),
             (ParameterTarget::Priority { .. }, Self::Number(n)) => transition.priority = *n,
             (ParameterTarget::Channels { .. }, Self::Channels(c)) => transition.channels = *c,
+            (ParameterTarget::Probability { .. }, Self::Probability(p)) => {
+                transition.probability = *p;
+            }
             _ => {}
         }
     }
@@ -90,7 +93,8 @@ impl Net {
             .filter_map(|home| match parameter.target {
                 ParameterTarget::Delay { transition: t }
                 | ParameterTarget::Priority { transition: t }
-                | ParameterTarget::Channels { transition: t } => {
+                | ParameterTarget::Channels { transition: t }
+                | ParameterTarget::Probability { transition: t } => {
                     transition(home, t).map(Element::Transition)
                 }
                 ParameterTarget::Tokens { place: p } => place(home, p).map(Element::Place),
@@ -188,6 +192,31 @@ impl Net {
         let target = self.resolve(chosen);
         let home = self.places.get(target.0 as usize)?.object;
         (target != place && !home.is_some_and(|o| self.within(o, object))).then_some(target)
+    }
+
+    /// The counted object whose next copy has the place that reference place `place` stands for
+    /// (see [`Place::next_copy`]); `None` if it stands for one in its own copy, or outside.
+    #[must_use]
+    pub fn next_copy_of(&self, place: PlaceId) -> Option<ObjectId> {
+        let p = (self.places.get(place.0 as usize)).filter(|p| p.next_copy)?;
+        self.next_copy_between(place, p.reference?)
+    }
+
+    /// The reference places by which the copies of `object` follow each other in a ring.
+    pub fn ring_places(&self, object: ObjectId) -> impl Iterator<Item = PlaceId> + '_ {
+        (0..self.places.len())
+            .map(|i| PlaceId(id(i)))
+            .filter(move |&p| self.next_copy_of(p) == Some(object))
+    }
+
+    /// The counted object in whose next copy reference place `place` could stand for `target`:
+    /// the innermost one around both.
+    #[must_use]
+    pub fn next_copy_between(&self, place: PlaceId, target: PlaceId) -> Option<ObjectId> {
+        let object = |p: PlaceId| self.counted_around(self.places.get(p.0 as usize)?.object);
+        let around = object(place)?;
+        let real = self.places[target.0 as usize].reference.is_none();
+        (place != target && real && object(target) == Some(around)).then_some(around)
     }
 
     /// The other places reference place `place` stands for in some copies of the counted object

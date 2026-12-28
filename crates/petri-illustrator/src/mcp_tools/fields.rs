@@ -204,5 +204,9 @@ pub(super) fn parameter_value(
         }
         ParameterTarget::Tokens { .. } => ParameterValue::Tokens(tokens(v)?),
         ParameterTarget::Channels { .. } => ParameterValue::Channels(channels(v)?),
+        ParameterTarget::Probability { .. } => ParameterValue::Probability(
+            (v.as_f64().filter(|p| (0.0..=1.0).contains(p)))
+                .ok_or("a probability is a number from 0 to 1")?,
+        ),
     })
 }

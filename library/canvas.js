@@ -23,17 +23,23 @@ const icon = (path) =>
 // and they keep their own fill.
 const svgSource = (svg) => URL.createObjectURL(
   new Blob([svg.replace(/<rect width="100%" height="100%"[^>]*\/>/, "")], { type: "image/svg+xml" }));
+// The black bars of transitions, turned light in the dark theme, would be white: there they are
+// outlines, as in the program.
+const outlined = (svg) => svg.replace(
+  /(<rect [^>]*rx="2(?:\.0+)?" fill=")#000000(" stroke=")none"/g, '$1#ffffff$2#000000" stroke-width="1.5"');
+const darkTheme = () => document.documentElement.dataset.theme === "dark";
 
 const sources = new Map();
-function pictureSource(address) {
+async function pictureSource(address) {
   if (!sources.has(address)) {
     sources.set(address, fetch(address).then(async (r) => {
       if (!r.ok) throw new Error(r.status);
-      return svgSource(await r.text());
+      const svg = await r.text();
+      return { light: svgSource(svg), dark: svgSource(outlined(svg)) };
     }));
     sources.get(address).catch(() => sources.delete(address));
   }
-  return sources.get(address);
+  return (await sources.get(address))[darkTheme() ? "dark" : "light"];
 }
 
 // Shows the picture at `address`. One that is no SVG is laid over the grid as it is.
@@ -136,7 +142,7 @@ function startCanvas(t, s) {
     stage.querySelector("p").hidden = true;
     root.querySelector(".caption").textContent = p.caption || "";
   };
-  img.addEventListener("load", () => { fit(); img.style.visibility = ""; });
+  img.addEventListener("load", () => { if (fitted) fit(); else draw(); img.style.visibility = ""; });
   img.addEventListener("error", () => { stage.querySelector("p").hidden = false; });
 
   const full = () => root.classList.contains("full");

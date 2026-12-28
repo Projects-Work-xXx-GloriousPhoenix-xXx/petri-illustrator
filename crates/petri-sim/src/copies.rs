@@ -5,6 +5,9 @@
 //! so a place shared with something outside a counted object is one place for all the copies,
 //! whichever side it is drawn on.
 
+mod sample;
+pub use sample::write_out_ends;
+
 use std::collections::HashMap;
 
 use petri_core::{Arc, CopyValues, Element, Net, ObjectId, Parameter, PlaceId, TransitionId};
@@ -103,6 +106,10 @@ pub struct WrittenOut {
     pub places: Vec<usize>,
     pub transitions: Vec<usize>,
     pub arcs: Vec<usize>,
+    /// Of each place, which copy it is, from 0, and how many there are.
+    pub place_copies: Vec<(usize, usize)>,
+    /// The same of each transition.
+    pub transition_copies: Vec<(usize, usize)>,
 }
 
 /// Writes out the copies of `net`, which is valid, as a run has them. Reference places stay, empty
@@ -114,7 +121,17 @@ pub fn write_out(net: &Net, most: usize) -> Option<WrittenOut> {
         return None;
     }
     let of = |origins: &Origins| origins.of.iter().map(|&i| i as usize).collect();
+    let copies = |origins: &Origins| {
+        (0..origins.len())
+            .flat_map(|i| {
+                let of = origins.copies(i).len();
+                (0..of).map(move |copy| (copy, of))
+            })
+            .collect()
+    };
     Some(WrittenOut {
+        place_copies: copies(&full.places),
+        transition_copies: copies(&full.transitions),
         places: of(&full.places),
         transitions: of(&full.transitions),
         arcs: full.arcs,
@@ -245,6 +262,7 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         let (i, k) = (i as usize, copy - places.first[i as usize]);
         let mut place = net.places[i].clone();
         place.copy_references.clear();
+        place.next_copy = false;
         for (_, value) in own_values(Element::Place(PlaceId(crate::id(i))), &places, i, k) {
             value.set_place(&mut place);
             place.tokens_symbol = None;
@@ -273,9 +291,14 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         let differ = !net.other_references(arc.place).is_empty()
             || (net.places[arc.place.0 as usize].reference)
                 .is_some_and(|r| !net.other_references(r).is_empty());
+        let next = net.next_copy_of(arc.place);
         for (k, copy) in from.clone().enumerate() {
+            let place = if differ {
+                net.resolve_in(arc.place, |o| transitions.copy_in(t, k, o))
+            } else {
+                net.resolve(arc.place)
+            };
             let to = if differ {
-                let place = net.resolve_in(arc.place, |o| transitions.copy_in(t, k, o));
                 places.copies(place.0 as usize)
             } else {
                 usual.clone()
@@ -284,8 +307,20 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
             // with, so each copy of it goes with as many copies of the transition, one after
             // another.
             let each = from.len() / to.len().max(1);
+            let number = match next {
+                // The same place in the copy after this one.
+                Some(object) if place == net.resolve(arc.place) => {
+                    let around = places.around(place.0 as usize);
+                    around.iter().fold(0, |number, &(o, count)| {
+                        let mine = transitions.copy_in(t, k, o).unwrap_or(0);
+                        let step = usize::from(o == object);
+                        number * count as usize + (mine + step) % count as usize
+                    })
+                }
+                _ => k / each.max(1),
+            };
             let mut arc = Arc {
-                place: PlaceId(crate::id(to.start + k / each.max(1))),
+                place: PlaceId(crate::id(to.start + number)),
                 transition: TransitionId(crate::id(copy)),
                 ..arc.clone()
             };

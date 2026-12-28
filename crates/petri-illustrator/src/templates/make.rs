@@ -97,6 +97,7 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
             place.object = None;
             place.reference = None;
             place.copy_references.clear();
+            place.next_copy = false;
             place.line = petri_core::LinkLine::default();
             place.role = Some(*next_role);
             place.position = net.places[near.0 as usize].position;
@@ -134,6 +135,7 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
                         // A place of its own that stands for a place outside: an input, called
                         // as the reference was (its own name, or its place's).
                         place.name = net.place_name(p).to_owned();
+                        place.next_copy = false;
                         if let Some(r) = node_role {
                             template.inputs.push(r);
                             connections.push((r, net.resolve(target)));

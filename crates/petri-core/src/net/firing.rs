@@ -117,6 +117,11 @@ impl Net {
                         (Element::Transition(t), ParameterValue::Channels(Some(0))) => {
                             return Err(Error::NoChannels(t));
                         }
+                        (Element::Transition(t), ParameterValue::Probability(p))
+                            if !(0.0..=1.0).contains(p) =>
+                        {
+                            return Err(Error::InvalidProbability(t));
+                        }
                         (Element::Arc(a), &ParameterValue::Number(weight)) => {
                             let arc = &self.arcs[a];
                             let signed = arc.direction == Direction::Input

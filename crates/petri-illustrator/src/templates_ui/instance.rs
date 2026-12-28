@@ -55,6 +55,10 @@ impl App {
                 targets.push((tr("Delay"), ParameterTarget::Delay { transition: r }));
                 targets.push((tr("Priority"), ParameterTarget::Priority { transition: r }));
                 targets.push((tr("Channels"), ParameterTarget::Channels { transition: r }));
+                targets.push((
+                    tr("Probability"),
+                    ParameterTarget::Probability { transition: r },
+                ));
             }
             Selection::Node(node @ Node::Place(p)) => {
                 let Some(r) = role(node) else { return };
@@ -240,7 +244,8 @@ impl App {
                 (
                     ParameterTarget::Delay { transition }
                     | ParameterTarget::Priority { transition }
-                    | ParameterTarget::Channels { transition },
+                    | ParameterTarget::Channels { transition }
+                    | ParameterTarget::Probability { transition },
                     Selection::Node(n @ Node::Transition(_)),
                 ) => roles(&self.net, n) == Some(transition),
                 (ParameterTarget::Tokens { place }, Selection::Node(n @ Node::Place(_))) => {
@@ -376,9 +381,20 @@ impl App {
             .filter(|&q| Node::Place(q).object(net) != Some(o))
             .map(|q| (q, net.qualified_place_name(q)))
             .collect();
+        // Of an object ×N also its own places, in the next copy.
+        let next: Vec<(PlaceId, String)> = (0..net.places.len())
+            .map(diagram::place_id)
+            .filter(|&q| self.tab.is_none() && net.next_copy_between(p, q).is_some())
+            .filter(|&q| Node::Place(q).object(net) == Some(o))
+            .map(|q| (q, crate::copies_ui::next_copy_name(net, q)))
+            .collect();
         let current = net.places[p.0 as usize].reference;
         let text = current.map_or(tr("Not connected (own place)").to_owned(), |q| {
-            net.qualified_place_name(q)
+            if net.next_copy_of(p).is_some() {
+                crate::copies_ui::next_copy_name(net, q)
+            } else {
+                net.qualified_place_name(q)
+            }
         });
         let mut chosen = current;
         ui.horizontal(|ui| {
@@ -391,16 +407,21 @@ impl App {
                     .selected_text(text)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut chosen, None, tr("Not connected (own place)"));
-                        for (q, name) in &targets {
+                        for (q, name) in next.iter().chain(&targets) {
                             ui.selectable_value(&mut chosen, Some(*q), name);
                         }
                     });
             });
         });
         if chosen != current {
-            let place = &mut self.net.places[p.0 as usize];
-            place.reference = chosen;
-            place.line = place.line.redrawn(None);
+            if let Some((q, _)) = next.iter().find(|(q, _)| chosen == Some(*q)) {
+                diagram::link_next(&mut self.net, p, *q);
+            } else {
+                let place = &mut self.net.places[p.0 as usize];
+                place.reference = chosen;
+                place.next_copy = false;
+                place.line = place.line.redrawn(None);
+            }
             self.expected = true;
         }
     }
@@ -438,7 +459,8 @@ impl App {
                     reset = true;
                 }
             });
-            match &mut value {
+            // Two delays have a choice of the law each.
+            ui.push_id((o, i), |ui| match &mut value {
                 ParameterValue::Delay(d) => crate::simulate::delay_editor(ui, d),
                 ParameterValue::Number(n) => {
                     crate::tools_ui::number(ui, egui::DragValue::new(n).speed(0.1));
@@ -452,7 +474,8 @@ impl App {
                     );
                 }
                 ParameterValue::Channels(c) => crate::simulate::channels_editor(ui, c),
-            }
+                ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, p),
+            });
             if matches!(parameter.target, ParameterTarget::Weight { .. })
                 && let ParameterValue::Number(n) = &mut value
                 && *n == 0

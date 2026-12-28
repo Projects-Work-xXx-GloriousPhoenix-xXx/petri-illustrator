@@ -221,11 +221,14 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 let input = from.object.is_none()
                     && from.role.is_some_and(|r| template.inputs.contains(&r));
                 let reference = if input {
-                    // Connected by the instance, to a place outside it (or not at all).
+                    // Connected by the instance, to a place outside it (or not at all), or to one
+                    // of its own in the next copy.
+                    let next = net.places[t.0 as usize].next_copy;
                     net.places[t.0 as usize].reference.filter(|r| {
-                        !Node::Place(*r)
-                            .object(net)
-                            .is_some_and(|m| net.within(m, object))
+                        (next && net.places[r.0 as usize].reference.is_none())
+                            || !Node::Place(*r)
+                                .object(net)
+                                .is_some_and(|m| net.within(m, object))
                     })
                 } else {
                     from.reference
@@ -246,8 +249,10 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                             Node::Transition(_) => None,
                         })
                         .collect();
+                    place.next_copy = from.next_copy;
                 } else if reference.is_none() {
                     place.copy_references.clear();
+                    place.next_copy = false;
                 }
                 if same {
                     place.name.clear();

@@ -95,7 +95,7 @@ fn the_view_of_the_net_stays_as_it_was_drawn() {
     let (mut net, made) = cashiers(3);
     let drawing = |net: &Net| {
         let net = crate::views::in_view(net, View::Net);
-        let net = drawn(&net).map_or(net, |(net, _)| net);
+        let net = drawn(&net, true).map_or(net, |(net, _)| net);
         let mut at: Vec<String> = diagram::nodes(&net)
             .filter(|n| n.visible(&net))
             .map(|n| format!("{:?} {:?}", n.position(&net), matches!(n, Node::Place(_))))
@@ -172,4 +172,130 @@ fn the_window_and_the_tools_do_it() {
     assert_eq!(app.net.objects.len(), 1);
     assert_eq!(app.net.objects[0].name, "Cashiers");
     assert_eq!(runs(&app.net), runs(&net));
+}
+
+/// `n` legs, each an instance with its own delay, the end of each the start of the next; the end
+/// of the last is the start of the first, or a place outside.
+fn legs(n: usize, closed: bool) -> (Net, Vec<ObjectId>) {
+    let mut net = Net::new("Route");
+    let mut nodes = Vec::new();
+    for i in 0..n {
+        let leg = net.add_object(format!("Leg {}", i + 1), 0);
+        let start = net.add_place("Start", if i == 0 { 20 } else { 0 });
+        let end = net.add_place("End", 0);
+        let ride = net.add_transition("Ride", 0);
+        net.transitions[ride.0 as usize].delay = petri_core::Delay::Exponential {
+            mean: 10.0 + i as f64,
+        };
+        net.add_input(start, ride, 1, "standard");
+        net.add_output(ride, end, 1);
+        for p in [start, end] {
+            net.places[p.0 as usize].object = Some(leg);
+        }
+        net.transitions[ride.0 as usize].object = Some(leg);
+        nodes.push((leg, start, end));
+    }
+    let out = (!closed).then(|| net.add_place("Out", 0));
+    for i in 0..n {
+        let to = if i + 1 == n {
+            out.unwrap_or(nodes[0].1)
+        } else {
+            nodes[i + 1].1
+        };
+        net.places[nodes[i].2.0 as usize].reference = Some(to);
+    }
+    let first = crate::templates::from_object(&mut net, nodes[0].0)
+        .unwrap()
+        .0;
+    let name = net.templates[first].name.clone();
+    let pattern = &mut net.templates[first];
+    let at = |n: &str| {
+        pattern
+            .net
+            .places
+            .iter()
+            .find(|p| p.name == n)
+            .unwrap()
+            .role
+            .unwrap()
+    };
+    let (start, ride) = (at("Start"), pattern.net.transitions[0].role.unwrap());
+    let end = at("End");
+    for (name, target) in [
+        (
+            "mean",
+            petri_core::ParameterTarget::Delay { transition: ride },
+        ),
+        ("vans", petri_core::ParameterTarget::Tokens { place: start }),
+    ] {
+        pattern.parameters.push(petri_core::Parameter {
+            name: name.to_owned(),
+            target,
+            objects: Vec::new(),
+        });
+    }
+    // The others are built as it is.
+    for (i, &(leg, s, e)) in nodes.iter().enumerate() {
+        let object = &mut net.objects[leg.0 as usize];
+        object.template = Some(name.clone());
+        let mean = petri_core::Delay::Exponential {
+            mean: 10.0 + i as f64,
+        };
+        object
+            .values
+            .insert("mean".to_owned(), ParameterValue::Delay(mean));
+        let vans = if i == 0 { 20 } else { 0 };
+        object
+            .values
+            .insert("vans".to_owned(), ParameterValue::Tokens(vans));
+        net.places[s.0 as usize].role = Some(start);
+        net.places[e.0 as usize].role = Some(end);
+        net.transitions[i].role = Some(ride);
+    }
+    derive_all(&mut net);
+    (net, nodes.into_iter().map(|n| n.0).collect())
+}
+
+#[test]
+fn a_ring_of_objects_becomes_a_ring_of_copies() {
+    for closed in [true, false] {
+        let (mut net, legs) = legs(5, closed);
+        let before = net.clone();
+        // Asked for in any order, they follow each other as they did.
+        let asked = [2, 0, 4, 1, 3].map(|i: usize| legs[i]);
+        let one = merge(&mut net, &asked).unwrap();
+        derive_all(&mut net);
+        net.validate(&petri_core::ArcKindRegistry::with_builtins())
+            .unwrap();
+        assert_eq!(
+            (net.objects.len(), net.objects[one.0 as usize].count),
+            (1, 5)
+        );
+        assert_eq!(net.ring_places(one).count(), 1);
+        assert_eq!(runs(&net), runs(&before), "{closed}");
+        // From each leg to the next: by the delays, 10 to 14, in turn.
+        let run = petri_sim::write_out(&net, 100).unwrap().net;
+        let mean = |t: usize| run.transitions[t].delay.mean();
+        let place = |t: usize, direction| {
+            let arc = (run.arcs.iter())
+                .find(|a| a.transition.0 as usize == t && a.direction == direction);
+            run.resolve(arc.unwrap().place)
+        };
+        for t in 0..5 {
+            let to = place(t, Direction::Output);
+            let next = (0..5).find(|&n| place(n, Direction::Input) == to).map(mean);
+            let after = if mean(t) < 14.0 {
+                Some(mean(t) + 1.0)
+            } else {
+                closed.then_some(10.0)
+            };
+            assert_eq!(next, after, "{closed} {t}");
+        }
+    }
+    // One used from outside, or that skips another, is no copy.
+    let (mut net, legs) = legs(4, true);
+    let start = net.places.iter().position(|p| p.name == "Start").unwrap();
+    let end = net.places.iter().rposition(|p| p.name == "End").unwrap();
+    net.places[end].reference = Some(diagram::place_id(start + 2));
+    assert!(why_not_merged(&net, &legs).is_some());
 }

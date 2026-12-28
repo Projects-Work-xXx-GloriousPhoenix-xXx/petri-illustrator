@@ -84,9 +84,9 @@ pub(super) fn draw_arc(
 /// unit direction at the end, `scale` the zoom. Returns `false` for a kind without its own style
 /// (drawn as standard).
 ///
-/// standard — solid, filled arrowhead; inhibitor — solid, small open circle;
-/// information — dashed, filled arrowhead; hold — dashed, two open chevrons;
-/// dynamic-priority — dash-dot, open arrowhead, the signed weight in a circle in the middle
+/// standard – solid, filled arrowhead; inhibitor – solid, small open circle;
+/// information – dashed, filled arrowhead; hold – dashed, two open chevrons;
+/// dynamic-priority – dash-dot, open arrowhead, the signed weight in a circle in the middle
 /// (`+` and `−` for ±1).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_arc_line(
