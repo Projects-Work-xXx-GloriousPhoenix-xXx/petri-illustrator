@@ -115,6 +115,39 @@ impl App {
         }
     }
 
+    /// The handles at the ends of the selected arc, full where the user has chosen the place.
+    pub(super) fn draw_arc_ends(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        paths: &[diagram::ArcPath],
+        palette: &Palette,
+    ) {
+        let arc = match self.single() {
+            Some(Selection::Arc(arc)) if self.mode == Mode::Edit && arc < paths.len() => arc,
+            _ => return,
+        };
+        let points = &paths[arc].points;
+        let (Some(&start), Some(&end)) = (points.first(), points.last()) else {
+            return;
+        };
+        let arc = &self.net.arcs[arc];
+        let ends = diagram::ends(&self.net, arc);
+        for (at, target) in [(start, false), (end, true)] {
+            let chosen = match diagram::end_node(arc, target) {
+                Node::Place(_) => ends.place,
+                Node::Transition(_) => ends.transition,
+            };
+            let fill = if chosen.is_some() {
+                palette.accent
+            } else {
+                palette.background
+            };
+            let ring = Stroke::new(1.5, palette.accent);
+            painter.circle(tf.to_screen(at), 4.5, fill, ring);
+        }
+    }
+
     /// Behind the box of an object ×N the edges of one or two more, as in a stack of cards; under
     /// the arcs and links, which end at the box itself.
     fn draw_stacks(

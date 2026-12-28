@@ -20,7 +20,7 @@ use petri_core::{LabelPosition, Net, NodeColors, ObjectId, PlaceId, TransitionId
 
 pub(crate) use arcs::{
     ArcPath, Connect, add_bend, arc_at, arc_paths, arcs_of_copies, bends, connect, drawing_order,
-    hold_bends, put_over, remove_bend, reverse, set_bends, tidy_bend,
+    end_node, ends, hold_bends, put_over, remove_bend, reverse, set_bends, set_end, tidy_bend,
 };
 pub(crate) use checks::{object_priority_decides, priority_decides, unfinished};
 pub(crate) use editing::{

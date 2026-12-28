@@ -74,7 +74,9 @@ for the same one; `Net::link_end` never lets the lines make a ring), and for eac
 objects its bends and the spots on the boxes chosen for its ends. The firing rules ignore it. An
 object with no place in the view shown yet gets one beside its like, clear of the others
 (`views::settle`). An arc keeps the points it bends at as steps from its transition (`Arc::bends`), so
-they follow it through folding, copies and turned instances; the view of the net has its own. Removing an object leaves its nodes and the objects inside it
+they follow it through folding, copies and turned instances; the view of the net has its own.
+Where the user has chosen the points at which it meets its nodes (`ArcEnds`), these are steps from the
+middles of the nodes. Removing an object leaves its nodes and the objects inside it
 to the object around it. `diagram::group` makes an object of objects and nodes and puts it in the
 innermost object around all of them; copying an object copies the objects inside it, and
 deleting one deletes them.

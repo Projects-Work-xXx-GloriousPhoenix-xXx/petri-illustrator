@@ -401,6 +401,7 @@ fn derive_arcs(
                     arc.colours = w.colours;
                     arc.weight_symbol = w.weight_symbol;
                     arc.bends.objects = w.bends.objects;
+                    arc.bends.objects_ends = w.bends.objects_ends;
                     arc.color = w.color;
                     arc.order = w.order;
                 }

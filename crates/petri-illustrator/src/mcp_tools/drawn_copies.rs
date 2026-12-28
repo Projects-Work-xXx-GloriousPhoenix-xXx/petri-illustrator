@@ -13,7 +13,7 @@ use crate::diagram::{self, Node};
 use crate::net_copies::{Origin, Origins, drawn, kept};
 
 /// What `update` may change of one copy.
-const OF_COPY: [&str; 11] = [
+const OF_COPY: [&str; 12] = [
     "op",
     "item",
     "name",
@@ -22,6 +22,7 @@ const OF_COPY: [&str; 11] = [
     "label",
     "orientation",
     "bends",
+    "ends",
     "color",
     "fill",
     "order",

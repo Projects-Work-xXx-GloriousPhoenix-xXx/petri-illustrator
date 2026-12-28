@@ -124,7 +124,7 @@ pub(super) fn arrange_folded(net: &mut Net, nodes: &[Node]) -> bool {
     }
     for i in 0..net.arcs.len() {
         if (apart(net, &net.arcs[i]) - apart(&before, &before.arcs[i])).length() > 0.01 {
-            net.arcs[i].bends.objects.clear();
+            net.arcs[i].bends.clear(petri_core::View::Objects);
         }
     }
     // Boxes change size as their ports change sides, and round to the grid.

@@ -261,3 +261,27 @@ fn links_are_drawn_whatever_view_is_shown() {
     );
     assert!(empty.unwrap_err().contains("no Petri objects"));
 }
+
+#[test]
+fn where_an_arc_meets_its_nodes_is_set_and_given_back() {
+    let mut app = built();
+    let mut edit = |ends: Value| {
+        let ops = json!([{ "op": "update", "item": "a2", "ends": ends }]);
+        let args = json!({ "expected_revision": rev(&app), "operations": ops });
+        call(&mut app, "edit_model", args)?;
+        let net = call(&mut app, "get_model", json!({}))?;
+        Ok::<_, String>(net["arcs"][2].get("ends").cloned())
+    };
+    // A point off the edge goes to the nearest one of it.
+    let set = edit(json!({ "from": [-30, 10] })).unwrap().unwrap();
+    let from: [f32; 2] = serde_json::from_value(set["from"].clone()).unwrap();
+    assert!(from[0] < 0.0 && set["to"].is_null(), "{set}");
+    assert!(edit(json!({ "to": [0, 18] })).unwrap().unwrap()["from"].is_array());
+    assert!(
+        edit(json!({ "to": "top" }))
+            .unwrap_err()
+            .contains("[dx, dy]")
+    );
+    assert!(edit(json!({ "place": [0, 18] })).is_err());
+    assert_eq!(edit(json!({ "from": null, "to": null })).unwrap(), None);
+}

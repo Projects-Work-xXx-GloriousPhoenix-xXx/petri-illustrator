@@ -155,6 +155,12 @@ impl App {
                     }
                 }
             }
+            Some(Drag::End { arc, target }) => {
+                if let Some(p) = response.interact_pointer_pos() {
+                    let free = ui.input(|i| i.modifiers.alt);
+                    diagram::set_end(&mut self.net, arc, target, Some(tf.to_diagram(p)), !free);
+                }
+            }
             Some(Drag::Resize { object, edges }) => {
                 if let Some(p) = response.interact_pointer_pos()
                     && (object.0 as usize) < self.net.objects.len()
@@ -223,6 +229,16 @@ impl App {
             return;
         }
 
+        // A double click on an end of the selected arc leaves it to the program again.
+        if response.double_clicked()
+            && self.mode == Mode::Edit
+            && let Some(p) = response.interact_pointer_pos()
+            && let Some((arc, target)) = self.end_at(&paths, tf.to_diagram(p), tolerance)
+        {
+            diagram::set_end(&mut self.net, arc, target, None, false);
+            return;
+        }
+
         // A double click on a bend of a selected link takes it out.
         if response.double_clicked()
             && self.mode == Mode::Edit
@@ -257,6 +273,14 @@ impl App {
             self.bend = bend;
             self.crossing = None;
             if bend.is_some() {
+                return;
+            }
+            // So do its ends: the first click of a double one leaves it selected.
+            if self.mode == Mode::Edit
+                && self.tool == Tool::Select
+                && !adding
+                && (self.end_at(&paths, tf.to_diagram(p), tolerance)).is_some()
+            {
                 return;
             }
             if self.mode == Mode::Edit

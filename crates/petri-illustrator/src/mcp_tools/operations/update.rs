@@ -43,7 +43,7 @@ pub(super) fn update(
     let only_looks = op.as_object().is_some_and(|m| {
         m.keys().all(|k| match k.as_str() {
             "op" | "item" | "line" => true,
-            "x" | "y" | "label" | "orientation" | "bends" => net.view == View::Net,
+            "x" | "y" | "label" | "orientation" | "bends" | "ends" => net.view == View::Net,
             _ => false,
         })
     });

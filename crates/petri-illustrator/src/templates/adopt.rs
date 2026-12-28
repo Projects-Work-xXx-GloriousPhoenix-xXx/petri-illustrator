@@ -216,7 +216,9 @@ pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
     let mut changed = adopt_colors(net, before);
     for i in 0..net.arcs.len() {
         let (arc, old) = (&net.arcs[i], &before.arcs[i]);
-        let bent = net.view != petri_core::View::Net && arc.bends.objects != old.bends.objects;
+        let bent = net.view != petri_core::View::Net
+            && (&arc.bends.objects, arc.bends.objects_ends)
+                != (&old.bends.objects, old.bends.objects_ends);
         let painted = (arc.color, arc.order) != (old.color, old.order);
         if !(bent || painted) || (arc.place, arc.transition) != (old.place, old.transition) {
             continue;
@@ -262,10 +264,12 @@ pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
             [v.x, v.y]
         };
         let bends: Vec<[f32; 2]> = arc.bends.objects.iter().map(back).collect();
+        let ends = arc.bends.objects_ends.map(|b| back(&b));
         let (color, order) = (arc.color, arc.order);
         let source = &mut net.templates[t].net.arcs[s];
         if bent {
             source.bends.objects = bends;
+            source.bends.objects_ends = ends;
         }
         if painted {
             source.color = color;
@@ -284,7 +288,9 @@ pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
                 let turn = Turn::new(net.objects[root.0 as usize].rotation);
                 let source = &net.templates[t].net.arcs[s];
                 if bent {
-                    net.arcs[j].bends.objects = turned_bends(source, turn).objects;
+                    let turned = turned_bends(source, turn);
+                    net.arcs[j].bends.objects = turned.objects;
+                    net.arcs[j].bends.objects_ends = turned.objects_ends;
                 }
                 if painted {
                     net.arcs[j].color = source.color;

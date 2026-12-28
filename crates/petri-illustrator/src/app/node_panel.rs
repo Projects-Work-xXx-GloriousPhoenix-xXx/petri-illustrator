@@ -459,10 +459,27 @@ impl App {
         {
             diagram::set_bends(&mut self.net, index, &[]);
         }
+        let chosen = !diagram::ends(&self.net, &self.net.arcs[index]).is_empty();
+        if ui
+            .add_enabled(chosen, egui::Button::new(tr("Automatic ends")))
+            .on_hover_text(tr("Lets the program choose where the arc meets its nodes"))
+            .clicked()
+        {
+            for target in [false, true] {
+                diagram::set_end(&mut self.net, index, target, None, false);
+            }
+        }
         ui.label(
             RichText::new(tr(
                 "Drag the arc to bend it; drag a bend to move it, click it to type its place, Del \
                  takes it out.",
+            ))
+            .weak(),
+        );
+        ui.label(
+            RichText::new(tr(
+                "Drag a round handle at an end of the arc along the edge of the node to choose \
+                 where they meet; double-click it to leave that to the program.",
             ))
             .weak(),
         );

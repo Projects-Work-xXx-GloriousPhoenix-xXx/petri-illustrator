@@ -81,10 +81,11 @@ pub(super) fn set_crossing(net: &mut Net, lines: [Item; 2], op: &Value) -> Resul
 }
 
 /// The fields of `update` that only change how things are drawn in the view shown.
-const LOOKS: [&str; 8] = [
+const LOOKS: [&str; 9] = [
     "label",
     "orientation",
     "bends",
+    "ends",
     "color",
     "fill",
     "order",
@@ -109,14 +110,14 @@ pub(super) fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), S
             "fill" => item.node().is_some(),
             "orientation" => matches!(item, Item::Transition(_)),
             "color" => !matches!(item, Item::Object(_)),
-            "bends" | "order" => matches!(item, Item::Arc(_)),
+            "bends" | "ends" | "order" => matches!(item, Item::Arc(_)),
             "line" => matches!(item, Item::Place(p) if net.places[p].reference.is_some()),
             _ => matches!(item, Item::Object(_)),
         };
         if op.get(field).is_some() && !fits {
             return Err(format!(
                 "`{field}` is not for {id}: label is of a node, orientation of a transition, \
-                 color of a node or an arc, fill of a node, bends and order of an arc, line of a reference place, size of an object"
+                 color of a node or an arc, fill of a node, bends, ends and order of an arc, line of a reference place, size of an object"
             ));
         }
     }
@@ -155,6 +156,9 @@ pub(super) fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), S
         }
         let bends: Vec<Pos2> = points(v)?.into_iter().map(Pos2::from).collect();
         diagram::set_bends(net, a, &bends);
+    }
+    if let (Some(v), Item::Arc(a)) = (op.get("ends"), item) {
+        update_ends(net, a, v)?;
     }
     if let Some(node) = item.node() {
         if let Some(v) = op.get("color") {
@@ -207,6 +211,34 @@ pub(super) fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), S
                 .ok_or("`size` is [width, height], or null")?;
             crate::links::resize(net, object, [1, 1], frame.rect.min + Vec2::from(size));
         }
+    }
+    Ok(())
+}
+
+/// Changes where the line of arc `a` meets its nodes in the view shown.
+fn update_ends(net: &mut Net, a: usize, v: &Value) -> Result<(), String> {
+    let fields = (v.as_object())
+        .filter(|m| m.keys().all(|k| k == "from" || k == "to"))
+        .ok_or("`ends` is an object with any of `from` and `to`")?;
+    for (field, target) in [("from", false), ("to", true)] {
+        let Some(v) = fields.get(field) else {
+            continue;
+        };
+        let node = diagram::end_node(&net.arcs[a], target);
+        if node.folded_into(net).is_some() {
+            return Err(format!(
+                "a{a} is inside a folded object, where it is not drawn: choose its ends in the \
+                 objects view (show_view)"
+            ));
+        }
+        let step: Option<[f32; 2]> = serde_json::from_value(v.clone())
+            .ok()
+            .filter(|s: &Option<[f32; 2]>| s.is_none_or(|s| s.iter().all(|x| x.is_finite())))
+            .ok_or_else(|| {
+                format!("`{field}` is [dx, dy], a step from the middle of the node, or null")
+            })?;
+        let at = step.map(|s| node.position(net) + Vec2::from(s));
+        diagram::set_end(net, a, target, at, false);
     }
     Ok(())
 }

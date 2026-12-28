@@ -71,6 +71,7 @@ pub(crate) fn take(net: &mut Net, view: View) -> bool {
             let kept = (apart(net, &net.arcs[i]) - before).length() < 0.01;
             let bends = &mut net.arcs[i].bends;
             bends.net = (!kept && !bends.objects.is_empty()).then(Vec::new);
+            bends.net_ends = (!kept && !bends.objects_ends.is_empty()).then(Default::default);
         }
         return true;
     }
@@ -90,7 +91,7 @@ pub(crate) fn take(net: &mut Net, view: View) -> bool {
         let arc = &net.arcs[i];
         let loose = net.transitions[arc.transition.0 as usize].object.is_none();
         if loose && (apart(net, arc) - before).length() > 0.01 {
-            net.arcs[i].bends.objects.clear();
+            net.arcs[i].bends.clear(View::Objects);
         }
     }
     true

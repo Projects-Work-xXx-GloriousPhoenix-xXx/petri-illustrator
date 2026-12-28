@@ -332,3 +332,61 @@ fn a_shared_place_is_marked_only_where_objects_are_shown() {
         assert_eq!(diagram::shared_places(&app.net).len(), marked, "{view:?}");
     }
 }
+
+/// An arc from a place on the left to a transition on the right, selected.
+fn one_arc() -> App {
+    let mut net = Net::new("bare");
+    let p = add_place(&mut net, Pos2::new(200.0, 200.0));
+    let t = diagram::add_transition(&mut net, Pos2::new(500.0, 200.0));
+    diagram::connect(&mut net, p, t, "standard");
+    let mut app = App::default();
+    app.net = net;
+    app.view = View {
+        pan: Vec2::ZERO,
+        zoom: 1.0,
+    };
+    app.selection = vec![Selection::Arc(0)];
+    app
+}
+
+#[test]
+fn an_end_of_the_selected_arc_goes_along_the_edge_of_its_node() {
+    let mut app = one_arc();
+    let line = |app: &App| diagram::arc_paths(&app.net)[0].points.clone();
+    assert_eq!(
+        line(&app),
+        [Pos2::new(218.0, 200.0), Pos2::new(494.0, 200.0)]
+    );
+    // Let go beside the transition: the nearest point of its edge, by steps of 5.
+    drag(&mut app, Pos2::new(494.0, 200.0), Pos2::new(480.0, 214.0));
+    assert_eq!(line(&app)[1], Pos2::new(494.0, 215.0));
+    assert_eq!(app.selection, [Selection::Arc(0)]);
+    assert!(diagram::bends(&app.net, &app.net.arcs[0]).is_empty());
+    // The top of the place; the other end stays.
+    let start = line(&app)[0];
+    drag(&mut app, start, Pos2::new(201.0, 150.0));
+    assert!(line(&app)[0].distance(Pos2::new(200.0, 182.0)) < 0.01);
+    assert_eq!(line(&app)[1], Pos2::new(494.0, 215.0));
+    // The nodes take their ends along.
+    let t = Node::Transition(TransitionId(0));
+    t.set_position(&mut app.net, Pos2::new(500.0, 400.0));
+    assert_eq!(line(&app)[1], Pos2::new(494.0, 415.0));
+    // And back to the program.
+    for target in [false, true] {
+        diagram::set_end(&mut app.net, 0, target, None, false);
+    }
+    t.set_position(&mut app.net, Pos2::new(500.0, 200.0));
+    assert_eq!(
+        line(&app),
+        [Pos2::new(218.0, 200.0), Pos2::new(494.0, 200.0)]
+    );
+}
+
+#[test]
+fn an_arc_not_selected_has_no_handles_at_its_ends() {
+    let mut app = one_arc();
+    app.selection.clear();
+    drag(&mut app, Pos2::new(503.0, 200.0), Pos2::new(503.0, 260.0));
+    assert!(app.net.arcs[0].bends.is_empty());
+    assert_eq!(app.net.transitions[0].position, [500.0, 260.0]);
+}
