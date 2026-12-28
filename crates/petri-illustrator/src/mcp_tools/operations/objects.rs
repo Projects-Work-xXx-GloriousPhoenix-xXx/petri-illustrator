@@ -220,8 +220,8 @@ pub(super) fn merge_objects(net: &mut Net, batch: &mut Batch, op: &Value) -> Res
         }
         objects.push(object);
     }
-    crate::templates::take_in(net, &objects)?;
-    for name in &names[1..] {
+    let left = crate::templates::take_in(net, &objects)?[0];
+    for (name, _) in names.iter().zip(&objects).filter(|(_, o)| **o != left) {
         let object = batch.item(net, name)?;
         batch.remove(net, object, true)?;
     }

@@ -51,7 +51,8 @@ place inside it that all the copies must have in common (a buffer of 4 spaces fo
 is marked with update {item: p1, shared: true}, with no need of an object outside to hold it. \
 Copies that follow each other in a ring (legs of a route: the end of one is the start of the \
 next, of the last the start of the first) are one object too: link {reference: its end, place: \
-its start, next_copy: true}. \
+its start, next_copy: true}; instances already drawn one after another become one with \
+merge_objects. \
 Objects that differ in anything else are objects of their own.
 
 Templates are patterns of objects. An instance (object with a template) is kept equal to its \

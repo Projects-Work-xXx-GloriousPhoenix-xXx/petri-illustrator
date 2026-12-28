@@ -12,6 +12,7 @@ mod adopt;
 mod derive;
 mod make;
 mod merge;
+mod merge_ring;
 mod parameters;
 mod turn;
 
@@ -25,6 +26,7 @@ use parameters::target_in;
 use petri_core::{Net, ObjectId, ParameterTarget, PlaceId, Template, TransitionId};
 use std::collections::{HashMap, HashSet};
 
+use adopt::NodeKey;
 pub(crate) use adopt::{
     adopt_arcs, adopt_linked_copies, adopt_moves, arc_key, set_template_label, set_template_shared,
 };
