@@ -65,7 +65,7 @@ function solutionForm(old, onAbout) {
   const root = document.createElement("div");
   root.className = "solution";
   root.innerHTML = `
-    <div class="solution-head"><span class="label" data-is="main">Основний</span>
+    <div class="solution-head"><span class="theme main-mark" data-is="main">★ Основний</span>
       <button type="button" class="theme" data-do="main" title="Його картинка буде у списку, і він відкриватиметься першим">Зробити основним</button>
       <button type="button" class="theme danger" data-do="remove">Прибрати розв'язок</button></div>
     <label>Назва розв'язку<input data-field="name" placeholder="Чиста мережа Петрі"></label>

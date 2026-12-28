@@ -259,6 +259,8 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .solution-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .solution-head:not(:has(> :not([hidden]))) { display: none; }
 .solution-head .danger { margin-left: auto; }
+/* In place of the button that makes a solution the main one, and as large. */
+.main-mark, .main-mark:hover { color: var(--accent); background: var(--accent-soft); border-color: transparent; cursor: default; }
 #solutions-form, .answers-form, .pictures-form { display: grid; gap: 0.75rem; width: 100%; min-width: 0; }
 .pictures-form:empty { display: none; }
 
