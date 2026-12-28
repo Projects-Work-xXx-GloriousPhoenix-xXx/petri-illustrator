@@ -17,7 +17,7 @@ you prefer not to be.
 ## Scope
 
 Petri Illustrator is an offline desktop application. In scope: anything a crafted net file (native
-JSON or PNML) can do when opened — crashes, hangs, excessive memory use, writing files elsewhere —
+JSON or PNML) can do when opened – crashes, hangs, excessive memory use, writing files elsewhere –
 and problems in released binaries.
 
 Out of scope: wrong simulation results (open a bug report instead) and issues in third-party

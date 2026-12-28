@@ -285,7 +285,7 @@ impl App {
             |n| n.to_string_lossy().into_owned(),
         );
         let mark = if self.dirty() { "• " } else { "" };
-        let title = format!("{mark}{file} — Petri Illustrator");
+        let title = format!("{mark}{file} – Petri Illustrator");
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;

@@ -28,9 +28,9 @@ looked up in an `ArcKindRegistry` and answers:
 Conflicts between enabled transitions are resolved by dynamic priority (the sum of bonuses), then
 by static priority, then at random.
 
-The built-in kinds use the same mechanism as new ones. Behaviour that depends on time — such as the
+The built-in kinds use the same mechanism as new ones. Behaviour that depends on time – such as the
 *holding arc*, which interrupts a transition in progress when its place loses its token (the kind is
-registered already; for now it acts as an information arc) — will add
+registered already; for now it acts as an information arc) – will add
 hooks that the simulation engine calls; those hooks belong to the arc kind, not to the engine.
 
 ## Simulation

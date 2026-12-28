@@ -4,7 +4,7 @@
 
 # Petri Illustrator
 
-**A desktop editor and simulator for Petri nets — with room for your own extensions of the formalism.**
+**A desktop editor and simulator for Petri nets – with room for your own extensions of the formalism.**
 
 [![Download for Windows](https://img.shields.io/badge/Download-Windows-2563eb?style=for-the-badge)](https://github.com/Projects-Work-xXx-GloriousPhoenix-xXx/petri-illustrator/releases/latest/download/petri-illustrator-windows-x64.zip)
 [![Download for macOS](https://img.shields.io/badge/Download-macOS-2563eb?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Projects-Work-xXx-GloriousPhoenix-xXx/petri-illustrator/releases/latest/download/petri-illustrator-macos.zip)
@@ -66,13 +66,13 @@ Everything else, with all the keys, is in the [guide](docs/guide.md).
 Arc kinds are pluggable. Built in:
 
 - standard arcs (solid line, filled arrowhead);
-- inhibitor arcs (small circle) — the transition fires only while the place holds fewer tokens
+- inhibitor arcs (small circle) – the transition fires only while the place holds fewer tokens
   than the weight;
-- information arcs (dashed line, filled arrowhead) — need the tokens but take none;
-- holding arcs (dashed line, double open arrowhead) — like information arcs, and in a timed
+- information arcs (dashed line, filled arrowhead) – need the tokens but take none;
+- holding arcs (dashed line, double open arrowhead) – like information arcs, and in a timed
   run a firing in progress is interrupted when the place loses its tokens;
 - dynamic-priority arcs (dash-dot line, open arrowhead, the weight in a circle: ⊕, ⊖, +2, −3)
-  — take no tokens and add `weight × tokens` to the transition's priority; the weight may be
+  – take no tokens and add `weight × tokens` to the transition's priority; the weight may be
   negative.
 
 More kinds can be added the same way. See [how arc kinds work](docs/architecture.md#extensions-of-the-formalism).
@@ -88,7 +88,7 @@ cd petri-illustrator
 cargo run --release -p petri-illustrator
 ```
 
-On Linux, install the GUI libraries first — see [CONTRIBUTING.md](CONTRIBUTING.md#development-setup).
+On Linux, install the GUI libraries first – see [CONTRIBUTING.md](CONTRIBUTING.md#development-setup).
 
 ## Project layout
 
