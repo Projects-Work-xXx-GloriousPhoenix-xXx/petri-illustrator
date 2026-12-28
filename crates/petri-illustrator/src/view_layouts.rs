@@ -123,20 +123,13 @@ fn lay_objects(net: &mut Net, places: &[Rect]) {
         }
         at
     });
-    for (i, (object, nodes, rect)) in items.into_iter().enumerate() {
+    for (i, (_, nodes, rect)) in items.into_iter().enumerate() {
         let by = Pos2::new(x[i], y[i]) - rect.center();
         // Halves all go one way: what is in line stays so.
         let by = (by / GRID + Vec2::splat(0.5)).floor() * GRID;
         for n in nodes {
             let at = n.position(net) + by;
             n.set_position(net, at);
-        }
-        if net.view == View::Objects
-            && let Some(o) = object
-            && let Some(at) = &mut net.objects[o.0 as usize].folded_offset
-        {
-            // Its box stays where it is in the folded view.
-            *at = [at[0] - by.x, at[1] - by.y];
         }
     }
 }

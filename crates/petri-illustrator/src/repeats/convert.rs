@@ -97,11 +97,6 @@ fn make_way(net: &mut Net, objects: &[ObjectId], centers: &[Pos2], doors: &[(Pla
             let at = n.position(net) + by;
             n.set_position(net, at);
         }
-        if let Some(offset) = object.and_then(|o| net.objects[o.0 as usize].folded_offset.as_mut())
-        {
-            // Its box stays where it is in the folded view.
-            offset[axis] -= far;
-        }
         placed.push((rect.translate(by), object.is_some()));
     }
 }
