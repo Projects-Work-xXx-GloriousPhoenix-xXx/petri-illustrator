@@ -151,6 +151,9 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                     "    net[{}].reference = Some({});",
                     place_names[p], place_names[&to]
                 );
+                if net.places[p.0 as usize].next_copy {
+                    let _ = writeln!(body, "    net[{}].next_copy = true;", place_names[p]);
+                }
                 let own = &net.places[p.0 as usize].copy_references;
                 if !own.is_empty() {
                     let own: Vec<String> = (own.iter())

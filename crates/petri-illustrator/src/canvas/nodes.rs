@@ -7,6 +7,7 @@ use crate::app::{App, Mode};
 use crate::colors_ui::shown;
 use crate::diagram::{Node, Selection};
 use crate::geometry::PLACE_RADIUS;
+use crate::i18n::tr;
 use crate::token_colours::{Dot, draw_place_tokens, paint_dot};
 use crate::{diagram, geometry};
 use eframe::egui;
@@ -78,6 +79,7 @@ impl App {
                             painter.circle_stroke(center, radius - tf.scale(2.2), inner);
                         }
                     }
+                    let place = id;
                     let id = if self.mode == Mode::Simulate {
                         let shown = |o| self.sim.copy(&self.net, o) as usize - 1;
                         self.net.resolve_in(id, |o| Some(shown(o)))
@@ -89,8 +91,13 @@ impl App {
                         Mode::Edit if self.textbook && reference => Vec::new(),
                         Mode::Edit => self.starting_dots(id),
                         Mode::Play => self.dots_in(&self.marking, id),
-                        Mode::Simulate => (running.as_ref())
-                            .map_or_else(|| self.starting_dots(id), |m| self.dots_in(m, id)),
+                        Mode::Simulate => {
+                            let next = (self.net.next_copy_of(place))
+                                .filter(|_| self.net.resolve(place) == id)
+                                .and_then(|o| self.sim.marking_next(&self.net, o));
+                            (next.as_ref().or(running.as_ref()))
+                                .map_or_else(|| self.starting_dots(id), |m| self.dots_in(m, id))
+                        }
                     };
                     match self.tokens_parameter(id) {
                         Some(name) if !(self.textbook && reference) => {
@@ -149,6 +156,11 @@ impl App {
             && self.mode == Mode::Edit
         {
             lines.extend(self.tokens_named(id).map(|named| (named, true)));
+        }
+        if let Node::Place(id) = node
+            && self.net.next_copy_of(id).is_some()
+        {
+            lines.push((tr("next copy").to_owned(), true));
         }
         if let Node::Transition(id) = node {
             let transition = &self.net.transitions[id.0 as usize];

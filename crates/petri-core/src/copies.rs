@@ -194,6 +194,24 @@ impl Net {
         (target != place && !home.is_some_and(|o| self.within(o, object))).then_some(target)
     }
 
+    /// The counted object whose next copy has the place that reference place `place` stands for
+    /// (see [`Place::next_copy`]); `None` if it stands for one in its own copy, or outside.
+    #[must_use]
+    pub fn next_copy_of(&self, place: PlaceId) -> Option<ObjectId> {
+        let p = (self.places.get(place.0 as usize)).filter(|p| p.next_copy)?;
+        self.next_copy_between(place, p.reference?)
+    }
+
+    /// The counted object in whose next copy reference place `place` could stand for `target`:
+    /// the innermost one around both.
+    #[must_use]
+    pub fn next_copy_between(&self, place: PlaceId, target: PlaceId) -> Option<ObjectId> {
+        let object = |p: PlaceId| self.counted_around(self.places.get(p.0 as usize)?.object);
+        let around = object(place)?;
+        let real = self.places[target.0 as usize].reference.is_none();
+        (place != target && real && object(target) == Some(around)).then_some(around)
+    }
+
     /// The other places reference place `place` stands for in some copies of the counted object
     /// around it, besides the one it stands for in the rest; each once.
     #[must_use]

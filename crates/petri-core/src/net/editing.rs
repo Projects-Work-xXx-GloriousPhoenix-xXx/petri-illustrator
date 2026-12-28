@@ -22,6 +22,7 @@ impl Net {
             object: None,
             reference: None,
             copy_references: Vec::new(),
+            next_copy: false,
             shared: false,
             line: LinkLine::default(),
             color: NodeColors::default(),

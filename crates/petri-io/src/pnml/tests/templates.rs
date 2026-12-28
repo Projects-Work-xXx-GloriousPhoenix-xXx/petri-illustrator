@@ -235,3 +235,28 @@ fn what_the_copies_have_of_their_own_survives() {
         net.places[2].copy_references
     );
 }
+
+#[test]
+fn copies_in_a_ring_and_probabilities_survive() {
+    let mut net = Net::new("ring");
+    let o = net.add_object("Leg", 0);
+    net.objects[o.0 as usize].count = 3;
+    let [start, end] = ["Start", "End"].map(|n| net.add_place(n, 0));
+    for p in [start, end] {
+        net.places[p.0 as usize].object = Some(o);
+    }
+    let place = &mut net.places[end.0 as usize];
+    (place.reference, place.next_copy) = (Some(start), true);
+    net.objects[o.0 as usize].copies = vec![
+        std::collections::BTreeMap::new(),
+        [(
+            "r".to_owned(),
+            petri_core::ParameterValue::Probability(0.25),
+        )]
+        .into(),
+    ];
+    let back = from_pnml(&to_pnml(&net)).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(back.net.next_copy_of(end), Some(o));
+    assert_eq!(back.net.objects[0].copies, net.objects[0].copies);
+}

@@ -162,7 +162,8 @@ pub(crate) fn drawn(model: &Net) -> Option<(Net, Origins)> {
         if o.single() {
             continue;
         }
-        let whole = !from.places[net.arcs[i].place.0 as usize].single();
+        let whole = !from.places[net.arcs[i].place.0 as usize].single()
+            && model.next_copy_of(model.arcs[o.index].place).is_none();
         let arc = &mut net.arcs[i];
         let own = arc.bends.copies.get(o.copy).cloned().flatten();
         let look = own.unwrap_or_else(|| usual_look(&model.arcs[o.index], whole));

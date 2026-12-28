@@ -184,6 +184,7 @@ pub(crate) fn unlink(net: &mut Net, p: PlaceId) {
     let place = &mut net.places[p.0 as usize];
     place.reference = None;
     place.copy_references.clear();
+    place.next_copy = false;
     place.line = petri_core::LinkLine::default();
     place.name = name;
     place.initial_tokens = 0;
@@ -242,9 +243,43 @@ pub(crate) fn connect_reference(net: &mut Net, reference: PlaceId, to: PlaceId) 
     let target = net.resolve(to);
     let place = &mut net.places[reference.0 as usize];
     place.reference = Some(target);
+    place.next_copy = false;
     place.line = place
         .line
         .redrawn((to != target && to != reference).then_some(to));
+}
+
+/// Makes `reference` stand for place `to` of the same object ×N in the next copy (see
+/// [`petri_core::Place::next_copy`]). A place of its own becomes a reference place and gives `to`
+/// its tokens. Returns whether it can be.
+pub(crate) fn link_next(net: &mut Net, reference: PlaceId, to: PlaceId) -> bool {
+    let from = &net.places[reference.0 as usize];
+    let target = &net.places[to.0 as usize];
+    let plain = from.reference.is_none();
+    let marked = |p: &petri_core::Place| {
+        p.initial_tokens > 0 || p.tokens_symbol.is_some() || !p.coloured.is_empty()
+    };
+    if net.next_copy_between(reference, to).is_none()
+        || (plain && (marked(from) && marked(target) || stood_for(net).contains(&reference)))
+    {
+        return false;
+    }
+    if plain && marked(from) {
+        let from = from.clone();
+        let target = &mut net.places[to.0 as usize];
+        target.initial_tokens = from.initial_tokens;
+        target.tokens_symbol = from.tokens_symbol;
+        target.coloured = from.coloured;
+    }
+    connect_reference(net, reference, to);
+    let place = &mut net.places[reference.0 as usize];
+    place.next_copy = true;
+    place.copy_references.clear();
+    place.initial_tokens = 0;
+    place.tokens_symbol = None;
+    place.coloured.clear();
+    place.shared = false;
+    true
 }
 
 /// Copies object `o` with its nodes and the arcs between them, moved by `offset`, as a new

@@ -35,7 +35,8 @@ pub(crate) fn columns(net: &Net, o: ObjectId) -> Vec<Column> {
             net.places[p.0 as usize].reference.is_some()
                 && net.counted_around(object) == Some(o)
                 && templates::may_unlink(net, p)
-                && !(Node::Place(net.resolve(p)).object(net)).is_some_and(|t| net.within(t, o))
+                && (net.next_copy_of(p).is_some()
+                    || !(Node::Place(net.resolve(p)).object(net)).is_some_and(|t| net.within(t, o)))
         })
         .map(Column::Place);
     parameters.chain(places).collect()
@@ -171,13 +172,14 @@ pub(crate) fn set_symbol(net: &mut Net, o: ObjectId, name: &str, k: usize, symbo
 }
 
 /// The place reference place `p` stands for in copy `k`.
-pub(super) fn target(net: &Net, p: PlaceId, k: usize) -> PlaceId {
+pub(crate) fn target(net: &Net, p: PlaceId, k: usize) -> PlaceId {
     net.resolve_in(p, |_| Some(k))
 }
 
 pub(crate) fn set_target(net: &mut Net, p: PlaceId, k: usize, to: PlaceId) {
+    let next = net.next_copy_of(p).is_some();
     let place = &mut net.places[p.0 as usize];
-    if k == 0 {
+    if k == 0 && !next {
         if let Some(first) = place.copy_references.first_mut() {
             *first = None;
         }
@@ -190,7 +192,8 @@ pub(crate) fn set_target(net: &mut Net, p: PlaceId, k: usize, to: PlaceId) {
     if place.copy_references.len() <= k {
         place.copy_references.resize(k + 1, None);
     }
-    place.copy_references[k] = Some(to);
+    // In a ring the place of the next copy is no choice of its own.
+    place.copy_references[k] = Some(to).filter(|&to| !next || place.reference != Some(to));
 }
 
 /// A name without the number at its end, and that number.

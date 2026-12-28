@@ -381,9 +381,20 @@ impl App {
             .filter(|&q| Node::Place(q).object(net) != Some(o))
             .map(|q| (q, net.qualified_place_name(q)))
             .collect();
+        // Of an object ×N also its own places, in the next copy.
+        let next: Vec<(PlaceId, String)> = (0..net.places.len())
+            .map(diagram::place_id)
+            .filter(|&q| self.tab.is_none() && net.next_copy_between(p, q).is_some())
+            .filter(|&q| Node::Place(q).object(net) == Some(o))
+            .map(|q| (q, crate::copies_ui::next_copy_name(net, q)))
+            .collect();
         let current = net.places[p.0 as usize].reference;
         let text = current.map_or(tr("Not connected (own place)").to_owned(), |q| {
-            net.qualified_place_name(q)
+            if net.next_copy_of(p).is_some() {
+                crate::copies_ui::next_copy_name(net, q)
+            } else {
+                net.qualified_place_name(q)
+            }
         });
         let mut chosen = current;
         ui.horizontal(|ui| {
@@ -396,16 +407,21 @@ impl App {
                     .selected_text(text)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut chosen, None, tr("Not connected (own place)"));
-                        for (q, name) in &targets {
+                        for (q, name) in next.iter().chain(&targets) {
                             ui.selectable_value(&mut chosen, Some(*q), name);
                         }
                     });
             });
         });
         if chosen != current {
-            let place = &mut self.net.places[p.0 as usize];
-            place.reference = chosen;
-            place.line = place.line.redrawn(None);
+            if let Some((q, _)) = next.iter().find(|(q, _)| chosen == Some(*q)) {
+                diagram::link_next(&mut self.net, p, *q);
+            } else {
+                let place = &mut self.net.places[p.0 as usize];
+                place.reference = chosen;
+                place.next_copy = false;
+                place.line = place.line.redrawn(None);
+            }
             self.expected = true;
         }
     }

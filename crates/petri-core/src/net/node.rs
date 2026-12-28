@@ -47,6 +47,12 @@ pub struct Place {
     /// `reference`. See [`Net::resolve_in`](crate::Net::resolve_in).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copy_references: Vec<Option<PlaceId>>,
+    /// For a reference place in a counted object that stands for a place of that object: whether
+    /// it is the one in the next copy, after the last one the first. So the copies follow each
+    /// other in a ring; a copy with an entry in `copy_references` leads out of it. See
+    /// [`Net::next_copy_of`](crate::Net::next_copy_of).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub next_copy: bool,
     /// For a place of its own in a counted object: whether it is one for all the copies of the
     /// innermost one around it, as a place shared with other objects is, and not one in each.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

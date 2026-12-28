@@ -122,6 +122,14 @@ pub(super) fn link_copies(
             Ok(Some(to))
         })
         .collect::<Result<Vec<_>, String>>()?;
+    if net.next_copy_of(p).is_some() {
+        // In a ring each entry leads its copy out of it.
+        net.places[reference].copy_references = vec![None; count];
+        for (k, to) in own.into_iter().enumerate() {
+            net.places[reference].copy_references[k] = to;
+        }
+        return Ok(());
+    }
     // The first copy is the object itself, whose link is that of the reference.
     let usual = net.resolve(p);
     let first = own.first().copied().flatten().unwrap_or(usual);

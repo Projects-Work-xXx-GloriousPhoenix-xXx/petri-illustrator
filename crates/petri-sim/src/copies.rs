@@ -245,6 +245,7 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         let (i, k) = (i as usize, copy - places.first[i as usize]);
         let mut place = net.places[i].clone();
         place.copy_references.clear();
+        place.next_copy = false;
         for (_, value) in own_values(Element::Place(PlaceId(crate::id(i))), &places, i, k) {
             value.set_place(&mut place);
             place.tokens_symbol = None;
@@ -273,9 +274,14 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         let differ = !net.other_references(arc.place).is_empty()
             || (net.places[arc.place.0 as usize].reference)
                 .is_some_and(|r| !net.other_references(r).is_empty());
+        let next = net.next_copy_of(arc.place);
         for (k, copy) in from.clone().enumerate() {
+            let place = if differ {
+                net.resolve_in(arc.place, |o| transitions.copy_in(t, k, o))
+            } else {
+                net.resolve(arc.place)
+            };
             let to = if differ {
-                let place = net.resolve_in(arc.place, |o| transitions.copy_in(t, k, o));
                 places.copies(place.0 as usize)
             } else {
                 usual.clone()
@@ -284,8 +290,20 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
             // with, so each copy of it goes with as many copies of the transition, one after
             // another.
             let each = from.len() / to.len().max(1);
+            let number = match next {
+                // The same place in the copy after this one.
+                Some(object) if place == net.resolve(arc.place) => {
+                    let around = places.around(place.0 as usize);
+                    around.iter().fold(0, |number, &(o, count)| {
+                        let mine = transitions.copy_in(t, k, o).unwrap_or(0);
+                        let step = usize::from(o == object);
+                        number * count as usize + (mine + step) % count as usize
+                    })
+                }
+                _ => k / each.max(1),
+            };
             let mut arc = Arc {
-                place: PlaceId(crate::id(to.start + k / each.max(1))),
+                place: PlaceId(crate::id(to.start + number)),
                 transition: TransitionId(crate::id(copy)),
                 ..arc.clone()
             };

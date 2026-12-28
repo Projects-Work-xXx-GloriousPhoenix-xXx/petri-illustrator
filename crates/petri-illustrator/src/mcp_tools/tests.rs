@@ -4,6 +4,7 @@ mod drawn;
 mod edits;
 mod links;
 mod looks;
+mod ring;
 mod scripts;
 mod templates;
 

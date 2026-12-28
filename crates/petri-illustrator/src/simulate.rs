@@ -114,6 +114,16 @@ impl SimPanel {
         self.run.as_ref().map(|run| run.marking_in(&self.chosen()))
     }
 
+    /// The same with the copy of `o` after the one shown.
+    pub(crate) fn marking_next(&self, net: &Net, o: ObjectId) -> Option<Marking> {
+        let count = net.objects[o.0 as usize].count.max(1);
+        // From 0, so that the number from 1 of the copy shown is that of the next.
+        let next = self.copy(net, o) % count;
+        let chosen = self.chosen();
+        let run = self.run.as_ref()?;
+        Some(run.marking_in(&|x| if x == o { next } else { chosen(x) }))
+    }
+
     /// How many firings of `t` are in progress, in the copy shown.
     pub(crate) fn firing_count(&self, t: TransitionId) -> usize {
         (self.run.as_ref()).map_or(0, |run| run.firing_count_in(t, &self.chosen()))

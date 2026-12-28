@@ -207,3 +207,56 @@ fn it_does_not_matter_on_which_side_a_shared_place_is_drawn() {
     assert_eq!(full.places.copies(0).len(), 1);
     assert_eq!(full.places.copies(1).len(), 200);
 }
+
+/// A leg ×3 whose end is the start of the next one, in a town ×2.
+#[test]
+fn copies_follow_each_other_in_a_ring() {
+    let mut net = Net::new("n");
+    let town = net.add_object("Town", 0);
+    let leg = net.add_object("Leg", 0);
+    net.objects[leg.0 as usize].parent = Some(town);
+    let start = net.add_place("Start", 1);
+    let end = net.add_place("End", 0);
+    let away = net.add_place("Away", 0);
+    let ride = net.add_transition("Ride", 0);
+    for p in [start, end] {
+        net.places[p.0 as usize].object = Some(leg);
+    }
+    net.transitions[ride.0 as usize].object = Some(leg);
+    net.places[end.0 as usize].reference = Some(start);
+    net.places[end.0 as usize].next_copy = true;
+    net.add_input(start, ride, 1, "standard");
+    net.add_output(ride, end, 1);
+    // Alone it goes round itself.
+    assert_eq!(net.next_copy_of(end), None);
+    let ends = |net: &Net| -> Vec<usize> {
+        let full = expand(net).unwrap();
+        let first = full.places.copies(start.0 as usize).start;
+        let out = |a: &&Arc| a.direction == petri_core::Direction::Output;
+        (full.net.arcs.iter().filter(out))
+            .map(|a| a.place.0 as usize - first)
+            .collect()
+    };
+    assert_eq!(ends(&net), [0]);
+
+    net.objects[leg.0 as usize].count = 3;
+    assert_eq!(net.next_copy_of(end), Some(leg));
+    assert_eq!(ends(&net), [1, 2, 0]);
+    net.objects[town.0 as usize].count = 2;
+    assert_eq!(ends(&net), [1, 2, 0, 4, 5, 3]);
+    let full = expand(&net).unwrap();
+    assert!(full.net.places.iter().all(|p| !p.next_copy));
+
+    // The last copy leads out: a chain.
+    net.objects[town.0 as usize].count = 1;
+    net.places[end.0 as usize].copy_references = vec![None, None, Some(away)];
+    let full = expand(&net).unwrap();
+    let away = full.places.copies(away.0 as usize).start;
+    let last = full
+        .net
+        .arcs
+        .iter()
+        .rfind(|a| a.direction == petri_core::Direction::Output);
+    assert_eq!(last.map(|a| a.place.0 as usize), Some(away));
+    assert_eq!(ends(&net)[..2], [1, 2]);
+}

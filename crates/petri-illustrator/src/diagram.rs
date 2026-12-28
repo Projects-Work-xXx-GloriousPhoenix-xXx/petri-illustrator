@@ -28,8 +28,8 @@ pub(crate) use editing::{
 };
 pub(crate) use frames::{Frame, center, folded, frames, stacked};
 pub(crate) use objects::{
-    Link, add_reference, connect_reference, duplicate_object, group, link, links, make_object,
-    object_at, shared_places, stood_for, unlink,
+    Link, add_reference, connect_reference, duplicate_object, group, link, link_next, links,
+    make_object, object_at, shared_places, stood_for, unlink,
 };
 
 /// Least space between an object's frame and the nodes in it, room for their labels.
