@@ -132,7 +132,7 @@ function ask(section, asked = "") {
 }
 
 async function showList(section) {
-  document.title = `${section.title} — Бібліотека розв'язків`;
+  document.title = `${section.title} – Бібліотека розв'язків`;
   const all = await loadTasks();
   const tasks = all.filter((t) => sectionOf(t) === section).sort((a, b) =>
     a.level.localeCompare(b.level) || (a.number ?? Infinity) - (b.number ?? Infinity) ||
@@ -248,7 +248,7 @@ async function showTask(id, chosen) {
   const all = await loadTasks();
   const t = all.find((one) => one.id === id);
   if (!t) throw new Error(`немає задачі «${id}»`);
-  document.title = `${t.title} — Бібліотека розв'язків`;
+  document.title = `${t.title} – Бібліотека розв'язків`;
   const section = sectionOf(t);
   const at = Math.min(Math.max(Number(chosen) || 1, 1), t.solutions.length) - 1;
   const solution = t.solutions[at];
@@ -260,7 +260,7 @@ async function showTask(id, chosen) {
   view.innerHTML = `
     <div class="about">
       <p class="crumbs"><a class="link back" href="${listAddress(section.id, left[section.id].asked)}">${escapeHtml(section.title)}</a>
-        ${session.get() ? `<a class="link" href="#/edit/${encodeURIComponent(id)}">Змінити</a>` : ""}</p>
+        ${session.get() ? `<a class="link" href="#/edit/${encodeURIComponent(id)}${chosen && several(t) ? `/${at + 1}` : ""}">Змінити</a>` : ""}</p>
       ${markHtml(t)}
       <h1>${escapeHtml(t.title)}</h1>
       ${t.tickets.length ? `<p class="muted">${ticketsText(t)}</p>` : ""}
@@ -275,7 +275,7 @@ async function showTask(id, chosen) {
 let page = "";
 let beforeLogin = "#";
 async function route() {
-  const [id, more] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  const [id, more, part] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const section = SECTIONS.find((s) => s.id === id);
   // Another solution of the same task: the page stays where it is.
   const same = id === page && more && id !== "templates" && !section;
@@ -289,7 +289,7 @@ async function route() {
   try {
     if (id === "login") showLogin();
     else if (id === "new") await showEditor();
-    else if (id === "edit") await showEditor(more);
+    else if (id === "edit") await showEditor(more, part);
     else if (id === "new-template") await showTemplateEditor();
     else if (id === "templates") await (more ? showTemplateEditor(more) : showTemplates());
     else if (id && !section) await showTask(id, more);

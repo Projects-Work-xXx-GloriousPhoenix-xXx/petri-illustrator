@@ -1,4 +1,5 @@
-// The editor's pages: signing in (#/login), adding (#/new) and changing (#/edit/<id>) a task.
+// The editor's pages: signing in (#/login), adding (#/new) and changing (#/edit/<id>, and
+// #/edit/<id>/2 at its second solution) a task.
 "use strict";
 
 const CAPTIONS = {
@@ -24,7 +25,7 @@ async function busy(form, work) {
 }
 
 function showLogin() {
-  document.title = "Вхід — Бібліотека розв'язків";
+  document.title = "Вхід – Бібліотека розв'язків";
   view.innerHTML = `
     <form class="form narrow" id="form"><h1>Вхід</h1>
       <label>Пошта<input name="email" type="email" autocomplete="username" required></label>
@@ -64,7 +65,9 @@ function solutionForm(old, onAbout) {
   const root = document.createElement("div");
   root.className = "solution";
   root.innerHTML = `
-    <div class="solution-head"><h2></h2><button type="button" class="theme danger" data-do="remove">Прибрати</button></div>
+    <div class="solution-head"><span class="theme main-mark" data-is="main">★ Основний</span>
+      <button type="button" class="theme" data-do="main" title="Його картинка буде у списку, і він відкриватиметься першим">Зробити основним</button>
+      <button type="button" class="theme danger" data-do="remove">Прибрати розв'язок</button></div>
     <label>Назва розв'язку<input data-field="name" placeholder="Чиста мережа Петрі"></label>
     <label>Файли${old ? " (нові замінять усі теперішні)" : ""}
       ${fileField(`data-field="files" multiple accept=".pnml,.svg,.png,.json"`, "Вибрати файли")}
@@ -155,7 +158,7 @@ function solutionForm(old, onAbout) {
       ...(files ? { files } : { folder: old.folder }),
     };
   };
-  return { root, read };
+  return { root, read, name: field.name };
 }
 
 // "3.1, 40.2" as places in tickets, each free of other tasks.
@@ -180,14 +183,18 @@ function readLabs(text) {
 // An example of an address in each section.
 const ADDRESSES = { labs: "lab-5-task-2", coursework: "coursework-b12", exam: "exam-40-2" };
 
-async function showEditor(id) {
+// `part` is the number of the solution to begin with; without it the form begins with the task.
+async function showEditor(id, part) {
   if (!session.get()) return showLogin();
   const tasks = await loadTasks();
   const old = id ? tasks.find((t) => t.id === id) : null;
   if (id && !old) throw new Error(`немає задачі «${id}»`);
-  document.title = `${old ? "Змінити задачу" : "Нова задача"} — Бібліотека розв'язків`;
+  document.title = `${old ? "Змінити задачу" : "Нова задача"} – Бібліотека розв'язків`;
   view.innerHTML = `
-    <form class="form" id="form"><h1>${old ? "Змінити задачу" : "Нова задача"}</h1>
+    <form class="form editor" id="form"><h1>${old ? "Змінити задачу" : "Нова задача"}</h1>
+      <div class="parts"><div class="segments" id="parts" role="group" aria-label="Частини задачі"></div>
+        <button type="button" class="theme" id="add-solution">＋ Розв'язок</button></div>
+      <div class="part" id="task-form">
       <div class="row">
         <label>Адреса<input name="id" required pattern="[a-z0-9]+(-[a-z0-9]+)*"${old ? " readonly" : ""}>
           <small>Малі латинські літери, цифри та «-»</small></label>
@@ -205,16 +212,19 @@ async function showEditor(id) {
       <label>Теги, через кому<input name="tags"></label>
       <label>Умова<textarea name="condition" rows="8" required></textarea>
         <small>Markdown: **жирний**, списки з «-», таблиці з «|». Абзаци розділяє порожній рядок.</small></label>
+      </div>
       <div id="solutions-form"></div>
-      <p><button type="button" class="theme" id="add-solution">＋ Ще один розв'язок</button></p>
-      <p class="error" role="alert"></p>
-      <p class="actions"><button class="button" type="submit">Зберегти</button>
-        ${old ? `<button type="button" class="theme danger" id="delete">Видалити</button>` : ""}</p>
+      <div class="actions"><button class="button" type="submit">Зберегти</button>
+        <p class="error" role="alert"></p>
+        ${old ? `<button type="button" class="theme danger" id="delete">Видалити задачу</button>` : ""}</div>
     </form>`;
   const form = document.getElementById("form");
   const field = form.elements;
+  const taskForm = document.getElementById("task-form");
+  const parts = document.getElementById("parts");
   const holder = document.getElementById("solutions-form");
-  let solutions = [];
+  let solutions = []; // the first is the main one
+  let open = null; // the solution shown, or null for the task itself
 
   // Each section has marks of its own: only its fields are shown, checked and saved.
   const isOf = (section) => field.section.value === section;
@@ -229,25 +239,55 @@ async function showEditor(id) {
     for (const name of ["title", "label", "level", "number", "condition"]) field[name].value ||= t[name] ?? "";
     field.tags.value ||= (t.tags || []).join(", ");
   };
-  const titleOf = (i) => (solutions.length > 1 ? `Розв'язок ${i + 1}` : "Розв'язок");
-  const refresh = () => solutions.forEach((s, i) => {
-    s.root.querySelector("h2").textContent = titleOf(i);
-    s.root.querySelector("[data-do=remove]").hidden = solutions.length === 1;
-  });
+  const titleOf = (s) => s.name.value.trim() || (solutions.length > 1 ? `Розв'язок ${solutions.indexOf(s) + 1}` : "Розв'язок");
+  // The task and each solution are parts of the form, one shown at a time.
+  const refresh = () => {
+    const one = solutions.length === 1;
+    parts.replaceChildren(...[null, ...solutions].map((s) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.textContent = s ? `${!one && s === solutions[0] ? "★ " : ""}${titleOf(s)}` : "Задача";
+      tab.setAttribute("aria-pressed", s === open);
+      tab.addEventListener("click", () => show(s));
+      return tab;
+    }));
+    taskForm.hidden = open !== null;
+    solutions.forEach((s, i) => {
+      s.root.hidden = s !== open;
+      s.root.querySelector("[data-is=main]").hidden = one || i > 0;
+      s.root.querySelector("[data-do=main]").hidden = i === 0;
+      s.root.querySelector("[data-do=remove]").hidden = one;
+    });
+  };
+  const show = (s) => {
+    const focused = parts.contains(document.activeElement);
+    open = s;
+    refresh();
+    if (focused) parts.querySelector("[aria-pressed=true]").focus({ preventScroll: true });
+    // From far down in one part to the beginning of another.
+    if (form.getBoundingClientRect().top < 0) form.scrollIntoView();
+  };
   const addSolution = (saved) => {
     const one = solutionForm(saved, (t) => {
       if (!old && t.section && !field.title.value) field.section.value = sectionOf(t).id;
       fill(t);
       showSection();
+      refresh();
+    });
+    one.name.addEventListener("input", refresh);
+    one.root.querySelector("[data-do=main]").addEventListener("click", () => {
+      solutions = [one, ...solutions.filter((s) => s !== one)];
+      refresh();
     });
     one.root.querySelector("[data-do=remove]").addEventListener("click", () => {
+      const at = solutions.indexOf(one);
       solutions = solutions.filter((s) => s !== one);
       one.root.remove();
-      refresh();
+      show(solutions[Math.min(at, solutions.length - 1)]);
     });
     solutions.push(one);
     holder.append(one.root);
-    refresh();
+    return one;
   };
 
   if (old) {
@@ -255,12 +295,19 @@ async function showEditor(id) {
     field.section.value = old.section;
     field.tickets.value = old.tickets.join(", ");
     fill(old);
-    old.solutions.forEach(addSolution);
+    old.solutions.forEach((s) => addSolution(s));
   }
   if (!solutions.length) addSolution();
+  open = solutions[Number(part) - 1] || null;
+  refresh();
   showSection();
   field.section.addEventListener("change", showSection);
-  document.getElementById("add-solution").addEventListener("click", () => addSolution());
+  document.getElementById("add-solution").addEventListener("click", () => {
+    show(addSolution());
+    open.name.focus();
+  });
+  // The browser can point only at a field that is shown; all it checks are of the task.
+  form.addEventListener("invalid", () => { if (open) show(null); }, true);
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -276,13 +323,21 @@ async function showEditor(id) {
         tags: tagsOf(field.tags.value.split(",")),
         tickets: isOf("exam") ? readTickets(field.tickets.value, field.id.value, tasks) : [],
         condition: field.condition.value.trim(),
-        solutions: solutions.map((s, i) => s.read(titleOf(i))),
+        solutions: solutions.map((s) => {
+          try {
+            const solution = s.read(titleOf(s));
+            if (solutions.length > 1 && !solution.name) throw new Error("Коли розв'язків кілька, у кожного має бути назва");
+            return solution;
+          } catch (e) {
+            show(s);
+            throw e;
+          }
+        }),
       };
-      if (task.solutions.length > 1 && task.solutions.some((s) => !s.name)) {
-        throw new Error("Коли розв'язків кілька, у кожного має бути назва");
-      }
       await saveTask(task, old);
-      location.hash = `#/${task.id}`;
+      // To the solution just changed.
+      const at = solutions.indexOf(open);
+      location.hash = `#/${task.id}${at > 0 ? `/${at + 1}` : ""}`;
     });
   });
 

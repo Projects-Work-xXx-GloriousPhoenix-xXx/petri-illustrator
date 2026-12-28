@@ -213,6 +213,16 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .form-page { width: 100%; max-width: 900px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
 .form { display: grid; gap: 1.1rem; padding: 1.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .form-page:has(.narrow) { flex: 1; display: grid; align-items: center; padding-block: 1.25rem; }
+/* The parts of a task and the button to save it stay in sight; in a grid they could not stick. */
+.form.editor { display: flex; flex-direction: column; scroll-margin-top: calc(var(--bar) + 1rem); }
+.editor .parts, .editor > .actions { position: sticky; z-index: 2; margin-inline: -1.5rem; padding: 0.75rem 1.5rem; background: var(--panel); }
+.editor .parts { top: var(--bar); display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border-bottom: 1px solid var(--line); }
+.editor .parts .segments { background: var(--canvas); }
+.editor .parts .segments > * { overflow-wrap: anywhere; }
+.editor > .actions { bottom: 0; margin-bottom: -1.5rem; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
+.editor > .actions .error { flex: 1; min-width: 0; }
+.editor > .actions .danger { margin-left: auto; }
+.part { display: grid; gap: 1.1rem; min-width: 0; }
 .form.narrow { width: 100%; max-width: 420px; margin: 0 auto; }
 .form .error:empty { display: none; }
 .form label { display: grid; gap: 0.3rem; align-content: start; font-weight: 600; font-size: 0.9rem; min-width: 0; }
@@ -221,6 +231,11 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .form input, .form select, .form textarea {
   width: 100%; padding: 0.5rem 0.7rem; font: inherit; font-weight: 400; color: var(--text);
   background: var(--canvas); border: 1px solid var(--line); border-radius: 8px;
+}
+/* The browser's own arrow sticks to the edge whatever the padding is. */
+.form select {
+  appearance: none; padding-right: 2.4rem; cursor: pointer;
+  background: var(--canvas) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23858585' stroke-width='1.6'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 0.9rem center;
 }
 .form textarea { resize: vertical; }
 .files {
@@ -245,8 +260,12 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .template-form > div { display: grid; gap: 0.75rem; align-content: start; }
 .form .check { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; }
 .form .check input { width: auto; }
-.solution-head { display: flex; justify-content: space-between; align-items: center; }
-.solution-head h2 { margin: 0; }
+.editor .solution { padding: 0; border: 0; }
+.solution-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.solution-head:not(:has(> :not([hidden]))) { display: none; }
+.solution-head .danger { margin-left: auto; }
+/* In place of the button that makes a solution the main one, and as large. */
+.main-mark, .main-mark:hover { color: var(--accent); background: var(--accent-soft); border-color: transparent; cursor: default; }
 #solutions-form, .answers-form, .pictures-form { display: grid; gap: 0.75rem; width: 100%; min-width: 0; }
 .pictures-form:empty { display: none; }
 
@@ -267,6 +286,10 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
   .canvas { position: relative; top: 0; height: min(75dvh, 620px); border-block: 1px solid var(--line); border-left: 0; }
   .canvas-bar { padding: 0.6rem 0.75rem; }
   .form { padding: 1rem; }
+  .form.editor { scroll-margin-top: 0; }
+  .editor .parts, .editor > .actions { margin-inline: -1rem; padding-inline: 1rem; }
+  .editor .parts { top: 0; }
+  .editor > .actions { margin-bottom: -1rem; }
   .answer, .template-form { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
