@@ -162,7 +162,7 @@ impl App {
         }
         ui.separator();
         if ui
-            .button(tr("Templates online…"))
+            .button(tr("Templates online"))
             .on_hover_text(online_hint())
             .clicked()
         {
@@ -170,7 +170,7 @@ impl App {
         }
         ui.separator();
         if ui
-            .button(tr("Import templates…"))
+            .button(tr("Import templates"))
             .on_hover_text(import_hint())
             .clicked()
         {
@@ -179,7 +179,7 @@ impl App {
         if ui
             .add_enabled(
                 !self.library.is_empty(),
-                egui::Button::new(tr("Export templates…")),
+                egui::Button::new(tr("Export templates")),
             )
             .on_hover_text(export_hint())
             .on_disabled_hover_text(tr("The library is empty"))

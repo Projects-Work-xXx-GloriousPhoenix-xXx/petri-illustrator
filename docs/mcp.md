@@ -10,7 +10,7 @@ what it picks, and is one step of *Undo*, all or nothing. The same rules hold as
 
 MCP is on for as long as the program is open, unless turned off in the *MCP* menu; a client set up once connects by itself when
 you use it, and opens the program if it is closed. The *MCP* menu in the menu bar says whether the window serves MCP and copies the command for
-Claude Code or the entry for Claude Desktop; *MCP → Connect an AI assistant…* shows what to add
+Claude Code or the entry for Claude Desktop; *MCP → Connect an AI assistant* shows what to add
 to the client, with this program's path.
 For Claude Desktop, in `claude_desktop_config.json`:
 

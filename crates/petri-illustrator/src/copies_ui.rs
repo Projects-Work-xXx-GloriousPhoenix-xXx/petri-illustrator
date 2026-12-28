@@ -139,7 +139,7 @@ impl App {
             .map(|c| title(&self.net, o, c))
             .collect();
         if ui
-            .button(tr("Differences between copies…"))
+            .button(tr("Differences between copies"))
             .on_hover_text(tr(
                 "A table of the copies: values of parameters and outside places that each has \
                  of its own",

@@ -248,7 +248,7 @@ impl App {
             ));
             crate::tools_ui::field(ui, |ui| {
                 crate::tools_ui::dropdown("reference-target")
-                    .selected_text(tr("another object…"))
+                    .selected_text(tr("another object"))
                     .show_ui(ui, |ui| {
                         for (o, name) in &others {
                             if ui.selectable_label(false, name).clicked() {

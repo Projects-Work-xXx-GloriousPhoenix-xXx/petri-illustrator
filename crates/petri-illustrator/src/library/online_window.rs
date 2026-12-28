@@ -37,7 +37,7 @@ impl App {
                     None => middle(ui, |ui| {
                         ui.spinner();
                         ui.add_space(8.0);
-                        ui.label(RichText::new(tr("Loading…")).weak());
+                        ui.label(RichText::new(tr("Loading")).weak());
                     }),
                     Some(Err(e)) => middle(ui, |ui| {
                         ui.label(tr("The templates could not be read."));

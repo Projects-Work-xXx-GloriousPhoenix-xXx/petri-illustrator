@@ -79,7 +79,7 @@ impl Choices {
             Quantity::Ended(t) => transition(t).map(|name| trf!("{name}: ended", name)),
             Quantity::Firing(t) => transition(t).map(|name| trf!("{name}: in progress", name)),
         };
-        found.unwrap_or_else(|| tr("Choose…").to_owned())
+        found.unwrap_or_else(|| tr("Choose").to_owned())
     }
 
     /// Whether all that `test` compares is chosen, and still there.

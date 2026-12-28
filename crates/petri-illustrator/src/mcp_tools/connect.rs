@@ -117,7 +117,7 @@ impl App {
         self.mcp_choices(ui);
         ui.separator();
         if ui
-            .button(tr("Connect an AI assistant…"))
+            .button(tr("Connect an AI assistant"))
             .on_hover_text(tr("Let Claude or another MCP client read and edit the net"))
             .clicked()
         {
