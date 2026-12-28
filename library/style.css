@@ -232,6 +232,11 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
   width: 100%; padding: 0.5rem 0.7rem; font: inherit; font-weight: 400; color: var(--text);
   background: var(--canvas); border: 1px solid var(--line); border-radius: 8px;
 }
+/* The browser's own arrow sticks to the edge whatever the padding is. */
+.form select {
+  appearance: none; padding-right: 2.4rem; cursor: pointer;
+  background: var(--canvas) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23858585' stroke-width='1.6'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 0.9rem center;
+}
 .form textarea { resize: vertical; }
 .files {
   position: relative; display: flex; align-items: center; gap: 0.75rem; padding: 0.4rem; font-weight: 400;
