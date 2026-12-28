@@ -18,9 +18,20 @@ impl App {
         tf: Transform,
         tolerance: f32,
     ) {
-        let paths = diagram::arc_paths(&self.net);
-        let frames = diagram::frames(&self.net);
-        let links = crate::links::drawing(&self.net, &frames);
+        // What is under the pointer matters only when a button goes down or up: in a large net it
+        // is not looked for in every frame.
+        let acts = response.clicked()
+            || response.double_clicked()
+            || response.secondary_clicked()
+            || response.drag_started()
+            || response.drag_stopped();
+        let (paths, frames, links) = if acts || matches!(self.drag, Some(Drag::Link)) {
+            let frames = diagram::frames(&self.net);
+            let links = crate::links::drawing(&self.net, &frames);
+            (diagram::arc_paths(&self.net), frames, links)
+        } else {
+            Default::default()
+        };
         let hit = |app: &Self, screen: Pos2| -> Option<Selection> {
             let p = tf.to_diagram(screen);
             // Drawing arcs, a port is the place it stands for.

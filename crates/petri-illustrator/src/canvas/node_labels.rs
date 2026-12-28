@@ -2,11 +2,13 @@
 
 use super::{Palette, Transform};
 use crate::app::{App, Mode};
-use crate::diagram::{ArcPath, Node};
+use crate::diagram::{self, ArcPath, Node};
 use crate::labels;
 use eframe::egui;
 use eframe::egui::{FontId, Pos2, Rect, Vec2};
 use petri_core::{Delay, Direction, TransitionId};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 impl App {
     /// The dynamic priority of `t` in the marking shown, while running and if an arc gives it
@@ -53,34 +55,33 @@ impl App {
         let font = FontId::proportional(tf.scale(big).clamp(7.0, 28.0));
         // Delay and priority are smaller than the name.
         let small = FontId::proportional(tf.scale(little).clamp(6.0, 23.0));
-        let galleys = |node: Node| -> Vec<std::sync::Arc<egui::Galley>> {
-            self.label_lines(node)
-                .into_iter()
-                .map(|(text, weak)| {
+        // The lines of each label, and whether they are small.
+        let galleys: HashMap<Node, Vec<(Arc<egui::Galley>, bool)>> = diagram::nodes(&self.net)
+            .filter(|n| n.visible(&self.net))
+            .map(|node| {
+                let lines = self.label_lines(node).into_iter().map(|(text, weak)| {
                     let (color, font) = if weak {
                         (palette.weak, small.clone())
                     } else {
                         (palette.ink, font.clone())
                     };
-                    painter.layout_no_wrap(text, font, color)
-                })
-                .collect()
-        };
+                    (painter.layout_no_wrap(text, font, color), weak)
+                });
+                (node, lines.collect())
+            })
+            .collect();
         let size_of = |node: Node| {
-            let lines = galleys(node);
-            let width = lines.iter().map(|g| g.size().x).fold(0.0, f32::max);
-            let height: f32 = lines.iter().map(|g| g.size().y).sum();
+            let lines = &galleys[&node];
+            let width = lines.iter().map(|(g, _)| g.size().x).fold(0.0, f32::max);
+            let height: f32 = lines.iter().map(|(g, _)| g.size().y).sum();
             Vec2::new(width, height) / tf.view.zoom
         };
-        let labels = labels::place(&self.net, paths, size_of);
+        let labels = (self.labels.borrow_mut()).place(&self.net, paths, size_of);
         for label in &labels {
             let rect =
                 Rect::from_min_max(tf.to_screen(label.rect.min), tf.to_screen(label.rect.max));
             let mut y = rect.min.y;
-            for (galley, (_, weak)) in galleys(label.node)
-                .into_iter()
-                .zip(self.label_lines(label.node))
-            {
+            for (galley, weak) in galleys[&label.node].iter().cloned() {
                 let width = galley.size().x;
                 let x = if label.direction.x < 0.0 {
                     rect.max.x - width

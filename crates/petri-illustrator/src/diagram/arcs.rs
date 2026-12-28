@@ -93,8 +93,10 @@ pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
         }
     }
 
-    let boxes: HashMap<ObjectId, NodeShape> = frames(net)
-        .into_iter()
+    // Nothing is folded in most views: their frames are not looked for.
+    let folded = super::nodes(net).any(|n| n.folded_into(net).is_some());
+    let frames = if folded { frames(net) } else { Vec::new() };
+    let boxes: HashMap<ObjectId, NodeShape> = (frames.into_iter())
         .filter(|f| f.collapsed)
         .map(|f| {
             let shape = NodeShape::Box {

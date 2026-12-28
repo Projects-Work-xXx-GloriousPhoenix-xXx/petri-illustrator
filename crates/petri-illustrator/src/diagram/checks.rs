@@ -23,6 +23,10 @@ fn rivals(net: &Net, mine: impl Fn(TransitionId) -> bool) -> Vec<(TransitionId, 
 /// tokens from a place `t` takes from, and the priorities of their objects do not decide first.
 pub(crate) fn priority_decides(net: &Net, t: TransitionId) -> bool {
     let own = |t: TransitionId| net.transitions.get(t.0 as usize).map(|x| x.priority);
+    // With one priority everywhere, nothing to look for.
+    if (net.transitions.iter()).all(|x| Some(x.priority) == own(t)) {
+        return false;
+    }
     rivals(net, |x| x == t)
         .into_iter()
         .any(|(a, b)| net.object_priority(a) == net.object_priority(b) && own(a) != own(b))

@@ -164,6 +164,8 @@ pub(crate) struct App {
     pub(crate) expected: bool,
     /// The centre of the canvas, in diagram units, as last drawn.
     pub(crate) canvas_center: Option<egui::Pos2>,
+    /// Where the labels of nodes were last drawn.
+    pub(crate) labels: std::cell::RefCell<crate::labels::Kept>,
     /// Templates kept between sessions, for any net.
     pub(crate) library: Vec<petri_core::Template>,
     pub(crate) library_windows: crate::library::Windows,
@@ -279,6 +281,7 @@ impl Default for App {
             before_template: None,
             expected: false,
             canvas_center: None,
+            labels: std::cell::RefCell::default(),
             library: Vec::new(),
             library_windows: crate::library::Windows::default(),
             updates: crate::update::Updates::default(),

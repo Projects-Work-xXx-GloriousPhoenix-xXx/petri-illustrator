@@ -204,7 +204,8 @@ fn objects_made_of_repeats_keep_the_net_as_it_was() {
 fn the_frame_of_a_part_holds_its_names() {
     let net = shop(2);
     let found = find(&net, &cashier(&net, 1)).unwrap();
-    let labels = crate::labels::place(&net, &diagram::arc_paths(&net), |_| Vec2::new(80.0, 16.0));
+    let paths = diagram::arc_paths(&net);
+    let labels = crate::labels::Kept::default().place(&net, &paths, |_| Vec2::new(80.0, 16.0));
     let outside = found.outside();
     for part in &found.parts {
         let bounds = part.bounds(&net, &outside, &labels);
