@@ -108,93 +108,134 @@ fn rect_for(shape: NodeShape, dir: Vec2, size: Vec2) -> Rect {
     )
 }
 
+/// A node with an automatic label: where that may go, and what lies near all these places.
+struct Automatic {
+    node: Node,
+    candidates: Vec<Label>,
+    /// All the candidates lie in it.
+    around: Rect,
+    segments: Vec<(Pos2, Pos2)>,
+    /// Without the node's own.
+    shapes: Vec<NodeShape>,
+}
+
 /// Places the labels of all nodes. `size_of` gives each label's size in diagram units.
 pub(crate) fn place(net: &Net, paths: &[ArcPath], size_of: impl Fn(Node) -> Vec2) -> Vec<Label> {
-    let shapes: Vec<(Node, NodeShape)> = diagram::nodes(net)
+    // Only what is near can be under a label: this is done for every frame, of large nets too.
+    place_among(net, paths, size_of, |around| around)
+}
+
+/// The same, each label placed among what `seen` of its surroundings touches.
+fn place_among(
+    net: &Net,
+    paths: &[ArcPath],
+    size_of: impl Fn(Node) -> Vec2,
+    seen: impl Fn(Rect) -> Rect,
+) -> Vec<Label> {
+    // Each with its box, a little larger so that a touch counts.
+    let shapes: Vec<(Node, NodeShape, Rect)> = diagram::nodes(net)
         .filter(|n| n.visible(net))
         .map(|n| (n, n.shape(net)))
+        .map(|(n, shape)| (n, shape, box_of(shape).expand(1.0)))
         .collect();
-    let segments: Vec<(Pos2, Pos2)> = paths
+    let segments: Vec<((Pos2, Pos2), Rect)> = paths
         .iter()
         .flat_map(|p| p.points.windows(2).map(|w| (w[0], w[1])))
+        .map(|(a, b)| ((a, b), Rect::from_two_pos(a, b).expand(1.0)))
         .collect();
 
     let mut placed = Vec::with_capacity(shapes.len());
-    // Fixed labels first, so that automatic ones avoid them.
-    for &(node, shape) in &shapes {
-        if let Some(dir) = direction(node.label(net)) {
-            placed.push(Label {
-                node,
-                rect: rect_for(shape, dir, size_of(node)),
-                direction: dir,
-            });
+    let mut automatic = Vec::new();
+    for &(node, shape, _) in &shapes {
+        let size = size_of(node);
+        let towards = |direction| Label {
+            node,
+            rect: rect_for(shape, direction, size),
+            direction,
+        };
+        // Fixed labels first, so that automatic ones avoid them.
+        if let Some(direction) = direction(node.label(net)) {
+            placed.push(towards(direction));
+            continue;
         }
+        let candidates: Vec<Label> = (AUTO_ORDER.into_iter())
+            .filter_map(direction)
+            .map(towards)
+            .collect();
+        let around = (candidates.iter()).fold(Rect::NOTHING, |all, l| all.union(l.rect));
+        let around = seen(around.expand(ARC_CLEARANCE));
+        automatic.push(Automatic {
+            node,
+            candidates,
+            around,
+            segments: (segments.iter())
+                .filter(|(_, own)| own.intersects(around))
+                .map(|&(segment, _)| segment)
+                .collect(),
+            shapes: (shapes.iter())
+                .filter(|(other, _, own)| *other != node && own.intersects(around))
+                .map(|&(_, shape, _)| shape)
+                .collect(),
+        });
     }
-    for &(node, shape) in &shapes {
-        if node.label(net) == LabelPosition::Auto
-            && let Some(label) = best(node, shape, size_of(node), &shapes, &segments, &placed)
-        {
-            placed.push(label);
-        }
+    for label in &automatic {
+        placed.extend(label.best(&label.near(&placed)));
     }
     // A label placed later may have had to cover an earlier one, which can still make way.
     for _ in 0..2 {
-        for &(node, shape) in &shapes {
-            if node.label(net) != LabelPosition::Auto {
-                continue;
-            }
-            let Some(i) = placed.iter().position(|l| l.node == node) else {
+        for label in &automatic {
+            let Some(i) = placed.iter().position(|l| l.node == label.node) else {
                 continue;
             };
             let old = placed.swap_remove(i);
-            let covered = cost(old.rect, node, &shapes, &segments, &placed);
+            let near = label.near(&placed);
+            let covered = label.cost(old.rect, &near);
             let new = (covered > 0)
-                .then(|| best(node, shape, old.rect.size(), &shapes, &segments, &placed))
+                .then(|| label.best(&near))
                 .flatten()
-                .filter(|l| cost(l.rect, node, &shapes, &segments, &placed) < covered);
+                .filter(|l| label.cost(l.rect, &near) < covered);
             placed.push(new.unwrap_or(old));
         }
     }
     placed
 }
 
-/// The least covered label of `node`; of equal ones, the first of [`AUTO_ORDER`].
-fn best(
-    node: Node,
-    shape: NodeShape,
-    size: Vec2,
-    shapes: &[(Node, NodeShape)],
-    segments: &[(Pos2, Pos2)],
-    placed: &[Label],
-) -> Option<Label> {
-    (AUTO_ORDER.into_iter().filter_map(direction))
-        .map(|direction| Label {
-            node,
-            rect: rect_for(shape, direction, size),
-            direction,
-        })
-        .min_by_key(|l| cost(l.rect, node, shapes, segments, placed))
+/// The box round `shape`.
+fn box_of(shape: NodeShape) -> Rect {
+    match shape {
+        NodeShape::Circle { center, radius } => {
+            Rect::from_center_size(center, Vec2::splat(2.0 * radius))
+        }
+        NodeShape::Box { center, half } => Rect::from_center_size(center, 2.0 * half),
+    }
 }
 
-/// How badly a label at `rect` is covered: arcs through it, other nodes and labels on it.
-fn cost(
-    rect: Rect,
-    own: Node,
-    shapes: &[(Node, NodeShape)],
-    segments: &[(Pos2, Pos2)],
-    placed: &[Label],
-) -> u32 {
-    let clear = rect.expand(ARC_CLEARANCE);
-    let arcs = segments
-        .iter()
-        .filter(|(a, b)| geometry::segment_hits_rect(*a, *b, clear))
-        .count();
-    let nodes = shapes
-        .iter()
-        .filter(|(node, shape)| *node != own && shape.hits_rect(rect))
-        .count();
-    let labels = placed.iter().filter(|l| l.rect.intersects(rect)).count();
-    u32::try_from(arcs * 3 + nodes * 5 + labels * 4).unwrap_or(u32::MAX)
+impl Automatic {
+    /// The labels of `placed` near this one.
+    fn near(&self, placed: &[Label]) -> Vec<Rect> {
+        (placed.iter())
+            .map(|l| l.rect)
+            .filter(|rect| rect.intersects(self.around))
+            .collect()
+    }
+
+    /// The least covered label; of equal ones, the first of [`AUTO_ORDER`].
+    fn best(&self, labels: &[Rect]) -> Option<Label> {
+        (self.candidates.iter().copied()).min_by_key(|l| self.cost(l.rect, labels))
+    }
+
+    /// How badly the label at `rect` is covered: arcs through it, other nodes and `labels` on it.
+    fn cost(&self, rect: Rect, labels: &[Rect]) -> u32 {
+        let clear = rect.expand(ARC_CLEARANCE);
+        let arcs = (self.segments.iter())
+            .filter(|(a, b)| geometry::segment_hits_rect(*a, *b, clear))
+            .count();
+        let nodes = (self.shapes.iter())
+            .filter(|shape| shape.hits_rect(rect))
+            .count();
+        let labels = labels.iter().filter(|l| l.intersects(rect)).count();
+        u32::try_from(arcs * 3 + nodes * 5 + labels * 4).unwrap_or(u32::MAX)
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +247,50 @@ mod tests {
 
     fn label_of(labels: &[Label], node: Node) -> Label {
         *labels.iter().find(|l| l.node == node).unwrap()
+    }
+
+    #[test]
+    fn looking_only_at_what_is_near_places_them_the_same() {
+        let mut net = Net::new("n");
+        // Crowded, and in no order.
+        let mut seed = 7_u32;
+        let mut next = |below: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % below
+        };
+        let mut nodes = Vec::new();
+        for k in 0..160 {
+            #[allow(clippy::cast_precision_loss)]
+            let at = Pos2::new(next(1200) as f32, next(900) as f32);
+            let node = if k % 2 == 0 {
+                add_place(&mut net, at)
+            } else {
+                add_transition(&mut net, at)
+            };
+            if k % 9 == 0 {
+                node.set_label(&mut net, LabelPosition::East);
+            }
+            nodes.push(node);
+        }
+        for _ in 0..260 {
+            let (p, t) = (next(80) as usize * 2, next(80) as usize * 2 + 1);
+            connect(&mut net, nodes[p], nodes[t], "standard");
+        }
+        let paths = arc_paths(&net);
+        #[allow(clippy::cast_precision_loss)]
+        let size = |n: Node| match n {
+            Node::Place(p) => Vec2::new(20.0 + (p.0 % 7) as f32 * 9.0, 14.0),
+            Node::Transition(t) => Vec2::new(30.0 + (t.0 % 5) as f32 * 11.0, 27.0),
+        };
+        let of = |labels: Vec<Label>| -> Vec<(Node, Rect)> {
+            labels.into_iter().map(|l| (l.node, l.rect)).collect()
+        };
+        let near = of(place(&net, &paths, size));
+        assert_eq!(near.len(), 160);
+        assert_eq!(
+            near,
+            of(place_among(&net, &paths, size, |_| Rect::EVERYTHING))
+        );
     }
 
     #[test]
