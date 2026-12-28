@@ -51,7 +51,7 @@ pub(super) fn draw_arc(
         weight,
         tf.view.zoom,
         stroke,
-        palette.background,
+        palette.node_fill,
     );
     if !styled {
         painter.text(
