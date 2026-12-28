@@ -30,7 +30,7 @@ pub(super) fn describe_arc_look(net: &Net, arc: &petri_core::Arc, v: &mut Value)
         v["bends"] = json!(bends.iter().map(|b| [b.x, b.y]).collect::<Vec<_>>());
     }
     let ends = diagram::ends(net, arc);
-    if !ends.is_empty() {
+    if ends.chosen() {
         let of = |target| match diagram::end_node(arc, target) {
             Node::Place(_) => ends.place,
             Node::Transition(_) => ends.transition,

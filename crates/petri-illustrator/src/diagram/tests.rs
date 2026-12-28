@@ -120,17 +120,21 @@ fn opposite_arcs_are_parallel_lines() {
 }
 
 #[test]
-fn an_arc_with_bends_does_not_move_the_straight_one() {
+fn an_arc_bent_leaves_the_one_beside_it() {
     let (mut net, p, t) = two_nodes();
     connect(&mut net, p, t, "standard");
     let alone = arc_paths(&net)[0].points.clone();
     connect(&mut net, t, p, "standard");
-    assert_ne!(arc_paths(&net)[0].points, alone);
+    let beside = arc_paths(&net)[0].points.clone();
+    assert_ne!(beside, alone);
     super::set_bends(
         &mut net,
         1,
         &[Pos2::new(100.0, -80.0), Pos2::new(0.0, -80.0)],
     );
+    assert_eq!(arc_paths(&net)[0].points, beside);
+    // Drawn by an older version, the straight one went to the middle: so it stays there.
+    net.arcs[1].bends.ends_mut(net.view).beside = false;
     assert_eq!(arc_paths(&net)[0].points, alone);
 }
 

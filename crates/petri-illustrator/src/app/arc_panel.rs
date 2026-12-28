@@ -23,7 +23,7 @@ impl App {
         {
             diagram::set_bends(&mut self.net, index, &[]);
         }
-        let chosen = !diagram::ends(&self.net, &self.net.arcs[index]).is_empty();
+        let chosen = diagram::ends(&self.net, &self.net.arcs[index]).chosen();
         if ui
             .add_enabled(chosen, egui::Button::new(tr("Automatic ends")))
             .on_hover_text(tr("Lets the program choose where the arc meets its nodes"))

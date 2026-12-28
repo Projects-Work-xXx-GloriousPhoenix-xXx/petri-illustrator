@@ -279,8 +279,10 @@ fn update_line(net: &mut Net, p: usize, v: &Value) -> Result<(), String> {
         }
         if field == "from" {
             route.from = spot;
+            route.beside[0] = false;
         } else {
             route.to = spot;
+            route.beside[1] = false;
         }
     }
     let view = net.view;

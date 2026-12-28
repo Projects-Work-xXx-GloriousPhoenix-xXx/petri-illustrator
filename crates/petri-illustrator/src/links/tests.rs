@@ -303,3 +303,48 @@ fn a_stretched_box_keeps_its_corner_on_either_side_of_zero() {
         assert_eq!(area(&net), before, "{at}");
     }
 }
+
+#[test]
+fn a_port_dragged_leaves_the_others_where_they_are() {
+    // Three links between two boxes.
+    let mut net = Net::new("pair");
+    let places: Vec<Node> = [0.0, 60.0, 120.0]
+        .map(|y| add_place(&mut net, Pos2::new(0.0, y)))
+        .to_vec();
+    make_object(&mut net, &places);
+    let seed = add_place(&mut net, Pos2::new(400.0, 60.0));
+    let user = make_object(&mut net, &[seed]);
+    let references: Vec<PlaceId> = (places.iter())
+        .map(|&p| {
+            let Node::Place(of) = p else { unreachable!() };
+            let r = add_reference(&mut net, of, Some(user));
+            let at = p.position(&net) + Vec2::new(400.0, 0.0);
+            Node::Place(r).set_position(&mut net, at);
+            r
+        })
+        .collect();
+    crate::views::show(&mut net, View::Folded);
+    let lines = |net: &Net| -> Vec<Vec<Pos2>> {
+        let drawn = draw(net);
+        let of = |&r: &PlaceId| drawn.line(r).unwrap().points.clone();
+        references.iter().map(of).collect()
+    };
+    let before = lines(&net);
+    let (start, frames) = (before[0][1], diagram::frames(&net));
+    let rect = frames.iter().find(|f| f.object != user).unwrap().rect;
+    // Along the side, over the ports of the others, and to the top of the box.
+    let along = (-4_i8..=8).map(|k| start + Vec2::new(0.0, 10.0 * f32::from(k)));
+    for p in along.chain([rect.center_top()]) {
+        drag(&mut net, &frames, references[0], Handle::To, p);
+        let now = lines(&net);
+        assert_eq!(now[1..], before[1..], "at {p:?}");
+        assert!(now[0][0].distance(before[0][0]) < 6.0, "{now:?}");
+        // Never on another port.
+        let ports = draw(&net).ports;
+        let near = |a: &super::Port| ports.iter().filter(|b| a.at.distance(b.at) < 5.0).count();
+        assert!(ports.iter().all(|a| near(a) == 1), "at {p:?}");
+    }
+    // Left to the program again, it goes back.
+    net.places[references[0].0 as usize].line.folded = petri_core::Route::default();
+    assert_eq!(lines(&net), before);
+}

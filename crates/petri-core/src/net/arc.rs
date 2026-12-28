@@ -25,13 +25,23 @@ pub struct ArcEnds {
     pub place: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition: Option<[f32; 2]>,
+    /// Whether the line, which got bends or ends of its own, was one of several side by side: the
+    /// others stay where they were beside it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beside: bool,
 }
 
 impl ArcEnds {
-    /// Whether the program chooses both.
+    /// Whether there is nothing to keep.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.place.is_none() && self.transition.is_none()
+        *self == Self::default()
+    }
+
+    /// Whether the user has chosen one of the points.
+    #[must_use]
+    pub fn chosen(&self) -> bool {
+        self.place.is_some() || self.transition.is_some()
     }
 
     /// Those of the arc with its nodes turned or mirrored by `turn`.
@@ -40,6 +50,7 @@ impl ArcEnds {
         Self {
             place: self.place.map(&turn),
             transition: self.transition.map(&turn),
+            beside: self.beside,
         }
     }
 }
@@ -121,7 +132,7 @@ impl ArcBends {
     /// Whether the line has a way of its own in `view`.
     #[must_use]
     pub fn is_drawn(&self, view: View) -> bool {
-        !self.get(view).is_empty() || !self.ends(view).is_empty()
+        !self.get(view).is_empty() || self.ends(view).chosen()
     }
 
     /// Leaves the way of the line in `view` to the program.

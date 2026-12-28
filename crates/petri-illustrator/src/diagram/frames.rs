@@ -59,10 +59,11 @@ pub(crate) fn frames(net: &Net) -> Vec<Frame> {
         return frames;
     }
     // Then the boxes with room for their ports.
-    let ports = crate::links::drawing(net, &frames).ports;
+    let links = crate::links::drawing(net, &frames);
     let sizes = (frames.iter().filter(|f| f.collapsed))
         .map(|f| {
-            let least = crate::links::box_size(net, f.object, &ports);
+            let size = |ports| crate::links::box_size(net, f.object, ports);
+            let least = size(&links.ports).max(size(&links.unmoved));
             // Not past what a drawing holds, whatever a file says.
             let chosen = (net.objects[f.object.0 as usize].folded_size)
                 .filter(|s| s.iter().all(|x| x.is_finite()))

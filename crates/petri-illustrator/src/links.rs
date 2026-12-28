@@ -82,6 +82,9 @@ pub(crate) enum Handle {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Drawing {
     pub(crate) ports: Vec<Port>,
+    /// The ports if those moved by hand (see `Route::beside`) were where the program had them: a
+    /// box keeps the size these give it.
+    pub(crate) unmoved: Vec<Port>,
     pub(crate) lines: Vec<Line>,
 }
 
@@ -131,7 +134,8 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
     let mut port_of: HashMap<(usize, PlaceId), Pos2> = HashMap::new();
     let mut taken: HashMap<BoxSide, Vec<f32>> = HashMap::new();
     let mut free: HashMap<BoxSide, Vec<(PlaceId, Vec<&End>)>> = HashMap::new();
-    let mut add = |object: ObjectId, place: PlaceId, side: Side, at: Pos2| {
+    let mut unmoved: Vec<Port> = Vec::new();
+    let add = |ports: &mut Vec<Port>, object: ObjectId, place: PlaceId, side: Side, at: Pos2| {
         if !ports.iter().any(|p| p.place == place && p.at == at) {
             ports.push(Port {
                 object,
@@ -146,14 +150,19 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
         let rect = boxes[&end.object];
         if let Some(spot) = end.spot {
             let at = spot_at(rect, spot);
-            add(end.object, end.place, spot.side, at);
+            add(&mut ports, end.object, end.place, spot.side, at);
             port_of.insert((end.line, end.place), at);
-            let reach = reach(rect, spot.side);
-            taken
-                .entry((end.object, spot.side))
-                .or_default()
-                .push(spot.along.clamp(-reach, reach));
-        } else {
+            if !end.beside {
+                add(&mut unmoved, end.object, end.place, spot.side, at);
+                let reach = reach(rect, spot.side);
+                taken
+                    .entry((end.object, spot.side))
+                    .or_default()
+                    .push(spot.along.clamp(-reach, reach));
+            }
+        }
+        // One moved by hand keeps its place among the others, empty.
+        if end.spot.is_none() || end.beside {
             let places = free
                 .entry((end.object, side_facing(rect, end.toward)))
                 .or_default();
@@ -173,11 +182,29 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
         let rect = boxes[&object];
         let used = taken.entry((object, side)).or_default();
         let reach = reach(rect, side);
-        for ((place, ends), at) in row.places.into_iter().zip(row.at) {
+        for ((place, mut ends), at) in row.places.into_iter().zip(row.at) {
+            ends.retain(|e| e.spot.is_none());
+            if ends.is_empty() {
+                add(
+                    &mut unmoved,
+                    object,
+                    place,
+                    side,
+                    spot_at(
+                        rect,
+                        PortSpot {
+                            side,
+                            along: at - across(side, rect.center()),
+                        },
+                    ),
+                );
+                continue;
+            }
             let along = clear_spot(at - across(side, rect.center()), reach, used);
             used.push(along);
             let at = spot_at(rect, PortSpot { side, along });
-            add(object, place, side, at);
+            add(&mut ports, object, place, side, at);
+            add(&mut unmoved, object, place, side, at);
             for end in ends {
                 port_of.insert((end.line, place), at);
             }
@@ -189,6 +216,7 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
             .then(a.at.y.total_cmp(&b.at.y))
     });
     name_ports(net, &mut ports);
+    name_ports(net, &mut unmoved);
 
     let lines = drawn
         .iter()
@@ -222,7 +250,11 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
             }
         })
         .collect();
-    Drawing { ports, lines }
+    Drawing {
+        ports,
+        unmoved,
+        lines,
+    }
 }
 
 /// The coordinate of `p` that changes along `side`.

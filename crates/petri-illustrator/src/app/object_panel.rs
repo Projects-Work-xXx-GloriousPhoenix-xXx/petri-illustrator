@@ -108,6 +108,7 @@ impl App {
                 .clicked()
             {
                 (route.from, route.to) = (None, None);
+                route.beside = [false; 2];
             }
             delete = can_draw
                 && (ui.add_enabled(may_unlink, egui::Button::new(tr("Delete link"))))

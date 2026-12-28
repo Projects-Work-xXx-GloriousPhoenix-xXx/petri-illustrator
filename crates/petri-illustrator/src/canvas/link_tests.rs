@@ -390,3 +390,54 @@ fn an_arc_not_selected_has_no_handles_at_its_ends() {
     assert!(app.net.arcs[0].bends.is_empty());
     assert_eq!(app.net.transitions[0].position, [500.0, 260.0]);
 }
+
+#[test]
+fn the_arc_beside_one_moved_stays_where_it_was() {
+    let mut app = one_arc();
+    let (p, t) = (Node::Place(PlaceId(0)), Node::Transition(TransitionId(0)));
+    diagram::connect(&mut app.net, t, p, "standard");
+    let line = |app: &App, i: usize| diagram::arc_paths(&app.net)[i].points.clone();
+    let (own, other) = (line(&app, 0), line(&app, 1));
+    // An end of the first: neither the other arc nor its own other end moves.
+    let end = own[1];
+    drag(
+        &mut app,
+        end,
+        end + Vec2::new(0.0, if end.y < 200.0 { -10.0 } else { 10.0 }),
+    );
+    assert_ne!(line(&app, 0)[1], end);
+    assert_eq!(line(&app, 1), other);
+    assert!(
+        (line(&app, 0)[0].y - own[0].y).abs() < 2.0,
+        "{:?} {own:?}",
+        line(&app, 0)
+    );
+    // Given back, all is as it was.
+    diagram::set_end(&mut app.net, 0, true, None, false);
+    assert_eq!((line(&app, 0), line(&app, 1)), (own.clone(), other.clone()));
+    assert!(app.net.arcs[0].bends.objects_ends.is_empty());
+    // A bend too.
+    diagram::set_bends(&mut app.net, 0, &[Pos2::new(350.0, 100.0)]);
+    assert_eq!(line(&app, 1), other);
+    diagram::set_bends(&mut app.net, 0, &[]);
+    assert_eq!((line(&app, 0), line(&app, 1)), (own, other));
+}
+
+#[test]
+fn a_crossing_under_the_circle_of_a_weight_has_no_mark() {
+    let mut net = Net::new("bare");
+    let mut add = |x: f32, y: f32| {
+        let p = add_place(&mut net, Pos2::new(x, y));
+        let t = diagram::add_transition(&mut net, Pos2::new(x + 300.0, 400.0 - y));
+        (p, t)
+    };
+    let (a, b) = (add(0.0, 100.0), add(0.0, 300.0));
+    diagram::connect(&mut net, a.0, a.1, "standard");
+    diagram::connect(&mut net, b.0, b.1, "standard");
+    let mut app = App::default();
+    app.net = net;
+    assert_eq!(app.crossings_shown().len(), 1);
+    app.net.arcs[1].kind = "dynamic-priority".to_owned();
+    app.net.arcs[1].weight = -5;
+    assert!(app.crossings_shown().is_empty());
+}
