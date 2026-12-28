@@ -1,6 +1,7 @@
 //! Tests of [`super`].
 
-use super::{GREYS, arcs_at, common, from_hsl, links_at, to_hsl};
+use super::chooser::{GREYS, from_hsl, to_hsl};
+use super::{arcs_at, common, links_at};
 use crate::diagram::Node;
 use eframe::egui;
 use petri_core::{Net, Rgb, View};

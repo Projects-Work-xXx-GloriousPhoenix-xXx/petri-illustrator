@@ -1,5 +1,6 @@
 //! Application state, menus, side panels and file handling.
 
+mod arc_panel;
 mod document;
 mod files;
 mod frame;

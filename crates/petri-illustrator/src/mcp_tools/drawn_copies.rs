@@ -302,8 +302,8 @@ pub(super) fn describe(net: &Net, model: &mut Value) {
     let node = |kind: char, o: Origin, n: Node, name: &str| {
         let at = n.position(&shown);
         let mut v = json!({ "id": id(kind, o), "name": name, "x": at.x, "y": at.y });
-        super::reading::describe_label(&shown, n, &mut v);
-        super::reading::describe_color(&shown, n, &mut v);
+        super::describe_looks::describe_label(&shown, n, &mut v);
+        super::describe_looks::describe_color(&shown, n, &mut v);
         v
     };
     for (i, (p, &o)) in shown.places.iter().zip(&from.places).enumerate() {
@@ -324,12 +324,12 @@ pub(super) fn describe(net: &Net, model: &mut Value) {
             Direction::Output => (transition, place),
         };
         let mut v = json!({ "id": id('a', o), "from": source, "to": target });
-        super::reading::describe_arc_look(&shown, a, &mut v);
+        super::describe_looks::describe_arc_look(&shown, a, &mut v);
         put("arcs", o, v);
     }
     if !shown.crossings.is_empty() {
         model["crossings"] =
-            super::reading::describe_crossings(&shown, |line| id('a', from.arcs[line]));
+            super::describe_looks::describe_crossings(&shown, |line| id('a', from.arcs[line]));
     }
-    super::reading::describe_all_crossings(&shown, |line| id('a', from.arcs[line]), model);
+    super::describe_looks::describe_all_crossings(&shown, |line| id('a', from.arcs[line]), model);
 }

@@ -2,6 +2,7 @@
 
 mod instance;
 mod panel;
+mod per_instance;
 mod template;
 
 #[cfg(test)]

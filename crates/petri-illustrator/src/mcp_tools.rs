@@ -10,6 +10,7 @@ mod catalog;
 pub(crate) mod colours;
 mod connect;
 mod copies;
+mod describe_looks;
 mod drawn_copies;
 mod edit;
 mod fields;
