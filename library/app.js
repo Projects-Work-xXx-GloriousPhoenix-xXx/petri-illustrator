@@ -132,7 +132,7 @@ function ask(section, asked = "") {
 }
 
 async function showList(section) {
-  document.title = `${section.title} — Бібліотека розв'язків`;
+  document.title = `${section.title} – Бібліотека розв'язків`;
   const all = await loadTasks();
   const tasks = all.filter((t) => sectionOf(t) === section).sort((a, b) =>
     a.level.localeCompare(b.level) || (a.number ?? Infinity) - (b.number ?? Infinity) ||
@@ -248,7 +248,7 @@ async function showTask(id, chosen) {
   const all = await loadTasks();
   const t = all.find((one) => one.id === id);
   if (!t) throw new Error(`немає задачі «${id}»`);
-  document.title = `${t.title} — Бібліотека розв'язків`;
+  document.title = `${t.title} – Бібліотека розв'язків`;
   const section = sectionOf(t);
   const at = Math.min(Math.max(Number(chosen) || 1, 1), t.solutions.length) - 1;
   const solution = t.solutions[at];

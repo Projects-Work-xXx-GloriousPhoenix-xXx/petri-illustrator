@@ -25,7 +25,7 @@ async function busy(form, work) {
 }
 
 function showLogin() {
-  document.title = "Вхід — Бібліотека розв'язків";
+  document.title = "Вхід – Бібліотека розв'язків";
   view.innerHTML = `
     <form class="form narrow" id="form"><h1>Вхід</h1>
       <label>Пошта<input name="email" type="email" autocomplete="username" required></label>
@@ -189,7 +189,7 @@ async function showEditor(id, part) {
   const tasks = await loadTasks();
   const old = id ? tasks.find((t) => t.id === id) : null;
   if (id && !old) throw new Error(`немає задачі «${id}»`);
-  document.title = `${old ? "Змінити задачу" : "Нова задача"} — Бібліотека розв'язків`;
+  document.title = `${old ? "Змінити задачу" : "Нова задача"} – Бібліотека розв'язків`;
   view.innerHTML = `
     <form class="form editor" id="form"><h1>${old ? "Змінити задачу" : "Нова задача"}</h1>
       <div class="parts"><div class="segments" id="parts" role="group" aria-label="Частини задачі"></div>

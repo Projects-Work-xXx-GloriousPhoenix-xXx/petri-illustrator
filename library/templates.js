@@ -61,7 +61,7 @@ function saveFile(t) {
 }
 
 async function showTemplates() {
-  document.title = "Шаблони — Бібліотека розв'язків";
+  document.title = "Шаблони – Бібліотека розв'язків";
   const tasks = await loadTasks().catch(() => null);
   showSections("templates", tasks);
   view.className = "list";
@@ -126,7 +126,7 @@ async function showTemplateEditor(name) {
   const all = await loadTemplates();
   const old = name ? all.find((t) => t.name === name) : null;
   if (name && !old) throw new Error(`немає шаблону «${name}»`);
-  document.title = `${old ? "Змінити шаблон" : "Нові шаблони"} — Бібліотека розв'язків`;
+  document.title = `${old ? "Змінити шаблон" : "Нові шаблони"} – Бібліотека розв'язків`;
   view.className = "form-page";
   view.innerHTML = `
     <form class="form" id="form"><h1>${old ? escapeHtml(old.name) : "Нові шаблони"}</h1>
