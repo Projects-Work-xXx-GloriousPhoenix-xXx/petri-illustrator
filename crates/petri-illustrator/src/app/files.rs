@@ -220,7 +220,12 @@ impl App {
     }
 
     /// Runs `action` now, or first asks about unsaved changes.
-    pub(super) fn request(&mut self, ctx: &egui::Context, action: Pending) {
+    /// Whether the window is about to close, or asks what to do first.
+    pub(crate) fn closes(&self) -> bool {
+        self.allow_close || self.pending.is_some()
+    }
+
+    pub(crate) fn request(&mut self, ctx: &egui::Context, action: Pending) {
         if self.dirty() {
             self.pending = Some(action);
         } else {

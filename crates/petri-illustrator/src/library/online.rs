@@ -8,6 +8,7 @@ use petri_core::{ArcKindRegistry, Template};
 use serde::Deserialize;
 
 use super::file;
+use crate::web::agent;
 
 /// The site's database and the key every visitor of it has (as in `library/config.js`): they may
 /// only read.
@@ -79,17 +80,7 @@ impl Online {
 }
 
 fn fetch(address: &str) -> Result<String, String> {
-    use ureq::tls::{RootCerts, TlsConfig};
-    // The certificates the system trusts: also those of a company's or an antivirus's own.
-    let tls = TlsConfig::builder()
-        .root_certs(RootCerts::PlatformVerifier)
-        .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(PATIENCE))
-        .tls_config(tls)
-        .build()
-        .into();
-    let mut answer = agent
+    let mut answer = agent(PATIENCE)
         .get(format!(
             "{address}/rest/v1/library_templates?select=name,description,file&order=name"
         ))

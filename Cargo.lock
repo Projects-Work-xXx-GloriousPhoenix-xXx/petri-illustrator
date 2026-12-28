@@ -2689,12 +2689,14 @@ name = "petri-illustrator"
 version = "1.4.0"
 dependencies = [
  "eframe",
+ "flate2",
  "petri-core",
  "petri-io",
  "petri-sim",
  "resvg",
  "rfd",
  "rhai",
+ "ring",
  "serde",
  "serde_json",
  "tiny_http",

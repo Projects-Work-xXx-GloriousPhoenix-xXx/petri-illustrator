@@ -199,6 +199,13 @@ our own would be many megabytes. A new language is a file, a flag in `assets/fla
 `i18n/language.rs`. Errors of the other crates stay English there and are recognised by their fixed parts when shown
 (`i18n::problem`). Tool calls run in English (`i18n::in_english`).
 
+`update` asks GitHub for the latest release when the program starts, in a thread of its own; a
+failure shows only when the user asked. The archive for the system is checked against the SHA-256
+GitHub gives for it. A running program can be renamed but not overwritten on Windows: it becomes
+`….old0`, the new one takes its name, and the next start removes the old one. The names of the
+archives and of the folder in them are those of `.github/workflows/release.yml`; to try an update,
+set `PETRI_ILLUSTRATOR_UPDATES` to an address that answers as GitHub does.
+
 `mcp_tools` holds the tools. Elements have ids of the revision read (`p3`, `t0`, `a5`, `o1`);
 the revision is a hash of the document, and an edit given an older one is refused. An
 `edit_model` batch is applied to a copy, with ids mapped as removals shift indexes and new

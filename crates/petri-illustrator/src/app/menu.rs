@@ -308,6 +308,7 @@ impl App {
                 .config(stays)
                 .ui(ui, |ui| self.mcp_menu(ui));
             ui.menu_button(tr("Help"), |ui| self.help_menu(ui));
+            self.update_button(ui);
         });
     }
 

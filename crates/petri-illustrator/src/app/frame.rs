@@ -4,7 +4,7 @@ use super::{
     App, CROSSING_SIZE_KEY, CROSSINGS_KEY, EXACT_MOVES_KEY, EXPORT_CROSSINGS_KEY,
     EXPORT_LANGUAGE_KEY, EXPORT_LINK_CROSSINGS_KEY, EXPORT_MARK_SIZES_KEY, LANGUAGE_KEY,
     LIBRARY_KEY, LINK_CROSSING_SIZE_KEY, LINK_CROSSINGS_KEY, Mode, PARAMETER_NAMES_KEY, Pending,
-    RECENT_KEY, SHOW_LINKS_KEY, SHOW_ZERO_KEY, THEME_KEY, Tool,
+    RECENT_KEY, SHOW_LINKS_KEY, SHOW_ZERO_KEY, THEME_KEY, Tool, UPDATES_KEY,
 };
 use crate::i18n;
 use crate::i18n::trf;
@@ -115,6 +115,7 @@ impl eframe::App for App {
         eframe::set_value(storage, PARAMETER_NAMES_KEY, &self.parameter_names);
         eframe::set_value(storage, SHOW_LINKS_KEY, &self.show_links);
         eframe::set_value(storage, EXACT_MOVES_KEY, &self.sim.exact_moves);
+        eframe::set_value(storage, UPDATES_KEY, &self.updates.at_start);
         if let Ok(json) = serde_json::to_string(&self.library) {
             eframe::set_value(storage, LIBRARY_KEY, &json);
         }
@@ -132,6 +133,7 @@ impl eframe::App for App {
         // Closed with an answer about what is unsaved, or with nothing to ask about.
         if self.allow_close || !self.dirty() {
             self.end_recovery();
+            self.updates.closing();
         }
     }
 
@@ -185,6 +187,7 @@ impl eframe::App for App {
         self.mcp_window(&ctx);
         self.help_window(&ctx);
         self.library_windows(&ctx);
+        self.update_window(&ctx);
 
         if self.mode == Mode::Edit {
             self.keep_consistent();

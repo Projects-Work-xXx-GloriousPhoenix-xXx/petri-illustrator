@@ -191,6 +191,8 @@ impl App {
             }
         }
         ui.separator();
+        self.update_menu(ui);
+        ui.separator();
         for (text, path) in [
             (tr("Documentation on GitHub"), "#readme"),
             (tr("Report a problem"), "/issues/new"),
