@@ -57,6 +57,9 @@ impl App {
         let Some(server) = self.mcp.take() else {
             return;
         };
+        if let Some(away) = self.away.take() {
+            away.give_up(OFF);
+        }
         for call in self.calls.drain(..) {
             let _ = call.reply.send(Err(OFF.to_owned()));
         }

@@ -182,9 +182,12 @@ progress to the window; the system fonts are loaded once.
 stopped from the *MCP* menu), at `127.0.0.1:8766/mcp` or the port chosen (`mcp::settings`)
 (JSON-RPC 2.0 over HTTP POST, single messages and batches; requests with a foreign `Origin` are
 refused). `initialize`, `ping` and `tools/list` are answered there; a `tools/call` is sent over a
-channel to the window, which wakes, runs it in its next frame (`App::serve_mcp`) and sends the
-result back. So a tool works on the same `App` as the user, between two frames, and every change
-it makes is one entry of the history. `--mcp-stdio` runs `mcp::bridge` instead of the window:
+channel to the window, which wakes and takes it in its next frame (`App::serve_mcp`). The tool runs
+on a thread of its own (`mcp_tools::away`), on a copy of the document in an `App` that no window
+shows, so the window is drawn and used however long it takes. What it changed is put into the
+window's document as one entry of the history; if the user has changed the net meanwhile, the tool
+runs again on the net as it is now. Only the tools about the window itself (open, save, undo, the
+library) run within its frame. `--mcp-stdio` runs `mcp::bridge` instead of the window:
 newline-delimited JSON-RPC from standard input is posted to the server and the replies are
 written to standard output; if no window listens, it answers the greeting and the list of tools
 itself, so that a client starting up opens nothing, and for a tool call it starts the window as a

@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 impl App {
     pub(super) fn tool_simulate(&mut self, args: &Value) -> Result<Output, String> {
         const STEPS: u64 = 50_000_000;
+        /// After so many steps it is asked whether the result is still wanted.
+        const AT_ONCE: u64 = 100_000;
         let time = number(args, "time")?.ok_or("`time` is required")?;
         if time <= 0.0 || !time.is_finite() {
             return Err("`time` must be above 0".to_owned());
@@ -39,21 +41,29 @@ impl App {
             let mut sim = petri_sim::Simulation::new(&net, &self.registry, seed + run)
                 .map_err(|e| e.to_string())?;
             sim.set_warmup(warmup);
-            let reached = match &until {
-                None => sim.run_until_bounded(time, &self.registry, STEPS),
-                Some(condition) => {
-                    // One true from the start counts at once.
-                    let mut was_false = true;
-                    sim.run_until_true(condition, &mut was_false, time, &self.registry, STEPS)
+            // One true from the start counts at once.
+            let mut was_false = true;
+            let mut reached = false;
+            for _ in 0..STEPS / AT_ONCE {
+                if self.given_up.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err("stopped: nobody waits for the result".to_owned());
+                }
+                reached = match &until {
+                    None => sim.run_until_bounded(time, &self.registry, AT_ONCE),
+                    Some(until) => sim
+                        .run_until_true(until, &mut was_false, time, &self.registry, AT_ONCE)
                         .map(|sought| {
                             if sought == petri_sim::Sought::Found {
                                 came_true.push(sim.time());
                             }
                             sought != petri_sim::Sought::More
-                        })
+                        }),
+                }
+                .map_err(|e| e.to_string())?;
+                if reached {
+                    break;
                 }
             }
-            .map_err(|e| e.to_string())?;
             if !reached {
                 return Err(format!(
                     "stopped at time {:.3} after 50 million steps: the net may fire endlessly \

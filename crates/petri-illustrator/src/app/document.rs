@@ -118,12 +118,30 @@ impl App {
         self.changed.take();
     }
 
+    /// How many documents were opened or begun.
+    pub(crate) fn loaded(&self) -> u64 {
+        self.loaded
+    }
+
+    pub(crate) fn saved_document(&self) -> &Net {
+        &self.saved
+    }
+
+    /// Takes `document` in as another window has it, its file and what is saved there.
+    pub(crate) fn stand_in(&mut self, document: Net, saved: Net, file: Option<PathBuf>) {
+        self.set_document(document);
+        self.history = History::new(&self.document());
+        self.saved = saved;
+        self.path = file;
+    }
+
     /// Starts `net` as a new, unsaved net.
     pub(crate) fn load_new(&mut self, net: Net) {
         self.load(net, None);
     }
 
     pub(super) fn load(&mut self, mut net: Net, path: Option<PathBuf>) {
+        self.loaded += 1;
         crate::templates::adopt_linked_copies(&mut net);
         crate::templates::derive_all(&mut net);
         if !net.objects.is_empty() {

@@ -800,6 +800,7 @@
     "Add to claude_desktop_config.json (Settings → Developer → Edit Config):": "Добавьте в claude_desktop_config.json (Settings → Developer → Edit Config):",
     "How it works: the client starts this program with --mcp-stdio, a bridge with no window that passes messages on to the open window. The path above is this copy of the program: if you move it or use another build, copy the setup again. If you change the port in the MCP menu, the bridge follows.": "Как это работает: клиент запускает эту программу с --mcp-stdio, мостом без окна, который передаёт сообщения открытому окну. Путь выше указывает на эту копию программы: если вы её переместите или возьмёте другую сборку, скопируйте настройку снова. Если изменить порт в меню MCP, мост перейдёт на него сам.",
     "{a} places, {b} transitions, {c} arcs": "Позиций: {a}, переходов: {b}, дуг: {c}",
+    "AI assistant is working: {tool}": "ИИ-помощник работает: {tool}",
     "AI assistant: {tool}.": "ИИ-помощник: {tool}.",
     "AI assistant: {tool} failed: {e}": "ИИ-помощник: {tool} не выполнено: {e}",
     "Coloured tokens are on: click to do without them": "Цветные маркеры включены: щёлкните, чтобы обойтись без них",

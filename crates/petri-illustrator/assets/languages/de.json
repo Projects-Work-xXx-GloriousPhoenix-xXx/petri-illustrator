@@ -800,6 +800,7 @@
     "Add to claude_desktop_config.json (Settings → Developer → Edit Config):": "In claude_desktop_config.json eintragen (Settings → Developer → Edit Config):",
     "How it works: the client starts this program with --mcp-stdio, a bridge with no window that passes messages on to the open window. The path above is this copy of the program: if you move it or use another build, copy the setup again. If you change the port in the MCP menu, the bridge follows.": "So funktioniert es: Der Client startet dieses Programm mit --mcp-stdio, einer Brücke ohne Fenster, die Nachrichten an das offene Fenster weitergibt. Der Pfad oben zeigt auf diese Kopie des Programms: Wird sie verschoben oder ein anderer Build verwendet, die Einrichtung erneut kopieren. Wird der Port im Menü MCP geändert, folgt die Brücke.",
     "{a} places, {b} transitions, {c} arcs": "{a} Stellen, {b} Transitionen, {c} Kanten",
+    "AI assistant is working: {tool}": "KI-Assistent arbeitet: {tool}",
     "AI assistant: {tool}.": "KI-Assistent: {tool}.",
     "AI assistant: {tool} failed: {e}": "KI-Assistent: {tool} fehlgeschlagen: {e}",
     "Coloured tokens are on: click to do without them": "Farbige Marken sind an: klicken, um ohne sie auszukommen",

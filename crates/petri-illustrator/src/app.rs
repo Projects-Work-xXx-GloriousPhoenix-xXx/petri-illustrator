@@ -23,7 +23,7 @@ mod mode_key_tests;
 use crate::canvas::{Drag, View};
 use crate::diagram::{Node, Selection};
 use crate::history::History;
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use eframe::egui;
 use eframe::egui::{Key, KeyboardShortcut, Modifiers, RichText};
 use petri_core::{ArcKindRegistry, Marking, Net, PlaceId};
@@ -126,6 +126,8 @@ pub(crate) struct App {
     pub(crate) registry: ArcKindRegistry,
     path: Option<PathBuf>,
     saved: Net,
+    /// How many documents were opened or begun, to tell when it is another one.
+    loaded: u64,
     /// Whether a document had unsaved changes, when last asked.
     changed: std::cell::RefCell<Option<(Net, bool)>>,
     history: History,
@@ -178,6 +180,10 @@ pub(crate) struct App {
     pub(crate) textbook: bool,
     /// Tool calls of AI assistants that wait for the next frame.
     pub(crate) calls: std::collections::VecDeque<crate::mcp::Call>,
+    /// The tool at work for an AI assistant, beside the window.
+    pub(crate) away: Option<crate::mcp_tools::Away>,
+    /// Set when nobody waits for what this one computes (see [`crate::mcp_tools::Away`]).
+    pub(crate) given_up: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The MCP server, for AI assistants; `None` until the window starts it, and while it is off.
     pub(crate) mcp: Option<crate::mcp::Server>,
     pub(crate) mcp_settings: crate::mcp::settings::Settings,
@@ -252,6 +258,7 @@ impl Default for App {
             registry: ArcKindRegistry::with_builtins(),
             path: None,
             saved: net.clone(),
+            loaded: 0,
             changed: std::cell::RefCell::default(),
             history: History::new(&net),
             marking: net.initial_marking(),
@@ -281,6 +288,8 @@ impl Default for App {
             export_job: None,
             textbook: false,
             calls: std::collections::VecDeque::new(),
+            away: None,
+            given_up: std::sync::Arc::default(),
             mcp: None,
             mcp_settings: crate::mcp::settings::Settings::default(),
             mcp_help: false,
@@ -401,6 +410,17 @@ impl App {
     }
 
     fn status_bar(&self, ui: &mut egui::Ui) {
+        match self.away.as_ref().map(crate::mcp_tools::Away::takes_long) {
+            Some(Ok(tool)) => {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(14.0));
+                    ui.label(trf!("AI assistant is working: {tool}", tool));
+                });
+                return;
+            }
+            Some(Err(left)) => ui.ctx().request_repaint_after(left),
+            None => {}
+        }
         // A message stays a while (an error until the next action), then the hint is back.
         let shown = self.status.as_ref().filter(|s| {
             let fresh = s.since.elapsed() < STATUS_TIME;

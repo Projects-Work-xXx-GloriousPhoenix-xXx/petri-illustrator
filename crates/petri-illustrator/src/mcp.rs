@@ -8,8 +8,9 @@
 //! first tool call if it is not running.
 //!
 //! The protocol itself (`initialize`, `tools/list`, `ping`) is answered on the server's thread;
-//! a tool call is handed to the window, which runs it in its next frame on the net it shows:
-//! the user sees the change at once and can undo it.
+//! a tool call is handed to the window, which has it run beside itself on a copy of the net it
+//! shows and puts the change in: the user goes on working meanwhile, sees the change at once and
+//! can undo it.
 
 mod server;
 pub(crate) mod settings;
