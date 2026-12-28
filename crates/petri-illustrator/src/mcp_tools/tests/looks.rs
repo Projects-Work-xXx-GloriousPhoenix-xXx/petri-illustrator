@@ -16,7 +16,8 @@ fn arcs_are_coloured() {
         &mut app,
         json!([
             { "op": "add_place", "key": "p", "x": 0, "y": 0 },
-            { "op": "add_transition", "key": "t", "x": 100, "y": 0 },
+            { "op": "add_transition", "key": "t", "x": 100, "y": 0, "fill": "#2e9e4f" },
+            { "op": "update", "item": "p", "color": "#e07b00" },
             { "op": "add_arc", "from": "p", "to": "t", "color": "#10A0ff" },
             { "op": "add_arc", "key": "$back", "from": "t", "to": "p" },
             { "op": "update", "item": "$back", "color": "#888", "order": 2 },
@@ -25,6 +26,9 @@ fn arcs_are_coloured() {
     .unwrap();
     let net = call(&mut app, "get_model", json!({})).unwrap();
     assert_eq!(net["arcs"][0]["color"], "#10a0ff");
+    assert_eq!(net["places"][0]["color"], "#e07b00");
+    assert_eq!(net["places"][0].get("fill"), None);
+    assert_eq!(net["transitions"][0]["fill"], "#2e9e4f");
     assert_eq!(net["arcs"][1]["color"], "#888888");
     assert_eq!(net["arcs"][1]["order"], 2);
     assert_eq!(net["arcs"][0].get("order"), None);
@@ -35,7 +39,7 @@ fn arcs_are_coloured() {
     .unwrap();
     let net = call(&mut app, "get_model", json!({})).unwrap();
     assert_eq!(net["arcs"][0].get("color"), None);
-    for (item, color, why) in [("a0", "red", "#rrggbb"), ("p0", "#888", "not for p0")] {
+    for (item, color, why) in [("a0", "red", "#rrggbb"), ("t0", "red", "#rrggbb")] {
         let ops = json!([{ "op": "update", "item": item, "color": color }]);
         assert!(edit(&mut app, ops).unwrap_err().contains(why));
     }
@@ -157,6 +161,10 @@ fn how_things_are_drawn_is_set_view_by_view() {
         (
             json!({ "op": "update", "item": "p0", "line": {} }),
             "not for p0",
+        ),
+        (
+            json!({ "op": "update", "item": "o0", "color": "#888" }),
+            "not for o0",
         ),
         (
             json!({ "op": "update", "item": "o0", "size": [200, 100] }),

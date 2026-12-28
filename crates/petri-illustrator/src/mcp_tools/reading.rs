@@ -21,6 +21,16 @@ pub(super) fn describe_label(net: &Net, node: Node, v: &mut Value) {
     }
 }
 
+/// The colours of `node`, those it has of its own.
+pub(super) fn describe_color(net: &Net, node: Node, v: &mut Value) {
+    let own = node.color(net);
+    for (field, color) in [("color", own.outline), ("fill", own.fill)] {
+        if let Some(color) = color {
+            v[field] = json!(color);
+        }
+    }
+}
+
 /// How `arc` is drawn in the view shown, where not as usual.
 pub(super) fn describe_arc_look(net: &Net, arc: &petri_core::Arc, v: &mut Value) {
     let bends = diagram::bends(net, arc);
@@ -75,6 +85,7 @@ fn describe(net: &Net) -> Value {
                 v["shared"] = json!(true);
             }
             describe_label(net, Node::Place(diagram::place_id(i)), &mut v);
+            describe_color(net, Node::Place(diagram::place_id(i)), &mut v);
             let route = p.line.route(net.view);
             if p.reference.is_some() && net.view != View::Net {
                 if !route.is_empty() {
@@ -106,6 +117,7 @@ fn describe(net: &Net) -> Value {
                 "orientation": t.turn(net.view),
             });
             describe_label(net, Node::Transition(diagram::transition_id(i)), &mut v);
+            describe_color(net, Node::Transition(diagram::transition_id(i)), &mut v);
             if !t.by_colour.is_empty() {
                 v["by_colour"] = json!(t.by_colour);
             }

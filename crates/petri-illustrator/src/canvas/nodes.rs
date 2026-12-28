@@ -4,6 +4,7 @@ use super::node_labels::{delay_named, delay_text, signed};
 use super::parameter_names::draw_in_place;
 use super::{Palette, Transform};
 use crate::app::{App, Mode};
+use crate::colors_ui::shown;
 use crate::diagram::{Node, Selection};
 use crate::geometry::PLACE_RADIUS;
 use crate::token_colours::{Dot, draw_place_tokens, paint_dot};
@@ -41,37 +42,35 @@ impl App {
                 (false, true) => 2.2,
                 _ => 1.5,
             };
-            let outline = Stroke::new(
-                width,
-                if selected {
-                    palette.accent
-                } else {
-                    palette.ink
-                },
-            );
+            let own = node.drawn_color(&self.net);
+            let ink = own.outline.map_or(palette.ink, shown);
+            let outline = Stroke::new(width, if selected { palette.accent } else { ink });
             let center = tf.to_screen(node.position(&self.net));
 
             match node {
                 Node::Place(id) => {
                     let radius = tf.scale(PLACE_RADIUS);
+                    let inside = own.fill.map_or(palette.node_fill, shown);
+                    // What is written in a coloured place is to be seen on its colour.
+                    let mark = own.fill.map_or(palette.ink, crate::colors_ui::ink_on);
                     let reference =
                         self.net.places[id.0 as usize].reference.is_some() || self.is_input(id);
                     if self.textbook {
                         // Places shared with other objects (ports) are shaded.
                         let port = reference || shared.contains(&id);
-                        let fill = if port {
-                            Color32::from_gray(0xc8)
-                        } else {
-                            palette.node_fill
+                        let fill = match own.fill {
+                            Some(fill) => shown(fill),
+                            None if port => Color32::from_gray(0xc8),
+                            None => palette.node_fill,
                         };
-                        painter.circle(center, radius, fill, Stroke::new(1.6, palette.ink));
+                        painter.circle(center, radius, fill, Stroke::new(1.6, ink));
                     } else if reference {
                         // A template's inputs are reference places in its instances.
                         // A reference place: a dashed circle, with the tokens of its place.
-                        painter.circle_filled(center, radius, palette.node_fill);
+                        painter.circle_filled(center, radius, inside);
                         painter.extend(dashed_circle(center, radius, outline, tf.scale(5.0)));
                     } else {
-                        painter.circle(center, radius, palette.node_fill, outline);
+                        painter.circle(center, radius, inside, outline);
                         if shared.contains(&id) {
                             // A place other objects use through reference places: a double
                             // outline.
@@ -95,9 +94,9 @@ impl App {
                     };
                     match self.tokens_parameter(id) {
                         Some(name) if !(self.textbook && reference) => {
-                            draw_in_place(painter, tf, center, name, palette);
+                            draw_in_place(painter, tf, center, name, mark);
                         }
-                        _ => draw_place_tokens(painter, tf, center, &dots, palette.ink),
+                        _ => draw_place_tokens(painter, tf, center, &dots, mark),
                     }
                 }
                 Node::Transition(id) => {
@@ -113,14 +112,16 @@ impl App {
                         None if self.mode == Mode::Simulate && self.sim.firing_count(id) > 0 => {
                             palette.preferred
                         }
-                        None => palette.bar,
+                        None => own.fill.map_or(palette.bar, shown),
                     };
                     painter.rect_filled(rect, tf.scale(1.5), fill);
-                    if palette.bar_outlined && fill == palette.bar {
+                    let usual = palette.bar_outlined && fill == palette.bar;
+                    if usual || !own.is_empty() {
+                        let width = if own.is_empty() { 1.5 } else { tf.scale(1.8) };
                         painter.rect_stroke(
                             rect,
                             tf.scale(1.5),
-                            Stroke::new(1.5, palette.ink),
+                            Stroke::new(width, ink),
                             StrokeKind::Inside,
                         );
                     }

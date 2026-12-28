@@ -57,6 +57,7 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
             label: place.layouts.net_label,
             turn: None,
             name: (place.name != name).then(|| place.name.clone()),
+            color: place.color.unlike(own.color),
         };
     }
     for (transition, o) in net.transitions.iter().zip(&from.transitions) {
@@ -76,6 +77,7 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
             label: transition.layouts.net_label,
             turn: Some(transition.turn(View::Net)),
             name: (transition.name != name).then(|| transition.name.clone()),
+            color: transition.color.unlike(own.color),
         };
     }
     for (arc, o) in net.arcs.iter().zip(&from.arcs) {

@@ -208,6 +208,7 @@ impl App {
                 if self.net.view == petri_core::View::Net {
                     self.node_position(ui, n);
                 }
+                self.node_color(ui, &[n]);
                 self.node_arc_colors(ui, n);
                 if let Node::Place(p) = n {
                     self.node_link_colors(ui, p);

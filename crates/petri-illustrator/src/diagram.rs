@@ -15,7 +15,7 @@ mod unfinished_tests;
 
 use crate::geometry::NodeShape;
 use eframe::egui::{Pos2, Vec2};
-use petri_core::{LabelPosition, Net, ObjectId, PlaceId, TransitionId};
+use petri_core::{LabelPosition, Net, NodeColors, ObjectId, PlaceId, TransitionId};
 
 pub(crate) use arcs::{
     ArcPath, Connect, add_bend, arc_at, arc_paths, arcs_of_copies, bends, connect, drawing_order,
@@ -102,6 +102,29 @@ impl Node {
             Self::Transition(id) => &mut net.transitions[id.0 as usize].position,
         };
         *slot = [p.x, p.y];
+    }
+
+    /// The colours of its own.
+    pub(crate) fn color(self, net: &Net) -> NodeColors {
+        match self {
+            Self::Place(id) => net.places[id.0 as usize].color,
+            Self::Transition(id) => net.transitions[id.0 as usize].color,
+        }
+    }
+
+    /// The colours it is drawn in, where not the usual ones.
+    pub(crate) fn drawn_color(self, net: &Net) -> NodeColors {
+        match self {
+            Self::Place(id) => net.place_color(id),
+            Self::Transition(_) => self.color(net),
+        }
+    }
+
+    pub(crate) fn color_mut(self, net: &mut Net) -> &mut NodeColors {
+        match self {
+            Self::Place(id) => &mut net.places[id.0 as usize].color,
+            Self::Transition(id) => &mut net.transitions[id.0 as usize].color,
+        }
     }
 
     /// Where its name is drawn in the view shown.

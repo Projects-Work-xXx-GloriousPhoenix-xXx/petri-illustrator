@@ -21,7 +21,8 @@ pub use marking::Marking;
 pub use node::{Delay, Place, PlaceId, Transition, TransitionId};
 pub use object::{ObjectId, Parameter, ParameterTarget, ParameterValue, PetriObject, Template};
 pub use view::{
-    CopyLook, LabelPosition, Layouts, LinkLine, Orientation, PortSpot, Route, Side, View,
+    CopyLook, LabelPosition, Layouts, LinkLine, NodeColors, Orientation, PortSpot, Route, Side,
+    View,
 };
 
 /// A place/transition net. Ids are indices: removing a node shifts the ids of the nodes after it.
@@ -292,6 +293,15 @@ impl Net {
                 .get(self.resolve(place).0 as usize)
                 .map_or("", |p| p.name.as_str()),
         }
+    }
+
+    /// The colours a place is drawn in: its own, and where a reference place has none, those of
+    /// the place it stands for.
+    #[must_use]
+    pub fn place_color(&self, place: PlaceId) -> NodeColors {
+        let of =
+            |p: PlaceId| (self.places.get(p.0 as usize)).map_or(NodeColors::default(), |p| p.color);
+        of(place).or(of(self.resolve(place)))
     }
 
     /// `Object.Name` for a transition in an object, else its name.

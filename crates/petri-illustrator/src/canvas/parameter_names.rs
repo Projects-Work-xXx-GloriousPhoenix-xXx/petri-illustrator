@@ -1,8 +1,8 @@
 //! Fields bound to parameters of the model, written by the parameter's name (`n`) in place of its
 //! value (`25`), when the user chose so.
 
+use super::Transform;
 use super::node_labels::delay_named;
-use super::{Palette, Transform};
 use crate::app::{App, Mode};
 use eframe::egui;
 use eframe::egui::{Align2, FontId, Pos2};
@@ -54,13 +54,13 @@ pub(super) fn draw_in_place(
     tf: Transform,
     center: Pos2,
     name: &str,
-    palette: &Palette,
+    ink: egui::Color32,
 ) {
     let room = tf.scale(crate::geometry::PLACE_RADIUS * 1.7);
     let mut size = tf.scale(13.0).clamp(6.0, 30.0);
     let width = |size| {
         let font = FontId::proportional(size);
-        let galley = painter.layout_no_wrap(name.to_owned(), font, palette.ink);
+        let galley = painter.layout_no_wrap(name.to_owned(), font, ink);
         galley.size().x
     };
     let wide = width(size);
@@ -68,7 +68,7 @@ pub(super) fn draw_in_place(
         size *= room / wide;
     }
     let font = FontId::proportional(size);
-    painter.text(center, Align2::CENTER_CENTER, name, font, palette.ink);
+    painter.text(center, Align2::CENTER_CENTER, name, font, ink);
 }
 
 #[cfg(test)]

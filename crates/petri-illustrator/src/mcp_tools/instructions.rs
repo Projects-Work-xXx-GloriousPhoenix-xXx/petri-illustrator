@@ -82,7 +82,7 @@ the more preferred colour first), and its output arcs with `any_colour` put toke
 colour. A resource that is not told apart (a free machine) stays plain. Such a transition may \
 have a delay and a priority of its own for a colour (`by_colour`); its channels are for all \
 colours together. A test arc (information, hold, inhibitor, dynamic-priority) of any colour \
-counts all tokens of the place. The `color` of an arc is only how its line is drawn and has \
+counts all tokens of the place. The `color` of a node or an arc is only how it is drawn and has \
 nothing to do with tokens. PetriObjModelPaint has no coloured tokens: use them when the task \
 tells kinds apart and the user did not ask for a model for that program.
 

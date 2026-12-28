@@ -81,11 +81,12 @@ pub(super) fn set_crossing(net: &mut Net, lines: [Item; 2], op: &Value) -> Resul
 }
 
 /// The fields of `update` that only change how things are drawn in the view shown.
-const LOOKS: [&str; 7] = [
+const LOOKS: [&str; 8] = [
     "label",
     "orientation",
     "bends",
     "color",
+    "fill",
     "order",
     "line",
     "size",
@@ -105,15 +106,17 @@ pub(super) fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), S
     for field in LOOKS {
         let fits = match field {
             "label" => item.node().is_some(),
+            "fill" => item.node().is_some(),
             "orientation" => matches!(item, Item::Transition(_)),
-            "bends" | "color" | "order" => matches!(item, Item::Arc(_)),
+            "color" => !matches!(item, Item::Object(_)),
+            "bends" | "order" => matches!(item, Item::Arc(_)),
             "line" => matches!(item, Item::Place(p) if net.places[p].reference.is_some()),
             _ => matches!(item, Item::Object(_)),
         };
         if op.get(field).is_some() && !fits {
             return Err(format!(
                 "`{field}` is not for {id}: label is of a node, orientation of a transition, \
-                 bends, color and order of an arc, line of a reference place, size of an object"
+                 color of a node or an arc, fill of a node, bends and order of an arc, line of a reference place, size of an object"
             ));
         }
     }
@@ -152,6 +155,21 @@ pub(super) fn update_look(net: &mut Net, item: Item, op: &Value) -> Result<(), S
         }
         let bends: Vec<Pos2> = points(v)?.into_iter().map(Pos2::from).collect();
         diagram::set_bends(net, a, &bends);
+    }
+    if let Some(node) = item.node() {
+        if let Some(v) = op.get("color") {
+            node.color_mut(net).outline = color(v)?;
+            // All the copies.
+            for copy in copies_mut(net, node) {
+                copy.color.outline = None;
+            }
+        }
+        if let Some(v) = op.get("fill") {
+            node.color_mut(net).fill = color(v)?;
+            for copy in copies_mut(net, node) {
+                copy.color.fill = None;
+            }
+        }
     }
     if let (Some(v), Item::Arc(a)) = (op.get("color"), item) {
         let color = color(v)?;

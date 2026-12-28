@@ -65,7 +65,7 @@ fn one_copy_is_drawn_its_own_way() {
     let ops = json!([
         { "op": "add_view", "view": "net" },
         { "op": "update", "item": "t0#2", "x": 400, "y": -100, "name": "Send 1–2",
-          "orientation": "vertical", "label": "north" },
+          "orientation": "vertical", "label": "north", "fill": "#ff0000" },
         { "op": "update", "item": "p0#2", "x": 400, "y": -200 },
         { "op": "update", "item": "a1#2", "bends": [[440, -100]], "color": "#ff0000" },
         { "op": "move", "items": ["o0#1"], "dx": 0, "dy": 40 },
@@ -86,6 +86,10 @@ fn one_copy_is_drawn_its_own_way() {
     );
     assert_eq!(sent[1]["orientation"], "vertical");
     assert_eq!(sent[1]["label"], "north");
+    assert_eq!(
+        (sent[0].get("fill"), &sent[1]["fill"]),
+        (None, &json!("#ff0000"))
+    );
     let out = &net["arcs"][1]["drawn"];
     assert_eq!((&out[0]["to"], &out[1]["to"]), (&json!("p1"), &json!("p2")));
     assert_eq!(out[1]["bends"], json!([[440.0, -100.0]]));

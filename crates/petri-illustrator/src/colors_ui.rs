@@ -10,7 +10,7 @@ use crate::i18n::tr;
 use crate::properties_ui;
 use eframe::egui;
 use eframe::egui::{Color32, RichText, Sense, Stroke, StrokeKind, Vec2};
-use petri_core::{Direction, Net, PlaceId, Rgb, View};
+use petri_core::{Direction, Net, NodeColors, PlaceId, Rgb, View};
 
 /// The ready greys, from dark to light.
 const GREYS: [Rgb; 5] = [
@@ -48,6 +48,16 @@ enum System {
 pub(crate) fn shown(color: Rgb) -> Color32 {
     let [r, g, b] = color.0;
     Color32::from_rgb(r, g, b)
+}
+
+/// Black or white, whichever is seen better on `color`.
+pub(crate) fn ink_on(color: Rgb) -> Color32 {
+    let [r, g, b] = color.0.map(f32::from);
+    if 0.299 * r + 0.587 * g + 0.114 * b > 140.0 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
 }
 
 /// Hue in degrees, saturation and lightness from 0 to 1.
@@ -309,6 +319,65 @@ fn exact(ui: &mut egui::Ui, color: Rgb) -> Option<Rgb> {
 }
 
 impl App {
+    /// The colours of `nodes` themselves, of their outline and inside. Those an instance inside
+    /// a template brings have theirs from their own template.
+    pub(crate) fn node_color(&mut self, ui: &mut egui::Ui, nodes: &[Node]) {
+        let nodes: Vec<Node> = (nodes.iter().copied())
+            .filter(|&n| self.tab.is_none() || self.locked_instance(Selection::Node(n)).is_none())
+            .collect();
+        if nodes.is_empty() {
+            return;
+        }
+        let net = &self.net;
+        // A reference without a colour is drawn in that of its place.
+        let place = match nodes.as_slice() {
+            [n @ Node::Place(p)] if net.places[p.0 as usize].reference.is_some() => {
+                Some(n.drawn_color(net))
+            }
+            _ => None,
+        };
+        let places = nodes.iter().all(|n| matches!(n, Node::Place(_)));
+        let ink = ui.visuals().text_color();
+        let paper = if places {
+            ui.visuals().window_fill
+        } else {
+            ink
+        };
+        let of_place = tr("The colour of the place it stands for");
+        let usual = |of: Option<Option<Rgb>>, usual: Color32, hint| Usual {
+            ink: of.flatten().map_or(usual, shown),
+            hint: if of.is_some() { of_place } else { hint },
+        };
+        let black = tr("The colour of the drawing: black, or light in the dark theme");
+        let outline = usual(place.map(|c| c.outline), ink, black);
+        let empty = tr("The usual one: places are empty, transitions black");
+        let fill = usual(place.map(|c| c.fill), paper, empty);
+        let all =
+            |of: fn(NodeColors) -> Option<Rgb>| common(nodes.iter().map(|n| of(n.color(net))));
+        let (outlines, fills) = (all(|c| c.outline), all(|c| c.fill));
+        let (mut new_outline, mut new_fill) = (None, None);
+        properties_ui::group(ui, "node-color", tr("Colour"), |ui| {
+            ui.label(tr("Outline"));
+            new_outline = ui
+                .push_id("outline", |ui| color_button(ui, outlines, &outline))
+                .inner;
+            ui.end_row();
+            ui.label(tr("Fill"));
+            new_fill = ui
+                .push_id("fill", |ui| color_button(ui, fills, &fill))
+                .inner;
+            ui.end_row();
+        });
+        for n in nodes {
+            if let Some(new) = new_outline {
+                n.color_mut(&mut self.net).outline = new;
+            }
+            if let Some(new) = new_fill {
+                n.color_mut(&mut self.net).fill = new;
+            }
+        }
+    }
+
     /// Whether the user may colour arc `i`: in a template, not those an instance inside it brings.
     pub(crate) fn may_color(&self, i: usize) -> bool {
         self.tab.is_none() || self.locked_instance(Selection::Arc(i)).is_none()

@@ -21,8 +21,8 @@ pub use copies::{CopyValues, Element};
 pub use error::Error;
 pub use net::{
     Arc, ArcBends, ArcColours, ArcLook, ColourValues, CopyLook, CrossingLook, CrossingStyle, Delay,
-    Direction, LabelPosition, Layouts, LineId, LinkLine, Marking, Net, ObjectId, Orientation,
-    Parameter, ParameterTarget, ParameterValue, PetriObject, Place, PlaceId, PortSpot, Route, Side,
-    Template, TokenColour, Transition, TransitionId, Unfolded, View,
+    Direction, LabelPosition, Layouts, LineId, LinkLine, Marking, Net, NodeColors, ObjectId,
+    Orientation, Parameter, ParameterTarget, ParameterValue, PetriObject, Place, PlaceId, PortSpot,
+    Route, Side, Template, TokenColour, Transition, TransitionId, Unfolded, View,
 };
 pub use symbols::{Symbol, SymbolUses, TransitionSymbols};

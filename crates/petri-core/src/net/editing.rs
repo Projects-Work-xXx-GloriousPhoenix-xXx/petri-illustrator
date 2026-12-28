@@ -4,7 +4,7 @@ use super::arc::{Arc, ArcBends, Direction};
 use super::colours::ArcColours;
 use super::node::{Delay, Place, PlaceId, Transition, TransitionId};
 use super::object::{ObjectId, PetriObject};
-use super::view::{LabelPosition, Layouts, LinkLine, Orientation};
+use super::view::{LabelPosition, Layouts, LinkLine, NodeColors, Orientation};
 use super::{Net, index};
 use crate::{Error, TransitionSymbols};
 use std::collections::BTreeMap;
@@ -24,6 +24,7 @@ impl Net {
             copy_references: Vec::new(),
             shared: false,
             line: LinkLine::default(),
+            color: NodeColors::default(),
             role: None,
             tokens_symbol: None,
         });
@@ -39,6 +40,7 @@ impl Net {
             layouts: Layouts::default(),
             label: LabelPosition::Auto,
             orientation: Orientation::Vertical,
+            color: NodeColors::default(),
             delay: Delay::default(),
             by_colour: BTreeMap::new(),
             channels: None,

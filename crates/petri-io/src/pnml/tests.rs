@@ -302,6 +302,17 @@ fn the_colours_of_arcs_survive() {
     net.add_input(p, t, 1, "inhibitor");
     net.add_output(t, p, 1);
     net.arcs[0].color = Some(petri_core::Rgb([255, 0, 16]));
+    let blue = petri_core::NodeColors {
+        outline: Some(petri_core::Rgb([0, 0, 255])),
+        fill: Some(petri_core::Rgb([200, 200, 255])),
+    };
+    net.places[0].color = blue;
+    net.transitions[0].color = blue;
+    let painted = from_pnml(&to_pnml(&net)).unwrap().net;
+    assert_eq!(
+        (painted.places[0].color, painted.transitions[0].color),
+        (blue, blue)
+    );
     net.arcs[1].order = -2;
     let text = to_pnml(&net);
     assert!(text.contains("<color>#ff0010</color>"));
