@@ -80,6 +80,11 @@ pub(super) fn draw_arc(
     }
 }
 
+/// The radius of the circle a dynamic-priority arc has its weight in, in diagram units.
+pub(super) fn circle_radius(weight: i64) -> f32 {
+    if weight.unsigned_abs() == 1 { 6.5 } else { 9.0 }
+}
+
 /// Draws an arc's line and end in the style of its kind; `points` in screen pixels, `dir` the
 /// unit direction at the end, `scale` the zoom. Returns `false` for a kind without its own style
 /// (drawn as standard).
@@ -163,9 +168,8 @@ pub(crate) fn draw_arc_line(
                 1 => sign.to_string(),
                 n => format!("{sign}{n}"),
             };
-            let short = text.chars().count() == 1;
             let middle = halfway.map_or(start, |(p, _)| p);
-            let radius = if short { 6.5 } else { 9.0 } * scale;
+            let (short, radius) = (weight.unsigned_abs() == 1, circle_radius(weight) * scale);
             painter.circle(
                 middle,
                 radius,

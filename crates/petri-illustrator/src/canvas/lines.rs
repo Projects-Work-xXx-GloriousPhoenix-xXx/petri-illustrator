@@ -3,7 +3,7 @@
 mod arc_line;
 
 pub(crate) use arc_line::draw_arc_line;
-use arc_line::{draw_arc, draw_hops};
+use arc_line::{circle_radius, draw_arc, draw_hops};
 
 use super::{Drag, PICK_DISTANCE, Palette, Transform};
 use crate::app::{App, Mode, Tool};
@@ -13,7 +13,7 @@ use crate::token_colours::{Beside, Taken, arc_parts, draw_arc_tokens, with_names
 use crate::{diagram, geometry};
 use eframe::egui;
 use eframe::egui::{Pos2, Rect, Shape, Stroke};
-use petri_core::{Arc, CrossingStyle, PlaceId};
+use petri_core::{Arc, CrossingStyle, Direction, PlaceId};
 
 /// The lines of the net as they are drawn.
 pub(super) struct Lines {
@@ -52,7 +52,9 @@ impl App {
             .filter(|l| self.link_shown(l, hovered))
             .collect();
         let tracks = crate::links::tracks(&self.net, paths, &shown);
-        let crossings = crate::links::styled_crossings(&self.net, &tracks, self.usual_crossings());
+        let mut crossings =
+            crate::links::styled_crossings(&self.net, &tracks, self.usual_crossings());
+        self.leave_seen(&mut crossings, paths);
         let mut arcs = crate::links::hopping(&tracks, &crossings);
         let lines = arcs.split_off(paths.len());
         let marks = (crossings.into_iter())
@@ -69,6 +71,23 @@ impl App {
             links: shown.iter().map(|l| l.reference).zip(lines).collect(),
             crossings: marks,
         }
+    }
+
+    /// Takes out the crossings under the circles of dynamic-priority arcs, which are not seen: a
+    /// mark there would lie on the number.
+    pub(crate) fn leave_seen(&self, crossings: &mut Vec<Crossing>, paths: &[ArcPath]) {
+        let circles: Vec<(Pos2, f32)> = (self.net.arcs.iter().zip(paths))
+            .filter(|(a, _)| a.kind == "dynamic-priority" && a.direction == Direction::Input)
+            .filter_map(|(arc, path)| {
+                let (middle, _) = geometry::middle(&path.points)?;
+                let weight = match self.weight_parameter(arc) {
+                    Some(_) => 1,
+                    None => *arc.clone().only_weight(),
+                };
+                Some((middle, circle_radius(weight)))
+            })
+            .collect();
+        crossings.retain(|c| circles.iter().all(|(at, r)| at.distance(c.at) > *r));
     }
 
     /// The marks where lines cross, over the lines.

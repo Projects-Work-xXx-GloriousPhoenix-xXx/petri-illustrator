@@ -97,11 +97,13 @@ impl App {
 
     /// The crossings shown now.
     pub(crate) fn crossings_shown(&self) -> Vec<Crossing> {
-        links::crossings_of(
+        let mut all = links::crossings_of(
             &self.net,
             |l| self.link_shown(l, None),
             self.usual_crossings(),
-        )
+        );
+        self.leave_seen(&mut all, &crate::diagram::arc_paths(&self.net));
+        all
     }
 
     /// All that cross where the crossing selected is: lines on their way to one node may share a
