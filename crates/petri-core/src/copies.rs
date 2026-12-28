@@ -202,6 +202,13 @@ impl Net {
         self.next_copy_between(place, p.reference?)
     }
 
+    /// The reference places by which the copies of `object` follow each other in a ring.
+    pub fn ring_places(&self, object: ObjectId) -> impl Iterator<Item = PlaceId> + '_ {
+        (0..self.places.len())
+            .map(|i| PlaceId(id(i)))
+            .filter(move |&p| self.next_copy_of(p) == Some(object))
+    }
+
     /// The counted object in whose next copy reference place `place` could stand for `target`:
     /// the innermost one around both.
     #[must_use]

@@ -5,6 +5,9 @@
 //! so a place shared with something outside a counted object is one place for all the copies,
 //! whichever side it is drawn on.
 
+mod sample;
+pub use sample::write_out_ends;
+
 use std::collections::HashMap;
 
 use petri_core::{Arc, CopyValues, Element, Net, ObjectId, Parameter, PlaceId, TransitionId};
@@ -103,6 +106,10 @@ pub struct WrittenOut {
     pub places: Vec<usize>,
     pub transitions: Vec<usize>,
     pub arcs: Vec<usize>,
+    /// Of each place, which copy it is, from 0, and how many there are.
+    pub place_copies: Vec<(usize, usize)>,
+    /// The same of each transition.
+    pub transition_copies: Vec<(usize, usize)>,
 }
 
 /// Writes out the copies of `net`, which is valid, as a run has them. Reference places stay, empty
@@ -114,7 +121,17 @@ pub fn write_out(net: &Net, most: usize) -> Option<WrittenOut> {
         return None;
     }
     let of = |origins: &Origins| origins.of.iter().map(|&i| i as usize).collect();
+    let copies = |origins: &Origins| {
+        (0..origins.len())
+            .flat_map(|i| {
+                let of = origins.copies(i).len();
+                (0..of).map(move |copy| (copy, of))
+            })
+            .collect()
+    };
     Some(WrittenOut {
+        place_copies: copies(&full.places),
+        transition_copies: copies(&full.transitions),
         places: of(&full.places),
         transitions: of(&full.transitions),
         arcs: full.arcs,

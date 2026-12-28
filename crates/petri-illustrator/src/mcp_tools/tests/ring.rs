@@ -212,3 +212,87 @@ fn a_ring_can_be_made_a_template() {
         "each is where one leg ends and another starts"
     );
 }
+
+/// Of a hundred legs the view of the net draws the first two, where the third starts, and the
+/// last; a run has all of them.
+#[test]
+fn a_long_ring_is_drawn_by_its_ends() {
+    let mut app = leg();
+    let (start, end) = (named(&app.net, "Start"), named(&app.net, "End"));
+    app.net.objects[0].count = 200;
+    app.link(end, start);
+    crate::templates::derive_all(&mut app.net);
+    let model = app.document();
+    app.show_view(View::Net);
+    assert!(app.copies_drawn());
+    let mut names: Vec<_> = app.net.places.iter().map(|p| p.name.clone()).collect();
+    names.sort();
+    assert_eq!(names, ["Start 1", "Start 2", "Start 200", "Start 3"]);
+    assert_eq!(app.net.transitions.len(), 3);
+    let place = |app: &App, name: &str| app.net.places[named(&app.net, name).0 as usize].clone();
+    let to: Vec<&str> = (app.net.arcs.iter())
+        .filter(|a| a.direction == petri_core::Direction::Output)
+        .map(|a| app.net.places[a.place.0 as usize].name.as_str())
+        .collect();
+    assert_eq!(to, ["Start 2", "Start 3", "Start 1"]);
+    // The last comes back under the first.
+    let (first, last) = (place(&app, "Start 1"), place(&app, "Start 200"));
+    assert!(last.position[1] > first.position[1] && last.position[0] > first.position[0]);
+    let gaps = &app.copies_from.as_ref().unwrap().gaps;
+    assert_eq!(gaps.len(), 1);
+
+    // A copy moved is kept by its own number.
+    let i = named(&app.net, "Start 200").0 as usize;
+    app.net.places[i].position = [-40.0, 900.0];
+    app.keep_copies();
+    let kept = app.document();
+    let looks = &kept.places[start.0 as usize].layouts.copies;
+    assert_eq!((looks.len(), looks[199].at), (200, Some([-40.0, 900.0])));
+    assert_eq!(looks[50].at, None);
+    assert_eq!(kept.arcs.len(), model.arcs.len());
+
+    // A run is of the model, whose end is drawn apart from its start.
+    app.set_mode(Mode::Simulate);
+    assert_eq!((app.mode, app.copies_drawn()), (Mode::Simulate, false));
+    assert_eq!(app.net.objects[0].count, 200);
+    let end = named(&app.net, "End");
+    let node = diagram::Node::Place(end);
+    assert!(node.visible(&app.net));
+    let start = diagram::Node::Place(app.net.resolve(end));
+    assert!(node.position(&app.net).distance(start.position(&app.net)) > 100.0);
+    app.set_mode(Mode::Edit);
+    assert!(app.copies_drawn());
+    assert_eq!(app.document().objects[0].count, 200);
+}
+
+/// The view of the objects shows the way to the next copy round the frame, the folded one a ring
+/// of cards.
+#[test]
+fn a_ring_is_seen_as_one() {
+    use crate::diagram::rings::{cards, order, way_round};
+    let mut app = leg();
+    let (start, end) = (named(&app.net, "Start"), named(&app.net, "End"));
+    app.net.objects[0].count = 3;
+    app.link(end, start);
+    let frames = diagram::frames(&app.net);
+    let way = way_round(&app.net, &frames, end).unwrap();
+    assert!(way.iter().all(|&p| !frames[0].rect.contains(p)), "{way:?}");
+    assert_eq!(order(&app.net, end).unwrap(), "1 → 2 → 3 → 1");
+    // A bend added to it leaves the rest of the way.
+    let links = crate::links::drawing(&app.net, &frames);
+    let p = way[1].lerp(way[2], 0.5);
+    links.bend(&mut app.net, end, p).unwrap();
+    let line = app.net.places[end.0 as usize].line.route(View::Objects);
+    assert_eq!(line.bends.len(), 5);
+    app.net.places[end.0 as usize].copy_references = vec![None, None, Some(start)];
+    assert_eq!(order(&app.net, end).unwrap(), "1 → 2 → 3");
+
+    let front = frames[0].rect;
+    for (count, others) in [(2, vec![2]), (3, vec![2, 3]), (100, vec![2, 100])] {
+        let ring = cards(front, count);
+        let numbers: Vec<u32> = ring.cards.iter().map(|c| c.1).collect();
+        assert_eq!(numbers, others);
+        let taken = |p| front.contains(p) || ring.cards.iter().any(|c| c.0.contains(p));
+        assert!(!ring.dots.iter().any(|&p| taken(p)), "{count}");
+    }
+}

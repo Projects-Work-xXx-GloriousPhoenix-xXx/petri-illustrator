@@ -56,6 +56,7 @@ impl App {
             b = self.net.transitions.len(),
             c = self.net.arcs.len()
         ));
+        self.sample_note(ui);
         ui.separator();
 
         let Some(selection) = self.single() else {

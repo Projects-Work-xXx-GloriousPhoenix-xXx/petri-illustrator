@@ -153,6 +153,7 @@
     "{name}: priority": "{name}: prioridad",
     "{name}: probability": "{name}: probabilidad",
     "next copy": "copia siguiente",
+    "There are too many copies to draw them all: these are the first two and the last. A run has all of them.": "Hay demasiadas copias para dibujarlas todas: estas son las dos primeras y la última. Una ejecución las tiene todas.",
     "{place} of the next copy": "{place} de la copia siguiente",
     "{from} of each copy is now {to} of the next one, and of the last copy, of the first.": "{from} de cada copia es ahora {to} de la siguiente y, en la última copia, de la primera.",
     "Both places have tokens, or another place stands for the first: it cannot stand for one of the next copy.": "Ambos lugares tienen marcas, u otro lugar representa al primero: no puede representar a uno de la copia siguiente.",

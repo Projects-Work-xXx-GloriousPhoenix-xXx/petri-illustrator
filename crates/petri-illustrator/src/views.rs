@@ -292,15 +292,27 @@ fn load(net: &mut Net, view: View) {
 }
 
 /// In the view of the net, a reference place lies under the place it stands for: it is not
-/// drawn, and its arcs reach that place.
+/// drawn, and its arcs reach that place. One that stands for a place of the next copy is drawn.
 pub(crate) fn follow_references(net: &mut Net) {
     if net.view != View::Net {
         return;
     }
     for i in 0..net.places.len() {
         if net.places[i].reference.is_some() {
-            let target = net.resolve(petri_core::PlaceId(u32::try_from(i).unwrap_or(u32::MAX)));
-            net.places[i].position = net.places[target.0 as usize].position;
+            let id = petri_core::PlaceId(u32::try_from(i).unwrap_or(u32::MAX));
+            let target = net.resolve(id);
+            let at = pos(net.places[target.0 as usize].position);
+            // The place of the next copy lies as far as in the view of the objects.
+            let off = if net.next_copy_of(id).is_some() {
+                let there = |p: petri_core::PlaceId| {
+                    let place = &net.places[p.0 as usize];
+                    place.layouts.objects.map(pos)
+                };
+                (there(id).zip(there(target))).map_or(Vec2::new(200.0, 0.0), |(a, b)| a - b)
+            } else {
+                Vec2::ZERO
+            };
+            net.places[i].position = (at + off).into();
         }
     }
 }

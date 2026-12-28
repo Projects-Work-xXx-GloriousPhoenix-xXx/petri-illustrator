@@ -90,13 +90,15 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
             };
             continue;
         }
-        let whole = (from.places.get(arc.place.0 as usize)).is_some_and(|p| !p.single());
+        let Some(&place) = from.places.get(arc.place.0 as usize) else {
+            continue;
+        };
         let look = ArcLook {
             bends: arc.bends.get(View::Net).to_vec(),
             color: arc.color,
             order: arc.order,
         };
-        let usual = look == usual_look(&model.arcs[o.index], whole);
+        let usual = look == usual_look(model, *o, place);
         own.bends.copies.resize(o.of, None);
         own.bends.copies[o.copy] = (!usual).then_some(look);
     }

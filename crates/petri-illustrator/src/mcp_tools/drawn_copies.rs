@@ -58,6 +58,9 @@ fn find(net: &Net, batch: &Batch, from: &Origins, name: &str) -> Result<Vec<Item
                 "{} is not drawn in the net view: it is a reference, drawn as its place",
                 item.id()
             )),
+            (_, true) if from.sampled && copy.is_some_and(|c| c < many) => Err(format!(
+                "{name} is not drawn: of {many} copies only the first two and the last are"
+            )),
             (_, true) => Err(format!("{name}: there are {many} of {}", item.id())),
             _ => Ok(found),
         }
@@ -121,7 +124,7 @@ pub(super) fn apply(
     if batch.template || !matches!(kind, "update" | "move" | "arrange" | "crossing") {
         return None;
     }
-    let Some((shown, from)) = drawn(net) else {
+    let Some((shown, from)) = drawn(net, true) else {
         let field = if kind == "crossing" { "lines" } else { "items" };
         let named = match op.get("item").and_then(Value::as_str) {
             Some(name) => vec![name.to_owned()],
@@ -133,7 +136,7 @@ pub(super) fn apply(
         })?;
         return Some(Err(format!(
             "`{copy}`: single copies of objects with a count are drawn only in the net view \
-             (show_view) of a net of at most 300 nodes with its copies"
+             (show_view)"
         )));
     };
     let mut shown = shown;
@@ -165,8 +168,11 @@ fn update(
         // Of all the copies: what is the model's own goes there.
         let many = match batch.item(net, name)? {
             Item::Object(_) => return Ok(false),
-            _ => find(net, batch, from, name).map_or(0, |found| found.len()),
+            Item::Place(i) => from.places.iter().find(|o| o.index == i),
+            Item::Transition(i) => from.transitions.iter().find(|o| o.index == i),
+            Item::Arc(i) => from.arcs.iter().find(|o| o.index == i),
         };
+        let many = many.map_or(0, |o| o.of);
         let place = ["x", "y", "bends"].iter().find(|f| op.get(**f).is_some());
         return match place {
             Some(field) if many > 1 => Err(format!(
@@ -279,7 +285,7 @@ fn id(kind: char, o: Origin) -> String {
 
 /// Adds to `model`, which describes `net`, how the copies are drawn in the view of the net.
 pub(super) fn describe(net: &Net, model: &mut Value) {
-    let Some((shown, from)) = drawn(net) else {
+    let Some((shown, from)) = drawn(net, true) else {
         return;
     };
     let mut put = |list: &str, o: Origin, v: Value| {

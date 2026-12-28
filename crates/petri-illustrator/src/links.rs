@@ -204,6 +204,11 @@ pub(crate) fn drawing(net: &Net, frames: &[Frame]) -> Drawing {
             if i < usual {
                 let bends = &net.places[a.0 as usize].line.route(net.view).bends;
                 points.extend(bends.iter().copied().map(pos));
+                if bends.is_empty()
+                    && let Some(way) = diagram::rings::way_round(net, frames, a)
+                {
+                    points.extend(way);
+                }
             }
             points.push(to);
             let last = points.len() - 1;
@@ -305,6 +310,11 @@ impl Drawing {
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         let view = net.view;
         let bends = &mut net.places[reference.0 as usize].line.route_mut(view).bends;
+        if bends.is_empty() {
+            // A way of its own round the frame stays as it was, with the new bend.
+            let way = &points[1..points.len() - 1];
+            bends.extend(way.iter().map(|p| [p.x, p.y]));
+        }
         bends.insert(part.min(bends.len()), [p.x, p.y]);
         Some(Handle::Bend(part))
     }

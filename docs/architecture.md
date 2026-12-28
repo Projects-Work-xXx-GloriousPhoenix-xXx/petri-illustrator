@@ -84,6 +84,8 @@ a net made by `petri_sim::write_out`, and the model waits in `App::stash` with `
 telling which copy of what each node is. After every edit the drawing goes back to the model
 (`net_copies/keep.rs`): `Layouts::copies`, `ArcBends::copies` and `CrossingLook::copies` hold the
 look of each copy; anything else done to a copy is undone. `App::document` is always the model.
+Of more than 300 nodes `petri_sim::write_out_ends` gives the first two copies and the last; that
+drawing is only looked at and moved, and a run takes the model (`App::leave_sample`).
 
 Templates: `Net::templates` holds each `Template`, a small net of its own with its inputs (roles
 of places each instance connects outside) and parameters (`ParameterTarget`: a field of a node or

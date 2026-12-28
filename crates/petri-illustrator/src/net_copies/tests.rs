@@ -185,12 +185,21 @@ fn a_parameter_changed_there_changes_the_model() {
 }
 
 #[test]
-fn too_many_copies_stay_one() {
+fn of_too_many_copies_the_ends_are_drawn() {
     let mut net = ports();
     net.objects[0].count = 200;
     let mut app = App::default();
     app.load_new(net);
     app.show_view(View::Net);
+    let names: Vec<&str> = (app.net.transitions.iter())
+        .map(|t| t.name.as_str())
+        .collect();
+    assert_eq!(names, ["Send 1", "Send 2", "Send 200"]);
+    let packets = (app.net.places.iter()).filter(|p| p.name.starts_with("Packet"));
+    assert_eq!(packets.count(), 3);
+    assert_eq!(app.copies_from.as_ref().unwrap().gaps.len(), 1);
+    // A run has all of them.
+    app.set_mode(Mode::Simulate);
     assert!(!app.copies_drawn());
     assert_eq!(app.net.transitions.len(), 1);
 }

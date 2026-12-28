@@ -15,7 +15,9 @@ impl App {
         }
         if mode != Mode::Edit {
             self.open_tab(None);
+            self.leave_sample();
             if let Err(e) = self.net.validate(&self.registry) {
+                self.show_sample();
                 self.error(trf!("Cannot start: {e}", e = crate::i18n::problem(&e)));
                 return;
             }
@@ -27,6 +29,9 @@ impl App {
             self.status = None;
         }
         self.mode = mode;
+        if mode == Mode::Edit {
+            self.show_sample();
+        }
     }
 
     /// Transitions enabled in the current marking, most preferred first.

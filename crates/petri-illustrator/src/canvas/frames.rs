@@ -123,8 +123,12 @@ impl App {
         tf: Transform,
         frames: &[Frame],
         palette: &Palette,
+        mut texts: Option<&mut Vec<crate::export::Text>>,
     ) {
         for frame in frames.iter().filter(|f| f.collapsed) {
+            if self.draw_ring_cards(painter, tf, frame, palette, texts.as_deref_mut()) {
+                continue;
+            }
             let color = if self.is_selected(Selection::Object(frame.object)) {
                 palette.accent
             } else {
@@ -160,7 +164,7 @@ impl App {
         let font = FontId::proportional(tf.scale(13.0).clamp(7.0, 28.0));
         let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
         if !collapsed {
-            self.draw_stacks(painter, tf, frames, palette);
+            self.draw_stacks(painter, tf, frames, palette, texts.as_deref_mut());
         }
         for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
             let object = &self.net.objects[frame.object.0 as usize];

@@ -144,13 +144,13 @@ impl App {
         self.saved = net.clone();
         self.changed.take();
         self.net = net;
+        self.mode = Mode::Edit;
         self.draw_copies();
         self.marking = petri_sim::initial_marking(&self.net, &self.registry);
         self.path = path;
         self.selection.clear();
         self.drag = None;
         self.arc_from = None;
-        self.mode = Mode::Edit;
         self.sim.reset();
         self.fit_requested = true;
     }

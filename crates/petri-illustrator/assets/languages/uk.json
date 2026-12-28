@@ -153,6 +153,7 @@
     "{name}: priority": "{name}: пріоритет",
     "{name}: probability": "{name}: ймовірність",
     "next copy": "наступна копія",
+    "There are too many copies to draw them all: these are the first two and the last. A run has all of them.": "Копій забагато, щоб намалювати всі: тут перші дві та остання. У прогоні беруть участь усі.",
     "{place} of the next copy": "{place} наступної копії",
     "{from} of each copy is now {to} of the next one, and of the last copy, of the first.": "{from} кожної копії – тепер {to} наступної, а в останньої копії – першої.",
     "Both places have tokens, or another place stands for the first: it cannot stand for one of the next copy.": "В обох позиціях є маркери, або на першу посилається інша позиція: вона не може позначати позицію наступної копії.",

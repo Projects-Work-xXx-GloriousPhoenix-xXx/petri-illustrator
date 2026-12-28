@@ -95,7 +95,7 @@ fn the_view_of_the_net_stays_as_it_was_drawn() {
     let (mut net, made) = cashiers(3);
     let drawing = |net: &Net| {
         let net = crate::views::in_view(net, View::Net);
-        let net = drawn(&net).map_or(net, |(net, _)| net);
+        let net = drawn(&net, true).map_or(net, |(net, _)| net);
         let mut at: Vec<String> = diagram::nodes(&net)
             .filter(|n| n.visible(&net))
             .map(|n| format!("{:?} {:?}", n.position(&net), matches!(n, Node::Place(_))))

@@ -8,27 +8,23 @@
 //! of the objects.
 
 mod keep;
+mod spots;
 pub(crate) use keep::kept;
+use spots::{gaps, spots};
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
-
-use eframe::egui::{Rect, Vec2};
 use petri_core::{
     ArcBends, ArcLook, Condition, CrossingLook, Group, LineId, Measure, Net, PlaceId, Quantity,
     TransitionId, View,
 };
 
 use crate::app::{App, Mode};
-use crate::diagram::{self, Node, Selection, place_id};
+use crate::diagram::{Node, Selection, place_id};
 use crate::i18n::tr;
 
 /// The most nodes a net may have with its copies drawn: with more, one copy stands for all.
 const MOST_DRAWN: usize = 300;
-
-/// Least space between copies that have no place of their own yet.
-const GAP: f32 = 100.0;
 
 /// Which element of the model one of the net drawn is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +34,8 @@ pub(crate) struct Origin {
     pub(crate) copy: usize,
     /// How many copies there are.
     pub(crate) of: usize,
+    /// Drawn the other way round: on its way back in a ring.
+    pub(crate) mirrored: bool,
 }
 
 impl Origin {
@@ -52,27 +50,23 @@ pub(crate) struct Origins {
     pub(crate) places: Vec<Origin>,
     pub(crate) transitions: Vec<Origin>,
     pub(crate) arcs: Vec<Origin>,
+    /// Whether only the first and the last copies of some objects are drawn.
+    pub(crate) sampled: bool,
+    /// The nodes on both sides of the copies left out.
+    pub(crate) gaps: Vec<[Node; 2]>,
 }
 
 fn transition_id(i: usize) -> TransitionId {
     TransitionId(u32::try_from(i).unwrap_or(u32::MAX))
 }
 
-fn origins(of: &[usize]) -> Vec<Origin> {
-    let mut counts: HashMap<usize, usize> = HashMap::new();
-    for &i in of {
-        *counts.entry(i).or_default() += 1;
-    }
-    let mut next: HashMap<usize, usize> = HashMap::new();
-    of.iter()
-        .map(|&index| {
-            let copy = next.entry(index).or_default();
-            *copy += 1;
-            Origin {
-                index,
-                copy: *copy - 1,
-                of: counts[&index],
-            }
+fn origins(of: &[usize], copies: &[(usize, usize)]) -> Vec<Origin> {
+    (of.iter().zip(copies))
+        .map(|(&index, &(copy, of))| Origin {
+            index,
+            copy,
+            of,
+            mirrored: false,
         })
         .collect()
 }
@@ -82,12 +76,17 @@ fn usual_name(name: &str, copy: usize) -> String {
     format!("{name} {}", copy + 1)
 }
 
-/// How a copy of arc `arc` of the model is drawn unless it has a look of its own. A line to a
-/// place that is one for all the copies goes another way from each.
-fn usual_look(arc: &petri_core::Arc, whole: bool) -> ArcLook {
+/// How copy `o` of an arc of the model is drawn unless it has a look of its own. A line to a
+/// place that is one for all the copies, or to one of the next copy, goes another way from each:
+/// then `place`, where it goes, is not copied as the arc is.
+fn usual_look(model: &Net, o: Origin, place: Origin) -> ArcLook {
+    let arc = &model.arcs[o.index];
+    let whole = !place.single() && model.next_copy_of(arc.place).is_none();
     ArcLook {
         bends: if whole {
-            arc.bends.get(View::Net).to_vec()
+            let side = if o.mirrored { -1.0 } else { 1.0 };
+            let bends = arc.bends.get(View::Net).iter();
+            bends.map(|&[x, y]| [side * x, y]).collect()
         } else {
             Vec::new()
         },
@@ -97,17 +96,26 @@ fn usual_look(arc: &petri_core::Arc, whole: bool) -> ArcLook {
 }
 
 /// The net that `model`, shown in the view of the net, stands for with the copies of its objects
-/// drawn; `None` if it has none or too many.
-pub(crate) fn drawn(model: &Net) -> Option<(Net, Origins)> {
+/// drawn; `None` if it has none or too many. With `ends`, of objects with too many the first and
+/// the last copies: a drawing to look at, not to run.
+pub(crate) fn drawn(model: &Net, ends: bool) -> Option<(Net, Origins)> {
     if model.view != View::Net || model.objects.iter().all(|o| o.count < 2) {
         return None;
     }
-    let written = petri_sim::write_out(model, MOST_DRAWN)?;
+    let all = petri_sim::write_out(model, MOST_DRAWN);
+    let sampled = all.is_none();
+    let written = match all {
+        Some(all) => all,
+        None if ends => petri_sim::write_out_ends(model, MOST_DRAWN)?,
+        None => return None,
+    };
     let mut net = written.net;
     let mut from = Origins {
-        places: origins(&written.places),
-        transitions: origins(&written.transitions),
-        arcs: origins(&written.arcs),
+        places: origins(&written.places, &written.place_copies),
+        transitions: origins(&written.transitions, &written.transition_copies),
+        arcs: Vec::new(),
+        sampled,
+        gaps: Vec::new(),
     };
     net.view = View::Net;
     net.views = model.views_made();
@@ -127,7 +135,13 @@ pub(crate) fn drawn(model: &Net) -> Option<(Net, Origins)> {
         .retain(|o| model.places[o.index].reference.is_none());
     net.remove_places(&references);
 
-    let spots = spots(model, &from);
+    let spots = spots(model, &mut from);
+    from.arcs = (written.arcs.iter().zip(&net.arcs))
+        .map(|(&index, a)| Origin {
+            index,
+            ..from.transitions[a.transition.0 as usize]
+        })
+        .collect();
     for (i, o) in from.places.iter().enumerate() {
         let place = &mut net.places[i];
         place.shared = false;
@@ -162,11 +176,10 @@ pub(crate) fn drawn(model: &Net) -> Option<(Net, Origins)> {
         if o.single() {
             continue;
         }
-        let whole = !from.places[net.arcs[i].place.0 as usize].single()
-            && model.next_copy_of(model.arcs[o.index].place).is_none();
+        let place = from.places[net.arcs[i].place.0 as usize];
         let arc = &mut net.arcs[i];
         let own = arc.bends.copies.get(o.copy).cloned().flatten();
-        let look = own.unwrap_or_else(|| usual_look(&model.arcs[o.index], whole));
+        let look = own.unwrap_or_else(|| usual_look(model, *o, place));
         arc.bends = ArcBends {
             net: Some(look.bends),
             ..ArcBends::default()
@@ -174,6 +187,7 @@ pub(crate) fn drawn(model: &Net) -> Option<(Net, Origins)> {
         arc.color = look.color;
         arc.order = look.order;
     }
+    from.gaps = gaps(model, &net, &from);
     net.crossings = crossings_drawn(model, &net, &from);
     let place = |p: PlaceId| {
         let p = model.resolve(p);
@@ -186,47 +200,6 @@ pub(crate) fn drawn(model: &Net) -> Option<(Net, Origins)> {
     };
     net.stop_when = condition(&model.stop_when, &place, &transition).unwrap_or_default();
     Some((net, from))
-}
-
-/// Where the copies go that were not placed yet: the first where the model has it, each other
-/// beside all that is there, as a whole.
-fn spots(model: &Net, from: &Origins) -> (Vec<[f32; 2]>, Vec<[f32; 2]>) {
-    let mut right = f32::NEG_INFINITY;
-    for n in diagram::nodes(model) {
-        right = right.max(n.position(model).x);
-    }
-    // The nodes copied together: those with as many copies of the same object at the top.
-    let group = |n: Node, of: usize| {
-        let o = n.object(model);
-        let top = o.map(|o| model.ancestors(o).last().copied().unwrap_or(o));
-        (top, of)
-    };
-    let all: Vec<(Node, Origin)> = (from.places.iter())
-        .map(|&o| (Node::Place(place_id(o.index)), o))
-        .chain((from.transitions.iter()).map(|&o| (Node::Transition(transition_id(o.index)), o)))
-        .collect();
-    let mut groups: Vec<((Option<petri_core::ObjectId>, usize), Rect)> = Vec::new();
-    for &(n, o) in all.iter().filter(|(_, o)| !o.single()) {
-        let key = group(n, o.of);
-        let at = n.position(model);
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, rect)) => rect.extend_with(at),
-            None => groups.push((key, Rect::from_min_max(at, at))),
-        }
-    }
-    let mut shifts = HashMap::new();
-    for (key, rect) in groups {
-        for copy in 1..key.1 {
-            shifts.insert((key, copy), Vec2::new(right + GAP - rect.left(), 0.0));
-            right += GAP + rect.width();
-        }
-    }
-    let mut at = all.into_iter().map(|(n, o)| {
-        let shift = shifts.get(&(group(n, o.of), o.copy));
-        <[f32; 2]>::from(n.position(model) + shift.copied().unwrap_or(Vec2::ZERO))
-    });
-    let places = at.by_ref().take(from.places.len()).collect();
-    (places, at.collect())
 }
 
 /// The looks of single crossings, which the model keeps by its own arcs and the numbers of their
@@ -312,11 +285,49 @@ impl App {
         if self.tab.is_some() || self.stash.is_some() {
             return;
         }
-        if let Some((net, from)) = drawn(&self.net) {
+        if let Some((net, from)) = drawn(&self.net, self.mode == Mode::Edit) {
             self.stash = Some(std::mem::replace(&mut self.net, net));
             self.copies_from = Some(from);
         }
         self.synced = self.net.clone();
+    }
+
+    /// The model is run whole: before it, takes away a drawing of only some of the copies.
+    pub(crate) fn leave_sample(&mut self) {
+        if (self.copies_from.as_ref()).is_some_and(|from| from.sampled)
+            && let Some(mut model) = self.model_of_copies()
+        {
+            crate::views::follow_references(&mut model);
+            self.stash = None;
+            self.copies_from = None;
+            self.synced = model.clone();
+            self.net = model;
+            self.selection.clear();
+            self.fit_requested = true;
+        }
+    }
+
+    /// After a run, shows some of the copies again where they are too many to draw all.
+    pub(crate) fn show_sample(&mut self) {
+        if self.stash.is_none() {
+            self.draw_copies();
+            if self.copies_drawn() {
+                self.selection.clear();
+                self.fit_requested = true;
+            }
+        }
+    }
+
+    /// Says in the panel that not all copies are drawn, if so.
+    pub(crate) fn sample_note(&self, ui: &mut eframe::egui::Ui) {
+        let sampled = (self.copies_from.as_ref()).is_some_and(|from| from.sampled);
+        if sampled && self.copies_drawn() {
+            let note = tr(
+                "There are too many copies to draw them all: these are the first two and the \
+                 last. A run has all of them.",
+            );
+            ui.label(eframe::egui::RichText::new(note).weak().small());
+        }
     }
 
     /// The model behind the copies drawn, with what was done to them.
