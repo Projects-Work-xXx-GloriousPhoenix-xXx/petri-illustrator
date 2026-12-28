@@ -19,37 +19,53 @@ enum Choice {
 }
 
 impl App {
-    /// At the right end of the menu bar, once there is a newer version: an arrow and its number.
+    /// At the right end of the menu bar: a quiet arrow, which asks for a newer version. Once there
+    /// is one it stands out and says so, with a dot alone where there is no room for words.
     pub(crate) fn update_button(&mut self, ui: &mut egui::Ui) {
         self.updates.receive();
         if !self.closes() {
             // The user did not close it after all.
             self.updates.restarting = false;
         }
-        let Some(release) = &self.updates.release else {
-            return;
-        };
-        let version = release.version().to_owned();
+        let version = (self.updates.release.as_ref()).map(|r| r.version().to_owned());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let accent = ui.visuals().selection.stroke.color;
-            let text = RichText::new(&version).color(accent);
             let icon = egui::IdSalt::new("update-arrow");
             let arrow = egui::Atom::custom(icon, Vec2::splat(12.0));
-            let response = egui::Button::new((arrow, text))
-                .fill(ui.visuals().selection.bg_fill)
-                .atom_ui(ui);
+            let chosen = ui.visuals().selection;
+            let mut ink = ui.visuals().weak_text_color();
+            let mut dot = false;
+            let button = if version.is_some() {
+                ink = chosen.stroke.color;
+                let words = tr("Update available");
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let wide = ui.painter().layout_no_wrap(words.to_owned(), font, ink);
+                // With the arrow and the room around.
+                dot = wide.size().x + 40.0 > ui.available_width();
+                let button = if dot {
+                    egui::Button::new(arrow)
+                } else {
+                    egui::Button::new((arrow, RichText::new(words).color(ink)))
+                };
+                button.fill(chosen.bg_fill)
+            } else {
+                egui::Button::new(arrow).frame_when_inactive(false)
+            };
+            let response = button.atom_ui(ui);
             if let Some(rect) = response.rect(icon) {
-                let stroke = Stroke::new(1.6, accent);
-                let (x, y) = (rect.center().x, rect.center().y);
-                let at = |dx: f32, dy: f32| egui::pos2(x + dx, y + dy);
-                let painter = ui.painter();
-                painter.line_segment([at(0.0, -5.5), at(0.0, 2.0)], stroke);
-                painter.line(vec![at(-3.5, -1.5), at(0.0, 2.0), at(3.5, -1.5)], stroke);
-                painter.line_segment([at(-5.0, 5.5), at(5.0, 5.5)], stroke);
+                paint_arrow(ui.painter(), rect, ink);
             }
-            let hint = trf!("Version {version} is out: click to update", version);
-            if response.response.on_hover_text(hint).clicked() {
-                self.updates.open = true;
+            let response = response.response;
+            if dot {
+                let at = response.rect.right_top() + Vec2::new(-3.0, 3.0);
+                ui.painter()
+                    .circle_filled(at, 3.5, ui.visuals().warn_fg_color);
+            }
+            let hint = match &version {
+                Some(version) => trf!("Version {version} is out: click to update", version),
+                None => tr("Check for updates").to_owned(),
+            };
+            if response.on_hover_text(hint).clicked() {
+                self.updates.look(ui.ctx(), true);
             }
         });
     }
@@ -103,6 +119,15 @@ impl App {
             self.updates.open = false;
         }
     }
+}
+
+/// An arrow down to a line.
+fn paint_arrow(painter: &egui::Painter, rect: egui::Rect, ink: egui::Color32) {
+    let stroke = Stroke::new(1.6, ink);
+    let at = |dx: f32, dy: f32| rect.center() + Vec2::new(dx, dy);
+    painter.line_segment([at(0.0, -5.5), at(0.0, 2.0)], stroke);
+    painter.line(vec![at(-3.5, -1.5), at(0.0, 2.0), at(3.5, -1.5)], stroke);
+    painter.line_segment([at(-5.0, 5.5), at(5.0, 5.5)], stroke);
 }
 
 impl Updates {

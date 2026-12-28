@@ -50,7 +50,7 @@ Unpack and start it; there is nothing to install. [Checksums](https://github.com
 > The builds are not signed with a paid certificate, so the system warns the first time. On Windows
 > choose *More info → Run anyway*; on macOS, *System Settings → Privacy & Security → Open Anyway*.
 
-A newer version shows as an arrow at the right end of the menu bar: click it and choose *Update*
+When there is a newer version, the arrow at the right end of the menu bar says so: click it and choose *Update*
 (on macOS it opens the page of the release). Files saved by one version open in every later one.
 
 ## First steps
