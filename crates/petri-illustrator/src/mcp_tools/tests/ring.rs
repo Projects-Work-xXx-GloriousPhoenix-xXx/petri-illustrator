@@ -235,17 +235,39 @@ fn a_long_ring_is_drawn_by_its_ends() {
         .map(|a| app.net.places[a.place.0 as usize].name.as_str())
         .collect();
     assert_eq!(to, ["Start 2", "Start 3", "Start 1"]);
-    // The last comes back under the first.
-    let (first, last) = (place(&app, "Start 1"), place(&app, "Start 200"));
-    assert!(last.position[1] > first.position[1] && last.position[0] > first.position[0]);
-    let gaps = &app.copies_from.as_ref().unwrap().gaps;
-    assert_eq!(gaps.len(), 1);
+    // They lie in a row, and the last one's arc goes back under it.
+    let at = ["Start 1", "Start 2", "Start 3", "Start 200"].map(|n| place(&app, n).position);
+    assert!(
+        at.windows(2)
+            .all(|p| p[0][0] < p[1][0] && p[0][1] == p[1][1]),
+        "{at:?}"
+    );
+    assert!(at[3][0] - at[2][0] > 200.0);
+    let gaps = app.copies_from.as_ref().unwrap().gaps.clone();
+    assert_eq!(
+        (gaps.len(), gaps[0].ring, gaps[0].copies),
+        (1, true, [3, 199])
+    );
+    let back = |net: &petri_core::Net| {
+        let first = named(net, "Start 1");
+        let arc = net
+            .arcs
+            .iter()
+            .find(|a| a.place == first && a.direction == petri_core::Direction::Output);
+        arc.unwrap().bends.get(View::Net).to_vec()
+    };
+    let before = back(&app.net);
+    assert_eq!(before.len(), 2);
+    assert!(before.iter().all(|b| b[1] >= 100.0), "{before:?}");
 
     // A copy moved is kept by its own number.
     let i = named(&app.net, "Start 200").0 as usize;
     app.net.places[i].position = [-40.0, 900.0];
     app.keep_copies();
+    // The line goes under it there too, and the model has none of it.
+    assert!(back(&app.net)[0][1] > 900.0);
     let kept = app.document();
+    assert!(kept.arcs.iter().all(|a| a.bends.copies.is_empty()));
     let looks = &kept.places[start.0 as usize].layouts.copies;
     assert_eq!((looks.len(), looks[199].at), (200, Some([-40.0, 900.0])));
     assert_eq!(looks[50].at, None);
@@ -287,12 +309,46 @@ fn a_ring_is_seen_as_one() {
     app.net.places[end.0 as usize].copy_references = vec![None, None, Some(start)];
     assert_eq!(order(&app.net, end).unwrap(), "1 → 2 → 3");
 
-    let front = frames[0].rect;
-    for (count, others) in [(2, vec![2]), (3, vec![2, 3]), (100, vec![2, 100])] {
-        let ring = cards(front, count);
-        let numbers: Vec<u32> = ring.cards.iter().map(|c| c.1).collect();
-        assert_eq!(numbers, others);
-        let taken = |p| front.contains(p) || ring.cards.iter().any(|c| c.0.contains(p));
-        assert!(!ring.dots.iter().any(|&p| taken(p)), "{count}");
+    // Folded, its copies are cards of one size in its box, clear of its name.
+    app.show_view(View::Folded);
+    let shown = |app: &App| {
+        let frame = diagram::frames(&app.net)[0];
+        assert!(frame.collapsed);
+        let ports = crate::links::drawing(&app.net, &[frame]).ports;
+        let name = crate::links::name_center(&app.net, frame.object, frame.rect, &ports);
+        (
+            frame.rect,
+            name,
+            cards(&app.net, frame.object, name).unwrap(),
+        )
+    };
+    for (count, numbers, arrows, dots) in [
+        (2, vec![1, 2], 2, 0),
+        (3, vec![1, 2, 3], 3, 0),
+        (100, vec![1, 2, 100], 2, 3),
+    ] {
+        app.net.objects[0].count = count;
+        app.net.places[end.0 as usize].copy_references.clear();
+        let (rect, name, ring) = shown(&app);
+        let drawn: Vec<u32> = ring.cards.iter().map(|c| c.1).collect();
+        assert_eq!(
+            (drawn, ring.arrows.len(), ring.dots.len()),
+            (numbers, arrows, dots)
+        );
+        for (card, _) in &ring.cards {
+            assert_eq!(card.size(), ring.cards[0].0.size());
+            assert!(rect.shrink(4.0).contains_rect(*card), "{count}");
+            assert!(card.top() > name.y + 18.0, "{count}");
+        }
+        let all = ring.arrows.iter().flatten().chain(&ring.dots);
+        assert!(
+            all.into_iter()
+                .all(|&p| rect.contains(p) && p.y > name.y + 18.0)
+        );
     }
+    // The last copy of a chain does not lead to the first.
+    let mut own = vec![None; 100];
+    own[99] = Some(start);
+    app.net.places[end.0 as usize].copy_references = own;
+    assert_eq!(shown(&app).2.arrows.len(), 1);
 }

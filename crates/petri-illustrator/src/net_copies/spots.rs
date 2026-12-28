@@ -11,6 +11,9 @@ use crate::diagram::{self, Node, place_id};
 /// Least space between copies that have no place of their own yet.
 const GAP: f32 = 100.0;
 
+/// Between the copies on both sides of those left out: room for the box that stands for them.
+const LEFT_OUT: f32 = 280.0;
+
 /// The nodes copied together: those with as many copies of the same object at the top.
 type Key = (Option<ObjectId>, usize);
 
@@ -28,7 +31,8 @@ fn nodes_of(from: &Origins) -> Vec<(Node, Origin)> {
 }
 
 /// How the copies of a ring lie: the first half one after another, each starting where the one
-/// before it ends, and the others back under them, the other way round.
+/// before it ends, and the others back under them, the other way round. Of a few of many copies all
+/// lie in one row, with room for those left out before the last.
 struct Ring {
     start: f32,
     /// From the start of a copy to that of the next one.
@@ -37,12 +41,15 @@ struct Ring {
     /// How many go forwards.
     there: usize,
     count: usize,
+    sampled: bool,
 }
 
 impl Ring {
     /// Of the copies of `key`, whose first lies in `rect`; `None` if they are no ring, or another
     /// node lies in the way.
-    fn of(model: &Net, key: Key, rect: Rect, shown: usize) -> Option<Self> {
+    fn of(model: &Net, key: Key, rect: Rect, shown: usize, sampled: bool) -> Option<Self> {
+        // Another object may be there whole.
+        let sampled = sampled && shown < key.1;
         let object = key.0?;
         if model.objects[object.0 as usize].count as usize != key.1 {
             return None;
@@ -54,18 +61,22 @@ impl Ring {
             start,
             step: (end - start).abs().max(rect.width() + GAP),
             down: rect.height() + 1.5 * GAP,
-            there: shown.div_ceil(2),
+            there: if sampled { shown } else { shown.div_ceil(2) },
             count: shown,
+            sampled,
         };
-        let whole = Rect::from_min_size(
-            rect.min,
-            Vec2::new(ring.step * ring.there as f32, ring.down + rect.height()),
-        )
-        .expand(GAP / 2.0);
+        let whole =
+            Rect::from_min_size(rect.min, Vec2::new(ring.width(), ring.down + rect.height()))
+                .expand(GAP / 2.0);
         let free = diagram::nodes(model)
             .filter(|n| !n.object(model).is_some_and(|o| model.within(o, object)))
             .all(|n| !whole.contains(n.position(model)));
         free.then_some(ring)
+    }
+
+    fn width(&self) -> f32 {
+        let left_out = if self.sampled { LEFT_OUT } else { 0.0 };
+        self.step * self.there as f32 + left_out
     }
 
     /// Whether copy `k` of those drawn goes back.
@@ -75,7 +86,12 @@ impl Ring {
 
     fn at(&self, k: usize, p: Pos2) -> Pos2 {
         if !self.back(k) {
-            return p + Vec2::new(self.step * k as f32, 0.0);
+            let left_out = if self.sampled && k + 1 == self.count {
+                LEFT_OUT
+            } else {
+                0.0
+            };
+            return p + Vec2::new(self.step * k as f32 + left_out, 0.0);
         }
         let slot = (self.count - 1 - k) as f32;
         let end = self.start + (slot + 1.0) * self.step;
@@ -114,12 +130,15 @@ pub(super) fn spots(model: &Net, from: &mut Origins) -> (Vec<[f32; 2]>, Vec<[f32
     let mut shifts = HashMap::new();
     for (key, rect, mut copies) in groups {
         copies.sort_unstable();
-        if let Some(ring) = Ring::of(model, key, rect, copies.len()) {
-            right = right.max(rect.left() + ring.step * ring.there as f32);
+        if let Some(ring) = Ring::of(model, key, rect, copies.len(), from.sampled) {
+            right = right.max(rect.left() + ring.width());
             rings.insert(key, (ring, copies));
             continue;
         }
         for copy in copies.into_iter().filter(|&c| c > 0) {
+            if copy > 2 && from.sampled {
+                right += LEFT_OUT - GAP;
+            }
             shifts.insert((key, copy), Vec2::new(right + GAP - rect.left(), 0.0));
             right += GAP + rect.width();
         }
@@ -151,10 +170,19 @@ pub(super) fn spots(model: &Net, from: &mut Origins) -> (Vec<[f32; 2]>, Vec<[f32
     (places, transitions)
 }
 
-/// Where only some copies of an object are drawn, the ends of the gap between them: of a ring the
-/// places where the third copy starts and the last one, else the nearest nodes of the second and
-/// the last.
-pub(super) fn gaps(model: &Net, net: &Net, from: &Origins) -> Vec<[Node; 2]> {
+/// Where copies of an object are not drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Gap {
+    /// Of a ring the places where the third copy starts and the last one, else the nearest nodes
+    /// of the second and the last.
+    pub(crate) ends: [Node; 2],
+    /// Whether the copies left out lead from the one end to the other.
+    pub(crate) ring: bool,
+    /// The numbers, from 1, of the first and the last one left out.
+    pub(crate) copies: [usize; 2],
+}
+
+pub(super) fn gaps(model: &Net, net: &Net, from: &Origins) -> Vec<Gap> {
     if !from.sampled {
         return Vec::new();
     }
@@ -185,12 +213,21 @@ pub(super) fn gaps(model: &Net, net: &Net, from: &Origins) -> Vec<[Node; 2]> {
         let start = (model.ring_places(object_id).next()).map(|p| Node::Place(model.resolve(p)));
         let start_of = |copy| of(copy).find(|(_, n, _)| Some(*n) == start);
         if let (Some(a), Some(b)) = (start_of(2), start_of(count - 1)) {
-            found.push([a.0, b.0]);
+            found.push(Gap {
+                ends: [a.0, b.0],
+                ring: true,
+                copies: [3, count - 1],
+            });
             continue;
         }
         let pairs = of(1).flat_map(|a| of(count - 1).map(move |b| [a.0, b.0]));
         let far = |[a, b]: &[Node; 2]| a.position(net).distance(b.position(net));
-        found.extend(pairs.min_by(|a, b| far(a).total_cmp(&far(b))));
+        let nearest = pairs.min_by(|a, b| far(a).total_cmp(&far(b)));
+        found.extend(nearest.map(|ends| Gap {
+            ends,
+            ring: false,
+            copies: [3, count - 1],
+        }));
     }
     found
 }

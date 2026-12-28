@@ -557,6 +557,7 @@
     "Seen before. Click: go to where it is first": "Déjà vu. Clic : aller à sa première apparition",
     "View → Reachability tree (Ctrl+T) shows, over the whole window, the markings the net can come to and the transitions between them. A plus opens the states after one, a click on an open one folds them. A dashed state was seen before (a click goes there), a red one is a dead end, ω is any number of tokens. Time does not count; With priorities lets only the most preferred of competing transitions fire.": "Affichage → Arbre d’accessibilité (Ctrl+T) montre, sur toute la fenêtre, les marquages que le réseau peut atteindre et les transitions entre eux. Un plus ouvre les états suivants, un clic sur un état ouvert les replie. Un état en pointillés a déjà été vu (un clic y mène), un rouge est une impasse, ω est un nombre quelconque de jetons. Le temps ne compte pas ; Avec priorités ne laisse franchir que les plus prioritaires des transitions en concurrence.",
     "copy {n}": "copie {n}",
+    "copies {from} … {to}": "copies {from} … {to}",
     "of {count}": "sur {count}",
     "Copy on the canvas": "Copie sur le dessin",
     "Of an object ×N the canvas shows one copy, as in Edit mode: its own tokens and firings. The run has them all": "D’un objet ×N, le dessin montre une copie, comme en mode Édition : ses propres jetons et franchissements. L’exécution les a toutes",

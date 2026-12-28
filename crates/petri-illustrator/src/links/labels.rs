@@ -1,6 +1,7 @@
 //! The room labels take in a folded box.
 
 use super::Port;
+use crate::diagram::rings::{RING_SIZE, in_ring};
 use crate::diagram::{COLLAPSED_SIZE, FRAME_GRID, PORT_RADIUS};
 use eframe::egui::{Pos2, Rect, Vec2};
 use petri_core::{Net, ObjectId};
@@ -63,7 +64,21 @@ pub(super) fn name_width(net: &Net, object: ObjectId) -> f32 {
         o.template.as_deref().unwrap_or(""),
         o.priority
     );
-    text_width(&o.label(), NAME_SIZE).max(text_width(&under, SMALL_SIZE))
+    let width = text_width(&o.label(), NAME_SIZE).max(text_width(&under, SMALL_SIZE));
+    if in_ring(net, object) {
+        width.max(RING_SIZE.x)
+    } else {
+        width
+    }
+}
+
+/// What the ring of its copies takes of the height of the box of `object`.
+fn room_for_ring(net: &Net, object: ObjectId) -> f32 {
+    if in_ring(net, object) {
+        RING_SIZE.y
+    } else {
+        0.0
+    }
 }
 
 /// The size of the box of `object` with these `ports`: room for their names inside it beside its
@@ -80,7 +95,7 @@ pub(crate) fn box_size(net: &Net, object: ObjectId, ports: &[Port]) -> Vec2 {
     let up = |x: f32| (x / FRAME_GRID).ceil() * FRAME_GRID;
     Vec2::new(
         up(beside.max(rows)).max(COLLAPSED_SIZE.x),
-        height.max(COLLAPSED_SIZE.y),
+        height.max(COLLAPSED_SIZE.y + room_for_ring(net, object)),
     )
 }
 
@@ -97,6 +112,7 @@ pub(crate) fn name_center(net: &Net, object: ObjectId, rect: Rect, ports: &[Port
         f32::midpoint(least, most)
     };
     let shift = |count: u8| if count > 0 { NAME_SHIFT } else { 0.0 };
-    let y = rect.center().y + shift(labels.count[2]) - shift(labels.count[3]);
+    let ring = room_for_ring(net, object) / 2.0;
+    let y = rect.center().y - ring + shift(labels.count[2]) - shift(labels.count[3]);
     Pos2::new(x, y)
 }

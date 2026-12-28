@@ -123,10 +123,10 @@ impl App {
         tf: Transform,
         frames: &[Frame],
         palette: &Palette,
-        mut texts: Option<&mut Vec<crate::export::Text>>,
     ) {
         for frame in frames.iter().filter(|f| f.collapsed) {
-            if self.draw_ring_cards(painter, tf, frame, palette, texts.as_deref_mut()) {
+            // Of a ring the box itself shows the copies.
+            if diagram::rings::in_ring(&self.net, frame.object) {
                 continue;
             }
             let color = if self.is_selected(Selection::Object(frame.object)) {
@@ -164,7 +164,7 @@ impl App {
         let font = FontId::proportional(tf.scale(13.0).clamp(7.0, 28.0));
         let small = FontId::proportional(tf.scale(10.5).clamp(6.0, 23.0));
         if !collapsed {
-            self.draw_stacks(painter, tf, frames, palette, texts.as_deref_mut());
+            self.draw_stacks(painter, tf, frames, palette);
         }
         for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
             let object = &self.net.objects[frame.object.0 as usize];
@@ -213,12 +213,10 @@ impl App {
                     ),
                     StrokeKind::Inside,
                 );
-                let middle = tf.to_screen(crate::links::name_center(
-                    &self.net,
-                    frame.object,
-                    frame.rect,
-                    ports,
-                ));
+                let name_at = crate::links::name_center(&self.net, frame.object, frame.rect, ports);
+                let (object_id, texts_of) = (frame.object, texts.as_deref_mut());
+                self.draw_ring_cards(painter, tf, object_id, name_at, palette, texts_of);
+                let middle = tf.to_screen(name_at);
                 let up = if priority.is_empty() {
                     0.0
                 } else {

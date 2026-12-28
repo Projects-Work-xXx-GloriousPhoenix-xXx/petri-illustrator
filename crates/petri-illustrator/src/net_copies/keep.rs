@@ -6,7 +6,7 @@ use petri_core::{
     ArcLook, CopyLook, CrossingLook, Direction, Group, LineId, Net, PlaceId, TransitionId, View,
 };
 
-use super::{Origin, Origins, condition, transition_id, usual_look, usual_name};
+use super::{Origin, Origins, condition, transition_id, usual_name};
 use crate::diagram::place_id;
 
 /// `model` with what was done to `net`, which was [`drawn`](super::drawn) from it: everything done to nodes and
@@ -80,7 +80,7 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
             color: transition.color.unlike(own.color),
         };
     }
-    for (arc, o) in net.arcs.iter().zip(&from.arcs) {
+    for ((arc, o), usual) in net.arcs.iter().zip(&from.arcs).zip(&from.usual) {
         let own = &mut kept.arcs[o.index];
         if o.single() {
             *own = petri_core::Arc {
@@ -90,17 +90,13 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
             };
             continue;
         }
-        let Some(&place) = from.places.get(arc.place.0 as usize) else {
-            continue;
-        };
         let look = ArcLook {
             bends: arc.bends.get(View::Net).to_vec(),
             color: arc.color,
             order: arc.order,
         };
-        let usual = look == usual_look(model, *o, place);
         own.bends.copies.resize(o.of, None);
-        own.bends.copies[o.copy] = (!usual).then_some(look);
+        own.bends.copies[o.copy] = (look != *usual).then_some(look);
     }
     for arc in &mut kept.arcs {
         if arc.bends.copies.iter().all(Option::is_none) {

@@ -9,8 +9,12 @@
 
 mod keep;
 mod spots;
+mod way_back;
 pub(crate) use keep::kept;
+pub(crate) use spots::Gap;
 use spots::{gaps, spots};
+pub(crate) use way_back::edge;
+use way_back::ways_back;
 #[cfg(test)]
 mod tests;
 
@@ -52,8 +56,10 @@ pub(crate) struct Origins {
     pub(crate) arcs: Vec<Origin>,
     /// Whether only the first and the last copies of some objects are drawn.
     pub(crate) sampled: bool,
-    /// The nodes on both sides of the copies left out.
-    pub(crate) gaps: Vec<[Node; 2]>,
+    /// Where copies are left out.
+    pub(crate) gaps: Vec<Gap>,
+    /// How each arc is drawn unless it has a look of its own.
+    usual: Vec<ArcLook>,
 }
 
 fn transition_id(i: usize) -> TransitionId {
@@ -116,6 +122,7 @@ pub(crate) fn drawn(model: &Net, ends: bool) -> Option<(Net, Origins)> {
         arcs: Vec::new(),
         sampled,
         gaps: Vec::new(),
+        usual: Vec::new(),
     };
     net.view = View::Net;
     net.views = model.views_made();
@@ -172,14 +179,19 @@ pub(crate) fn drawn(model: &Net, ends: bool) -> Option<(Net, Origins)> {
         transition.layouts.net_turn =
             (look.turn.or(transition.layouts.net_turn)).filter(|turn| *turn != usual);
     }
+    from.usual = (net.arcs.iter().zip(&from.arcs))
+        .map(|(arc, &o)| usual_look(model, o, from.places[arc.place.0 as usize]))
+        .collect();
+    for (i, bends) in ways_back(model, &net, &from) {
+        from.usual[i].bends = bends;
+    }
     for (i, o) in from.arcs.iter().enumerate() {
         if o.single() {
             continue;
         }
-        let place = from.places[net.arcs[i].place.0 as usize];
         let arc = &mut net.arcs[i];
         let own = arc.bends.copies.get(o.copy).cloned().flatten();
-        let look = own.unwrap_or_else(|| usual_look(model, *o, place));
+        let look = own.unwrap_or_else(|| from.usual[i].clone());
         arc.bends = ArcBends {
             net: Some(look.bends),
             ..ArcBends::default()

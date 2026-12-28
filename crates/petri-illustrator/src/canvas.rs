@@ -253,7 +253,7 @@ impl App {
         self.draw_link_ends(&painter, tf, &links, pointer, &palette);
         self.draw_box_corners(&painter, tf, &frames, &palette);
         self.draw_arc_preview(&painter, tf, &links, pointer, &palette);
-        self.draw_gaps(&painter, tf, &palette);
+        self.draw_gaps(&painter, tf, &palette, None);
         self.draw_nodes(&painter, tf, hovered, &palette);
         let labels = self.draw_labels(&painter, tf, &paths, &palette, None);
         self.draw_arc_colours(&painter, tf, &paths, &labels, &palette);
@@ -369,16 +369,8 @@ impl App {
         }
         for frame in diagram::frames(&self.net) {
             if diagram::rings::in_ring(&self.net, frame.object) {
-                let mut rect = frame.rect;
-                if frame.collapsed {
-                    let count = self.net.objects[frame.object.0 as usize].count;
-                    for (card, _) in diagram::rings::cards(rect, count).cards {
-                        rect = rect.union(card);
-                    }
-                    bounds = bounds.union(rect);
-                } else {
-                    bounds.extend_with(rect.center_bottom() + Vec2::new(0.0, 20.0));
-                }
+                let under = if frame.collapsed { 0.0 } else { 20.0 };
+                bounds.extend_with(frame.rect.center_bottom() + Vec2::new(0.0, under));
             }
         }
         if self.net.view != petri_core::View::Net {
@@ -459,7 +451,7 @@ impl App {
             );
             self.draw_crossings(painter, tf, &lines, &palette);
             self.draw_ports(painter, tf, &links.ports, &palette, Some(&mut texts));
-            self.draw_gaps(painter, tf, &palette);
+            self.draw_gaps(painter, tf, &palette, Some(&mut texts));
             self.draw_nodes(painter, tf, None, &palette);
             let labels = self.draw_labels(painter, tf, &paths, &palette, Some(&mut texts));
             self.draw_arc_colours(painter, tf, &paths, &labels, &palette);

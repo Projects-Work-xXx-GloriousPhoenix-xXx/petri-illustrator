@@ -2,59 +2,65 @@
 
 use super::{Palette, Transform};
 use crate::app::App;
-use crate::diagram::{Frame, Selection, rings};
+use crate::diagram::rings;
 use crate::export::{Anchor, Text};
+use crate::geometry::PLACE_RADIUS;
+use crate::i18n::trf;
 use crate::links::Hopped;
+use crate::net_copies::edge;
 use eframe::egui;
 use eframe::egui::{Align2, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use petri_core::PlaceId;
+use petri_core::{ObjectId, PlaceId};
 
-/// The dots for the copies not drawn.
-const DOT: f32 = 2.4;
+/// The radius of the dots for the copies not drawn.
+const DOT: f32 = 1.8;
 
 impl App {
-    /// Around the box of an object whose copies follow each other in a ring, the cards of the
-    /// others and dots between them. Returns whether it is one.
+    /// In the box of a folded object whose copies follow each other in a ring, under its name at
+    /// `name`: the first copies and the last, as cards of one size.
     pub(super) fn draw_ring_cards(
         &self,
         painter: &egui::Painter,
         tf: Transform,
-        frame: &Frame,
+        object: ObjectId,
+        name: Pos2,
         palette: &Palette,
         mut texts: Option<&mut Vec<Text>>,
-    ) -> bool {
-        if !rings::in_ring(&self.net, frame.object) {
-            return false;
-        }
-        let color = if self.is_selected(Selection::Object(frame.object)) {
-            palette.accent
-        } else {
-            palette.ink
+    ) {
+        let Some(ring) = rings::cards(&self.net, object, name) else {
+            return;
         };
-        let ring = rings::cards(frame.rect, self.net.objects[frame.object.0 as usize].count);
+        let ink = Stroke::new(1.2, palette.ink);
         for (rect, number) in ring.cards {
             painter.rect(
                 Rect::from_min_max(tf.to_screen(rect.min), tf.to_screen(rect.max)),
-                tf.scale(6.0),
-                palette.node_fill,
-                Stroke::new(1.2, color),
+                tf.scale(4.0),
+                palette.background,
+                ink,
                 StrokeKind::Inside,
             );
             let at = tf.to_screen(rect.center());
-            if let Some(texts) = texts.as_deref_mut() {
-                let at = at + Vec2::new(0.0, 4.0);
-                let mut text = Text::new(at, number.to_string(), 11.5, Anchor::Middle);
-                text.color = palette.weak;
-                texts.push(text);
-            } else {
-                let font = FontId::proportional(tf.scale(11.5).clamp(6.0, 25.0));
-                painter.text(at, Align2::CENTER_CENTER, number, font, palette.weak);
+            let number = number.to_string();
+            write(
+                painter,
+                tf,
+                at,
+                &number,
+                10.5,
+                palette.ink,
+                texts.as_deref_mut(),
+            );
+        }
+        for way in ring.arrows {
+            let way: Vec<Pos2> = way.into_iter().map(|p| tf.to_screen(p)).collect();
+            if let [.., before, end] = way[..] {
+                arrow(painter, tf, [before, end], palette.ink);
             }
+            painter.line(way, ink);
         }
         for dot in ring.dots {
-            painter.circle_filled(tf.to_screen(dot), tf.scale(DOT), color);
+            painter.circle_filled(tf.to_screen(dot), tf.scale(DOT), palette.ink);
         }
-        true
     }
 
     /// On the line that leads to the next copy, an arrow at its end and the order of the copies
@@ -76,14 +82,7 @@ impl App {
             return;
         };
         let color = self.link_stroke(reference, palette).color;
-        let (along, side) = ((end - before).normalized(), tf.scale(4.0));
-        let base = end - along * tf.scale(9.0);
-        let across = along.rot90() * side;
-        painter.add(Shape::convex_polygon(
-            vec![end, base + across, base - across],
-            color,
-            Stroke::NONE,
-        ));
+        arrow(painter, tf, [before, end], color);
         // On its longest part, where it is under the frame.
         let Some(part) = (points.windows(2))
             .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
@@ -101,21 +100,101 @@ impl App {
         }
     }
 
-    /// Dots where copies are left out in the view of the net.
-    pub(super) fn draw_gaps(&self, painter: &egui::Painter, tf: Transform, palette: &Palette) {
+    /// Where copies are left out in the view of the net, a box that says which.
+    pub(super) fn draw_gaps(
+        &self,
+        painter: &egui::Painter,
+        tf: Transform,
+        palette: &Palette,
+        mut texts: Option<&mut Vec<Text>>,
+    ) {
+        const HALF: Vec2 = Vec2::new(70.0, 20.0);
         let Some(from) = self.copies_from.as_ref() else {
             return;
         };
-        for [a, b] in &from.gaps {
+        for gap in &from.gaps {
+            let [a, b] = gap.ends;
             if !a.exists(&self.net) || !b.exists(&self.net) {
                 continue;
             }
             let (a, b) = (a.position(&self.net), b.position(&self.net));
-            let way = (b - a).normalized() * 18.0;
-            for k in [-1.0, 0.0, 1.0] {
-                let at = a.lerp(b, 0.5) + way * k;
-                painter.circle_filled(tf.to_screen(at), tf.scale(4.0), palette.ink);
+            let middle = a.lerp(b, 0.5);
+            let label = trf!(
+                "copies {from} … {to}",
+                from = gap.copies[0],
+                to = gap.copies[1]
+            );
+            let r = Rect::from_center_size(middle, HALF * 2.0);
+            let corners = [
+                r.left_top(),
+                r.right_top(),
+                r.right_bottom(),
+                r.left_bottom(),
+                r.left_top(),
+            ]
+            .map(|p| tf.to_screen(p));
+            let dashed = Stroke::new(1.2, palette.ink);
+            painter.extend(Shape::dashed_line(&corners, dashed, 5.0, 4.0));
+            if gap.ring {
+                let ink = Stroke::new(1.5, palette.ink);
+                for (from, to, room) in [
+                    (a, edge(middle, HALF, a), [PLACE_RADIUS, 0.0]),
+                    (edge(middle, HALF, b), b, [0.0, PLACE_RADIUS]),
+                ] {
+                    let along = to - from;
+                    // Too near each other for a line.
+                    if along.length() < room[0] + room[1] + 10.0 {
+                        continue;
+                    }
+                    let way = along.normalized();
+                    let ends = [from + way * room[0], to - way * room[1]].map(|p| tf.to_screen(p));
+                    painter.line_segment(ends, ink);
+                    arrow(painter, tf, ends, palette.ink);
+                }
             }
+            let at = tf.to_screen(middle);
+            write(
+                painter,
+                tf,
+                at,
+                &label,
+                12.0,
+                palette.ink,
+                texts.as_deref_mut(),
+            );
         }
+    }
+}
+
+/// The head of an arrow at the second of `ends`, on the screen.
+fn arrow(painter: &egui::Painter, tf: Transform, [from, to]: [Pos2; 2], color: egui::Color32) {
+    let along = (to - from).normalized();
+    let base = to - along * tf.scale(9.0);
+    let across = along.rot90() * tf.scale(4.0);
+    painter.add(Shape::convex_polygon(
+        vec![to, base + across, base - across],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+/// `text` in the middle of `at`, on the screen; for a picture into `texts`.
+fn write(
+    painter: &egui::Painter,
+    tf: Transform,
+    at: Pos2,
+    text: &str,
+    size: f32,
+    color: egui::Color32,
+    texts: Option<&mut Vec<Text>>,
+) {
+    if let Some(texts) = texts {
+        let at = at + Vec2::new(0.0, size * 0.35);
+        let mut text = Text::new(at, text.to_owned(), size, Anchor::Middle);
+        text.color = color;
+        texts.push(text);
+    } else {
+        let font = FontId::proportional(tf.scale(size).clamp(5.0, 2.2 * size));
+        painter.text(at, Align2::CENTER_CENTER, text, font, color);
     }
 }
