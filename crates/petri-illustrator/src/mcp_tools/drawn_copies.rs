@@ -13,7 +13,7 @@ use crate::diagram::{self, Node};
 use crate::net_copies::{Origin, Origins, drawn, kept};
 
 /// What `update` may change of one copy.
-const OF_COPY: [&str; 10] = [
+const OF_COPY: [&str; 11] = [
     "op",
     "item",
     "name",
@@ -23,6 +23,7 @@ const OF_COPY: [&str; 10] = [
     "orientation",
     "bends",
     "color",
+    "fill",
     "order",
 ];
 
@@ -295,6 +296,7 @@ pub(super) fn describe(net: &Net, model: &mut Value) {
         let at = n.position(&shown);
         let mut v = json!({ "id": id(kind, o), "name": name, "x": at.x, "y": at.y });
         super::reading::describe_label(&shown, n, &mut v);
+        super::reading::describe_color(&shown, n, &mut v);
         v
     };
     for (i, (p, &o)) in shown.places.iter().zip(&from.places).enumerate() {
@@ -322,4 +324,5 @@ pub(super) fn describe(net: &Net, model: &mut Value) {
         model["crossings"] =
             super::reading::describe_crossings(&shown, |line| id('a', from.arcs[line]));
     }
+    super::reading::describe_all_crossings(&shown, |line| id('a', from.arcs[line]), model);
 }

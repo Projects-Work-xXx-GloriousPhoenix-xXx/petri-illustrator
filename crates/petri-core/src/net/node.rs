@@ -2,7 +2,7 @@
 
 use super::colours::ColourValues;
 use super::object::ObjectId;
-use super::view::{LabelPosition, Layouts, LinkLine, Orientation, View};
+use super::view::{LabelPosition, Layouts, LinkLine, NodeColors, Orientation, View};
 use crate::TransitionSymbols;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -54,6 +54,9 @@ pub struct Place {
     /// For a reference place: how its link is drawn.
     #[serde(default, skip_serializing_if = "LinkLine::is_empty")]
     pub line: LinkLine,
+    /// Its colours in the drawing, in every view. The firing rules do not use them.
+    #[serde(default, skip_serializing_if = "NodeColors::is_empty")]
+    pub color: NodeColors,
     /// In an instance of a template: which node of the template this is. Nodes with the same
     /// role, in objects with the same role (see [`PetriObject::role`](crate::PetriObject::role)), in instances of one
     /// template correspond.
@@ -194,6 +197,9 @@ pub struct Transition {
     /// otherwise (see [`Transition::turn`]).
     #[serde(default)]
     pub orientation: Orientation,
+    /// Its colours in the drawing, in every view. The firing rules do not use them.
+    #[serde(default, skip_serializing_if = "NodeColors::is_empty")]
+    pub color: NodeColors,
     /// How long a firing takes.
     #[serde(default)]
     pub delay: Delay,

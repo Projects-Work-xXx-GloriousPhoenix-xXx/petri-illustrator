@@ -233,6 +233,10 @@ fn looks(net: &Net, nodes: &[Node], counts: &[usize]) -> Vec<CopyLook> {
             Node::Transition(t) => (net.transitions[t.0 as usize].layouts.net_label)
                 .unwrap_or(net.transitions[t.0 as usize].label),
         };
+        let color = |n: Node| match n {
+            Node::Place(p) => net.places[p.0 as usize].color,
+            Node::Transition(t) => net.transitions[t.0 as usize].color,
+        };
         for k in 0..count {
             let own = layouts.copies.get(k).cloned().unwrap_or_default();
             looks.push(CopyLook {
@@ -240,6 +244,8 @@ fn looks(net: &Net, nodes: &[Node], counts: &[usize]) -> Vec<CopyLook> {
                 label: own.label.or(Some(label(node))),
                 turn: own.turn.or(turn),
                 name: own.name,
+                // The object left has the colour of the first.
+                color: own.color.or(color(node).unlike(color(nodes[0]))),
             });
         }
     }

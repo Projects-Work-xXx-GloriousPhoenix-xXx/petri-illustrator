@@ -41,6 +41,20 @@ pub(crate) struct Port {
     pub(crate) outward: Vec2,
 }
 
+impl Port {
+    /// Where on `rect`, the box of its object, it is.
+    pub(crate) fn spot(&self, rect: Rect) -> PortSpot {
+        let side = [Side::Left, Side::Right, Side::Top, Side::Bottom]
+            .into_iter()
+            .find(|&s| outward(s) == self.outward)
+            .unwrap_or(Side::Left);
+        PortSpot {
+            side,
+            along: across(side, self.at) - across(side, rect.center()),
+        }
+    }
+}
+
 /// The line of a reference place's link.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Line {

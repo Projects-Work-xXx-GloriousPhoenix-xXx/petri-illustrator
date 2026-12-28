@@ -110,6 +110,45 @@ pub struct CopyLook {
     /// What it is called there; the node's name with the number of the copy if none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Its colours there, those that are not the node's.
+    #[serde(default, skip_serializing_if = "NodeColors::is_empty")]
+    pub color: NodeColors,
+}
+
+/// The colours a place or a transition is drawn in; the usual ones where `None`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct NodeColors {
+    /// Of its outline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Rgb>,
+    /// Of what is inside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Rgb>,
+}
+
+impl NodeColors {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// These, and those of `other` where there is none.
+    #[must_use]
+    pub fn or(self, other: Self) -> Self {
+        Self {
+            outline: self.outline.or(other.outline),
+            fill: self.fill.or(other.fill),
+        }
+    }
+
+    /// Those that differ from the ones of `other`.
+    #[must_use]
+    pub fn unlike(self, other: Self) -> Self {
+        Self {
+            outline: self.outline.filter(|_| self.outline != other.outline),
+            fill: self.fill.filter(|_| self.fill != other.fill),
+        }
+    }
 }
 
 impl Layouts {

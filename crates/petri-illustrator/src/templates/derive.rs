@@ -259,6 +259,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 place.tokens_symbol.clone_from(&from.tokens_symbol);
                 place.shared = from.shared;
                 place.label = from.label;
+                place.color = from.color;
                 place.reference = reference;
                 place.position = [at.x, at.y];
             }
@@ -268,6 +269,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 transition.name.clone_from(&from.name);
                 transition.priority = from.priority;
                 transition.label = from.label;
+                transition.color = from.color;
                 let bar = turn.orientation(from.orientation);
                 if created.contains(&Node::Transition(t)) {
                     transition.orientation = bar;

@@ -319,7 +319,11 @@ impl App {
             } else {
                 palette.node_fill
             };
-            painter.circle(at, r, fill, Stroke::new(1.3, palette.ink));
+            // In the colours of its place, as that is drawn.
+            let own = self.net.place_color(port.place);
+            let fill = own.fill.map_or(fill, crate::colors_ui::shown);
+            let edge = own.outline.map_or(palette.ink, crate::colors_ui::shown);
+            painter.circle(at, r, fill, Stroke::new(1.3, edge));
             // Coloured as the links, apart from the object's name; grey in a figure.
             let ink = if self.textbook {
                 Color32::from_gray(0x60)

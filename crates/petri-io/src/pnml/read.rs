@@ -8,7 +8,7 @@ use petri_core::{
     Delay, Net, ObjectId, Orientation, PlaceId, Quantity, TransitionId, TransitionSymbols,
 };
 use std::collections::HashMap;
-use values::{add_missing_symbols, read_arc, read_delay, symbol_name};
+use values::{add_missing_symbols, node_colors, read_arc, read_delay, symbol_name};
 
 pub(super) type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
 
@@ -220,6 +220,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.object = object_of(*node);
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         p.layouts = layouts_of(*node);
+        p.color = node_colors(*node);
         p.tokens_symbol = symbol_name(*node, "initialMarkingParameter");
         p.coloured = tool_value(*node, OURS, "coloured")
             .and_then(|v| serde_json::from_str(&v).ok())
@@ -262,6 +263,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.object = object_of(*node);
         p.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         p.layouts = layouts_of(*node);
+        p.color = node_colors(*node);
         if let Some(label) = tool_value(*node, OURS, "label").and_then(|v| kebab(&v)) {
             p.label = label;
         }
@@ -336,6 +338,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         t.object = object_of(*node);
         t.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
         t.layouts = layouts_of(*node);
+        t.color = node_colors(*node);
         transition_ids.insert(id, transition);
     }
 

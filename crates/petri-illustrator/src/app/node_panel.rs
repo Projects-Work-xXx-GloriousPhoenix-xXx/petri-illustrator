@@ -151,6 +151,7 @@ impl App {
                     ui.end_row();
                 });
                 self.node_position(ui, Node::Place(id));
+                self.node_color(ui, &[Node::Place(id)]);
                 self.node_arc_colors(ui, Node::Place(id));
                 self.node_link_colors(ui, id);
                 ui.add_space(6.0);
@@ -280,6 +281,7 @@ impl App {
                     ui.end_row();
                 });
                 self.node_position(ui, Node::Transition(id));
+                self.node_color(ui, &[Node::Transition(id)]);
                 self.node_arc_colors(ui, Node::Transition(id));
                 ui.add_space(6.0);
                 can_draw && ui.button(tr("Delete transition")).clicked()

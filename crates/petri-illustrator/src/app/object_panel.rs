@@ -191,6 +191,7 @@ impl App {
             view_label_picker(ui, view, &mut place.label, &mut place.layouts);
             ui.end_row();
         });
+        self.node_color(ui, &[Node::Place(id)]);
         self.node_arc_colors(ui, Node::Place(id));
         self.node_link_colors(ui, id);
         ui.label(

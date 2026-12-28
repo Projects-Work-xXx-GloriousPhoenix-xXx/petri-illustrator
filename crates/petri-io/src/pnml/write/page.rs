@@ -132,6 +132,8 @@ pub(super) fn write_page(
                 .then(|| format!("<label>{}</label>", kebab_name(&t.label))),
             (t.orientation != Orientation::Vertical)
                 .then(|| format!("<orientation>{}</orientation>", kebab_name(&t.orientation))),
+            t.color.outline.map(|c| format!("<color>{c}</color>")),
+            t.color.fill.map(|c| format!("<fill>{c}</fill>")),
             t.channels.map(|c| format!("<channels>{c}</channels>")),
             t.role.map(|r| format!("<role>{r}</role>")),
             layouts_extra(&t.layouts),
@@ -266,6 +268,8 @@ fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ou
     let extras = [
         (place.label != LabelPosition::Auto)
             .then(|| format!("<label>{}</label>", kebab_name(&place.label))),
+        (place.color.outline).map(|c| format!("<color>{c}</color>")),
+        (place.color.fill).map(|c| format!("<fill>{c}</fill>")),
         place.role.map(|r| format!("<role>{r}</role>")),
         layouts_extra(&place.layouts),
         // Places in it by their number, as in the ids `p…` of this file.

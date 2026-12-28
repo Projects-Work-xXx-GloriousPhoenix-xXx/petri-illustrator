@@ -3,7 +3,7 @@
 use super::{in_objects, in_view, layouts, layouts_mut, offset, show};
 use crate::diagram;
 use crate::diagram::Node;
-use eframe::egui::{Rect, Vec2};
+use eframe::egui::{Pos2, Rect, Vec2};
 use petri_core::{Net, ObjectId, View};
 use std::collections::HashMap;
 
@@ -117,6 +117,63 @@ pub(super) fn shift_objects(net: &mut Net, o: ObjectId, by: Vec2) {
     net.objects[o.0 as usize].folded_offset = Some([folded.x, folded.y]);
 }
 
+/// Where the box of an object is in the folded view, by the layouts kept: the middle of its nodes,
+/// and the middle of the box, on the grid.
+type Middles = (Pos2, Pos2);
+
+/// The boxes, in the folded view, of the objects that have a place of their own there.
+pub(super) fn boxes(net: &Net) -> HashMap<ObjectId, Middles> {
+    let placed = |o: ObjectId| {
+        let object = &net.objects[o.0 as usize];
+        object.parent.is_none() && object.folded_offset.is_some()
+    };
+    if !net.objects.iter().any(|o| o.folded_offset.is_some()) {
+        return HashMap::new();
+    }
+    // Only the nodes known in the view of the objects tell where a box was.
+    let known = |n: Node| layouts(net, n).objects.is_some();
+    let mut folded = net.clone();
+    super::load(&mut folded, View::Folded);
+    (diagram::frames(&folded).into_iter())
+        .filter(|f| placed(f.object))
+        .filter_map(|f| {
+            let nodes = inside(net, f.object);
+            nodes.iter().any(|&n| known(n)).then(|| {
+                let mut area = Rect::NOTHING;
+                for n in nodes.into_iter().filter(|&n| known(n)) {
+                    area = area.union(n.shape(&folded).bounds());
+                }
+                (f.object, (area.center(), f.rect.center()))
+            })
+        })
+        .collect()
+}
+
+/// Puts the boxes back where they were `before` the nodes moved in the view of the objects: each
+/// view keeps its own layout.
+pub(super) fn keep_boxes(net: &mut Net, before: &HashMap<ObjectId, Middles>) {
+    if before.is_empty() {
+        return;
+    }
+    // The nodes first, exactly; then a box around others inside it, which lie on the grid.
+    for on_grid in [false, true] {
+        for (o, now) in boxes(net) {
+            let Some(was) = before.get(&o) else {
+                continue;
+            };
+            let by = if on_grid {
+                was.1 - now.1
+            } else {
+                was.0 - now.0
+            };
+            if by.length() > 0.01 {
+                let at = offset(net, o) + by;
+                net.objects[o.0 as usize].folded_offset = Some([at.x, at.y]);
+            }
+        }
+    }
+}
+
 /// Least space between the boxes or frames of objects.
 pub(super) const GAP: f32 = 20.0;
 
@@ -174,11 +231,6 @@ pub(crate) fn settle(net: &mut Net, fresh: &[ObjectId]) {
             for n in inside(net, o) {
                 let at = n.position(net) + by;
                 n.set_position(net, at);
-            }
-            if !folded {
-                // Its box stays where it is in the folded view.
-                let at = offset(net, o) - by;
-                net.objects[o.0 as usize].folded_offset = Some([at.x, at.y]);
             }
             rect = rect.translate(by);
         }
@@ -303,13 +355,7 @@ pub(crate) fn make_room(net: &mut Net, before: &Net) -> Vec<ObjectId> {
             n.set_position(&mut open, at);
             by.insert(n, d);
         }
-        if let Some(o) = *o {
-            // Its box stays where it is in the folded view.
-            if let Some(at) = &mut open.objects[o.0 as usize].folded_offset {
-                *at = [at[0] - d.x, at[1] - d.y];
-            }
-            moved.push(o);
-        }
+        moved.extend(*o);
     }
     // The bends of a line go with its ends, or go away if these went different ways.
     for (a, b) in diagram::links(&open).collect::<Vec<_>>() {

@@ -82,7 +82,7 @@ the more preferred colour first), and its output arcs with `any_colour` put toke
 colour. A resource that is not told apart (a free machine) stays plain. Such a transition may \
 have a delay and a priority of its own for a colour (`by_colour`); its channels are for all \
 colours together. A test arc (information, hold, inhibitor, dynamic-priority) of any colour \
-counts all tokens of the place. The `color` of an arc is only how its line is drawn and has \
+counts all tokens of the place. The `color` of a node or an arc is only how it is drawn and has \
 nothing to do with tokens. PetriObjModelPaint has no coloured tokens: use them when the task \
 tells kinds apart and the user did not ask for a model for that program.
 
@@ -109,6 +109,9 @@ for two, y-60 and y+60), and the same stage of every branch in the same column.\
 arrivals) goes on that transition's row, beyond it (right of it, or left of it at the start), \
 never between the branches.\n\
 - Like parts alike: repeated branches or objects get the same shape and spacing.\n\
+- No needless crossings: get_model lists `lines_cross` of the view shown. In the folded view \
+move the ports first (update a reference place, line: {from, to}): the side facing the other \
+box, in the order of the boxes they lead to; then the boxes; then bend the lines.\n\
 {\"op\":\"arrange\"} lays the net out by its arcs (give `items` to arrange only part of it), \
 but not always symmetrically: look at it with render_model and straighten it by these rules. \
 Check your work with validate_model, simulate_model (statistics of a timed run) and \

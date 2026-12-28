@@ -282,6 +282,35 @@ fn a_name_is_placed_in_the_template_but_by_each_node_in_the_net() {
 }
 
 #[test]
+fn a_node_painted_in_an_instance_is_painted_in_every_one() {
+    let (mut net, cashier, _, _) = bank();
+    let (index, _) = from_object(&mut net, cashier).unwrap();
+    let second = place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+    let mine = Node::Transition(serve_of(&net, cashier));
+    let other = Node::Transition(serve_of(&net, second));
+    let before = net.clone();
+    let red = petri_core::NodeColors {
+        outline: None,
+        fill: Some(petri_core::Rgb([200, 0, 0])),
+    };
+    *mine.color_mut(&mut net) = red;
+    assert!(adopt_arcs(&mut net, &before));
+    derive_all(&mut net);
+    assert_eq!((mine.color(&net), other.color(&net)), (red, red));
+
+    // What a reference has no colour for is drawn in that of its place.
+    let i = (0..net.places.len()).find(|&i| net.places[i].reference.is_some());
+    let input = diagram::place_id(i.unwrap());
+    let place = net.resolve(input);
+    net.places[place.0 as usize].color = red;
+    assert_eq!(net.place_color(input), red);
+    let blue = Some(petri_core::Rgb([0, 0, 200]));
+    net.places[input.0 as usize].color.outline = blue;
+    let drawn = net.place_color(input);
+    assert_eq!((drawn.outline, drawn.fill), (blue, red.fill));
+}
+
+#[test]
 fn an_edit_of_an_instance_itself_is_undone() {
     let (mut net, cashier, ..) = bank();
     from_object(&mut net, cashier).unwrap();

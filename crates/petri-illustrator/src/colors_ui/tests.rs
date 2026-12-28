@@ -88,3 +88,52 @@ fn links_keep_their_colour_when_they_lead_elsewhere() {
     net.view = View::Net;
     assert!(links_at(&net, p[0]).is_empty());
 }
+
+#[test]
+fn the_nodes_selected_are_painted_together() {
+    use crate::diagram;
+    let mut app = crate::app::App::default();
+    let p = diagram::add_place(&mut app.net, egui::Pos2::ZERO);
+    let t = diagram::add_transition(&mut app.net, egui::Pos2::new(100.0, 0.0));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut frame = |events: Vec<egui::Event>| {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.node_color(ui, &[p, t]));
+        output.textures_delta.clear();
+        output
+    };
+    // The button of the colour, then a colour of its window.
+    let grey = GREYS[1].to_string();
+    for name in ["Default", grey.as_str()] {
+        frame(Vec::new());
+        let output = frame(Vec::new());
+        let update = output.platform_output.accesskit_update.unwrap();
+        // The topmost of that name.
+        let r = (update.nodes.iter())
+            .filter(|(_, node)| node.label() == Some(name))
+            .filter_map(|(_, node)| node.bounds())
+            .min_by(|a, b| a.y0.total_cmp(&b.y0))
+            .unwrap();
+        #[expect(clippy::cast_possible_truncation, reason = "a place in the window")]
+        let pos = egui::Pos2::new(((r.x0 + r.x1) / 2.0) as f32, ((r.y0 + r.y1) / 2.0) as f32);
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+    }
+    // The first button is that of the outline: the fill stays.
+    let painted = petri_core::NodeColors {
+        outline: Some(GREYS[1]),
+        fill: None,
+    };
+    assert_eq!([p.color(&app.net), t.color(&app.net)], [painted; 2]);
+}

@@ -278,7 +278,9 @@ fn write_text(out: &mut String, text: &Text, textbook: bool) {
     }
 }
 
-/// Each row of the text at its baseline, in the size and colour it was laid out with.
+/// Each row of the text at its baseline, in the size and colour it was laid out with. It is held
+/// by its middle: a viewer's font is seldom as wide as the one measured here, and a number has to
+/// stay in the middle of its circle.
 fn write_galley(out: &mut String, text: &TextShape, light: bool) {
     let job = &text.galley.job;
     let format = job.sections.first().map(|s| &s.format);
@@ -290,15 +292,17 @@ fn write_galley(out: &mut String, text: &TextShape, light: bool) {
             .unwrap_or(text.fallback_color)
     });
     for placed in &text.galley.rows {
-        let Some(first) = placed.row.glyphs.first() else {
+        let (Some(first), Some(last)) = (placed.row.glyphs.first(), placed.row.glyphs.last())
+        else {
             continue;
         };
         let line: String = placed.row.glyphs.iter().map(|g| g.chr).collect();
         let at = text.pos + placed.pos.to_vec2() + first.pos.to_vec2();
+        let half = (last.pos.x + last.advance_width - first.pos.x) / 2.0;
         out.push_str(&format!(
             "<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{size}\" font-weight=\"{}\"{} \
-             xml:space=\"preserve\">{}</text>\n",
-            at.x,
+             text-anchor=\"middle\" xml:space=\"preserve\">{}</text>\n",
+            at.x + half,
             at.y,
             if light { "300" } else { "normal" },
             paint("fill", color),

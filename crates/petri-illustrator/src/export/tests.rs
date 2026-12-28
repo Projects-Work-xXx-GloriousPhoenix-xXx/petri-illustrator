@@ -307,3 +307,25 @@ fn the_picture_of_the_net_has_the_bends_of_its_view() {
     net.view = petri_core::View::Net;
     assert_eq!(fused(&net).arcs[0].bends.objects, [[-50.0, 40.0]]);
 }
+
+/// A viewer's font may be wider than the one measured: a number is held by its middle.
+#[test]
+fn the_number_of_a_dynamic_priority_is_in_the_middle_of_its_circle() {
+    let svg = in_frame(|ctx| {
+        let mut document = Net::new("N");
+        let p = add_place(&mut document, Pos2::new(0.0, 0.0));
+        let t = add_transition(&mut document, Pos2::new(200.0, 0.0));
+        connect(&mut document, p, t, "dynamic-priority");
+        document.arcs[0].weight = -5;
+        let pictures = App::default().draw_pictures(ctx, &document, &Settings::default(), None);
+        pictures[0].svg(None)
+    });
+    let of = |line: &str, field: &str| -> f32 {
+        let from = line.split_once(&format!(" {field}=\"")).unwrap().1;
+        from.split_once('"').unwrap().0.parse().unwrap()
+    };
+    let lines: Vec<&str> = svg.lines().collect();
+    let at = (lines.iter().position(|l| l.contains("−5</text>"))).unwrap();
+    assert!(lines[at].contains("text-anchor=\"middle\""));
+    assert!((of(lines[at], "x") - of(lines[at - 1], "cx")).abs() < 0.5);
+}

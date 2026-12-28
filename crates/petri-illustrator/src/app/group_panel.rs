@@ -44,6 +44,13 @@ impl App {
             })
             .weak(),
         );
+        let nodes: Vec<Node> = (self.selection.iter())
+            .filter_map(|s| match *s {
+                Selection::Node(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        self.node_color(ui, &nodes);
         if arcs > 0 {
             let arcs: Vec<usize> = (self.selection.iter())
                 .filter_map(|s| match *s {

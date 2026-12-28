@@ -175,6 +175,34 @@ fn node_in_template(net: &Net, instance: ObjectId, n: Node) -> Option<(usize, No
     None
 }
 
+/// Colours of an instance's nodes changed since `before` go to the templates they are drawn in;
+/// `derive` brings them to all the instances.
+fn adopt_colors(net: &mut Net, before: &Net) -> bool {
+    if net.places.len() != before.places.len() || net.transitions.len() != before.transitions.len()
+    {
+        return false;
+    }
+    let mut changed = false;
+    let all: Vec<Node> = diagram::nodes(net).collect();
+    for n in all {
+        let color = n.color(net);
+        if color == n.color(before) || n.object(net) != n.object(before) {
+            continue;
+        }
+        let Some(object) = n.object(net).and_then(|o| instance_root(net, o)) else {
+            continue;
+        };
+        if net.objects[object.0 as usize].template != before.objects[object.0 as usize].template {
+            continue;
+        }
+        if let Some((t, s)) = node_in_template(net, object, n) {
+            *s.color_mut(&mut net.templates[t].net) = color;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Bends, colours and orders of an instance's arcs changed since `before` go to its template, and from
 /// there to all its instances; the view of the net has bends of its own. Returns whether a
 /// template changed.
@@ -185,7 +213,7 @@ pub(crate) fn adopt_arcs(net: &mut Net, before: &Net) -> bool {
     {
         return false;
     }
-    let mut changed = false;
+    let mut changed = adopt_colors(net, before);
     for i in 0..net.arcs.len() {
         let (arc, old) = (&net.arcs[i], &before.arcs[i]);
         let bent = net.view != petri_core::View::Net && arc.bends.objects != old.bends.objects;

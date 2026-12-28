@@ -67,6 +67,48 @@ fn a_node_moved_apart_in_the_folded_view_moves_in_the_view_of_the_objects() {
     assert_eq!(queue.position(&net), Pos2::new(0.0, 60.0));
 }
 
+/// What is moved in the view of the objects, a whole object or a node of it, leaves the boxes of
+/// the folded view where they are; put back, nothing has changed.
+#[test]
+fn what_moves_among_the_objects_leaves_the_folded_boxes() {
+    let (mut net, queue, serve, input, server) = model();
+    make_object(&mut net, &[queue]);
+    show(&mut net, View::Net);
+    show(&mut net, View::Folded);
+    show(&mut net, View::Objects);
+    let boxes = |net: &Net| -> Vec<Rect> {
+        let folded = in_view(net, View::Folded);
+        diagram::frames(&folded).iter().map(|f| f.rect).collect()
+    };
+    let (start, before) = (net.clone(), boxes(&net));
+    let shift = |net: &mut Net, nodes: &[Node], by: Vec2| {
+        for n in nodes {
+            let at = n.position(net);
+            n.set_position(net, at + by);
+        }
+    };
+    let whole = diagram::nodes_within(&net, server);
+    for (nodes, by) in [
+        (whole, Vec2::new(-280.0, 140.0)),
+        (vec![serve], Vec2::new(60.0, -20.0)),
+        (vec![input, queue], Vec2::new(-130.0, 70.0)),
+    ] {
+        shift(&mut net, &nodes, by);
+        assert_eq!(boxes(&net), before, "{nodes:?}");
+        // Seen, and moved on.
+        show(&mut net, View::Folded);
+        show(&mut net, View::Net);
+        show(&mut net, View::Objects);
+        assert_eq!(boxes(&net), before, "{nodes:?}");
+        shift(&mut net, &nodes, -by);
+        assert_eq!(
+            super::whichever_shown(&net),
+            super::whichever_shown(&start),
+            "{nodes:?} put back"
+        );
+    }
+}
+
 #[test]
 fn an_object_made_after_folding_goes_beside_its_like_and_boxes_stay_apart() {
     let mut net = Net::new("late");

@@ -140,6 +140,7 @@ pub(crate) fn drawn(model: &Net) -> Option<(Net, Origins)> {
         place.name = (look.name).unwrap_or_else(|| usual_name(&place.name, o.copy));
         place.position = look.at.unwrap_or(spots.0[i]);
         place.layouts.net_label = look.label.or(place.layouts.net_label);
+        place.color = look.color.or(place.color);
     }
     for (i, o) in from.transitions.iter().enumerate() {
         if o.single() {
@@ -152,6 +153,7 @@ pub(crate) fn drawn(model: &Net) -> Option<(Net, Origins)> {
         transition.name = (look.name).unwrap_or_else(|| usual_name(&transition.name, o.copy));
         transition.position = look.at.unwrap_or(spots.1[i]);
         transition.layouts.net_label = look.label.or(transition.layouts.net_label);
+        transition.color = look.color.or(transition.color);
         let usual = transition.orientation;
         transition.layouts.net_turn =
             (look.turn.or(transition.layouts.net_turn)).filter(|turn| *turn != usual);

@@ -83,6 +83,19 @@ pub(super) fn read_delay(node: Node<'_, '_>, name: &str, warnings: &mut Vec<Stri
     }
 }
 
+/// The colour an element says in `tag`, if it has one of its own.
+fn color_of(node: Node<'_, '_>, tag: &str) -> Option<petri_core::Rgb> {
+    tool_value(node, OURS, tag).and_then(|v| v.parse().ok())
+}
+
+/// The colours a place or a transition is drawn in.
+pub(super) fn node_colors(node: Node<'_, '_>) -> petri_core::NodeColors {
+    petri_core::NodeColors {
+        outline: color_of(node, "color"),
+        fill: color_of(node, "fill"),
+    }
+}
+
 pub(super) fn read_arc(
     node: Node<'_, '_>,
     places: &HashMap<&str, PlaceId>,
@@ -111,7 +124,7 @@ pub(super) fn read_arc(
     let colours: petri_core::ArcColours = tool_value(node, OURS, "colours")
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
-    let color = tool_value(node, OURS, "color").and_then(|v| v.parse().ok());
+    let color = color_of(node, "color");
     let order = (tool_value(node, OURS, "order"))
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or_default();

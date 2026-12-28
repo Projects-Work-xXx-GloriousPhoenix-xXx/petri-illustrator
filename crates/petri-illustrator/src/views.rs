@@ -12,7 +12,7 @@ use crate::diagram;
 use crate::diagram::Node;
 use eframe::egui::{Pos2, Vec2};
 use petri_core::{Layouts, Net, ObjectId, View};
-use settle::{fresh, guess, shift_objects};
+use settle::{boxes, fresh, guess, keep_boxes, shift_objects};
 use std::collections::HashMap;
 
 pub(crate) use settle::{frames_and_nodes, make_room, mend_folded, overlaps, settle, settle_views};
@@ -215,10 +215,16 @@ fn store(net: &mut Net) {
     let view = net.view;
     let all: Vec<Node> = diagram::nodes(net).collect();
     if view != View::Folded {
+        let before = if view == View::Objects {
+            boxes(net)
+        } else {
+            HashMap::new()
+        };
         for n in all {
             let at = n.position(net);
             layouts_mut(net, n).set(view, Some([at.x, at.y]));
         }
+        keep_boxes(net, &before);
         return;
     }
     // Folded: what each object did as a whole goes into its offset; a node moved apart from the
