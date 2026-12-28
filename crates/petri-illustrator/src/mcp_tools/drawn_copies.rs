@@ -322,4 +322,5 @@ pub(super) fn describe(net: &Net, model: &mut Value) {
         model["crossings"] =
             super::reading::describe_crossings(&shown, |line| id('a', from.arcs[line]));
     }
+    super::reading::describe_all_crossings(&shown, |line| id('a', from.arcs[line]), model);
 }

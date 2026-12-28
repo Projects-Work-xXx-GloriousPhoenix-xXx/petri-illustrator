@@ -140,6 +140,7 @@ fn describe(net: &Net) -> Value {
         })
         .collect();
     let frames = diagram::frames(net);
+    let links = crate::links::drawing(net, &frames);
     let objects: Vec<Value> = net
         .objects
         .iter()
@@ -170,6 +171,7 @@ fn describe(net: &Net) -> Value {
             if let Some(f) = (frames.iter()).find(|f| f.object.0 as usize == i && f.collapsed) {
                 let (at, size) = (f.rect.min, f.rect.size());
                 v["box"] = json!({ "left": at.x, "top": at.y, "width": size.x, "height": size.y });
+                v["ports"] = describe_ports(&links, f);
             }
             v
         })
@@ -189,7 +191,60 @@ fn describe(net: &Net) -> Value {
     if !net.crossings.is_empty() {
         model["crossings"] = describe_crossings(net, |line| format!("a{line}"));
     }
+    describe_all_crossings(net, |line| format!("a{line}"), &mut model);
     model
+}
+
+/// Where the lines of links end at the box of a folded object, whoever chose it.
+fn describe_ports(links: &crate::links::Drawing, frame: &diagram::Frame) -> Value {
+    (links.ports.iter())
+        .filter(|p| p.object == frame.object)
+        .map(|p| {
+            let spot = p.spot(frame.rect);
+            let lines: Vec<Value> = (links.ends_at_port(p.at, 0.0).into_iter())
+                .map(|(line, end)| {
+                    let end = if end == crate::links::Handle::From {
+                        "from"
+                    } else {
+                        "to"
+                    };
+                    json!({ "line": format!("p{}", line.0), "end": end })
+                })
+                .collect();
+            json!({
+                "place": format!("p{}", p.place.0),
+                "name": p.label,
+                "side": spot.side,
+                "along": spot.along,
+                "lines": lines,
+            })
+        })
+        .collect()
+}
+
+/// Where lines cross in the view shown, up to a number of them; nothing if they do not.
+pub(super) fn describe_all_crossings(net: &Net, arc: impl Fn(usize) -> String, model: &mut Value) {
+    const MOST: usize = 60;
+    let id = |line: usize, id: LineId| match id {
+        LineId::Arc { .. } => arc(line),
+        LineId::Link(p) => format!("p{}", p.0),
+    };
+    let all = crate::links::crossings_of(net, |_| true, crate::links::UsualCrossings::default());
+    if let Some(o) = model.as_object_mut() {
+        o.remove("lines_cross");
+    }
+    if all.is_empty() {
+        return;
+    }
+    let shown: Vec<Value> = (all.iter().take(MOST))
+        .map(|c| {
+            json!({
+                "lines": [id(c.lines[0], c.ids[0]), id(c.lines[1], c.ids[1])],
+                "at": [c.at.x.round(), c.at.y.round()],
+            })
+        })
+        .collect();
+    model["lines_cross"] = json!({ "count": all.len(), "at": shown });
 }
 
 /// The crossings in the view shown that have a style of their own.

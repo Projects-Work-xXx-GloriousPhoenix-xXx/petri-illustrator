@@ -63,6 +63,7 @@ fn a_crossing_gets_a_style_of_its_own() {
     edit(&mut app, ops).unwrap();
     let net = call(&mut app, "get_model", json!({})).unwrap();
     assert_eq!(net["crossings"][0]["style"], "crosses");
+    assert_eq!(net["lines_cross"]["count"], 1);
     assert_eq!(net["crossings"][0]["size"], 12.0);
     assert_eq!(net["crossings"][0]["at"][1], 100.0);
     for (lines, style, why) in [
@@ -185,6 +186,15 @@ fn boxes_and_the_ends_of_their_lines_are_set_in_the_folded_view() {
     let shown = |app: &mut App| call(app, "get_model", json!({})).unwrap();
     edit(&mut app, json!([{ "op": "add_view", "view": "folded" }])).unwrap();
     let before = shown(&mut app)["objects"][0]["box"].clone();
+    // Where the program put the ends is told too.
+    let port = |net: &Value, o: usize| net["objects"][o]["ports"][0].clone();
+    let net = shown(&mut app);
+    let facing = [port(&net, 0), port(&net, 1)];
+    let mut ends: Vec<&str> = (facing.iter())
+        .map(|p| p["lines"][0]["end"].as_str().unwrap())
+        .collect();
+    ends.sort_unstable();
+    assert_eq!(ends, ["from", "to"], "{facing:?}");
     let from = json!({ "side": "bottom", "along": 20.0 });
     edit(
         &mut app,
@@ -205,6 +215,12 @@ fn boxes_and_the_ends_of_their_lines_are_set_in_the_folded_view() {
     assert_eq!(
         net["places"][3]["line"],
         json!({ "from": from, "bends": [[200.0, 300.0]] })
+    );
+    let moved = (0..2).map(|o| port(&net, o)).find(|p| p["place"] == "p3");
+    let moved = moved.unwrap();
+    assert_eq!(
+        (&moved["side"], &moved["along"]),
+        (&from["side"], &from["along"])
     );
     // Fields left out stay.
     edit(

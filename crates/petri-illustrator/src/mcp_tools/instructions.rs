@@ -109,6 +109,9 @@ for two, y-60 and y+60), and the same stage of every branch in the same column.\
 arrivals) goes on that transition's row, beyond it (right of it, or left of it at the start), \
 never between the branches.\n\
 - Like parts alike: repeated branches or objects get the same shape and spacing.\n\
+- No needless crossings: get_model lists `lines_cross` of the view shown. In the folded view \
+move the ports first (update a reference place, line: {from, to}): the side facing the other \
+box, in the order of the boxes they lead to; then the boxes; then bend the lines.\n\
 {\"op\":\"arrange\"} lays the net out by its arcs (give `items` to arrange only part of it), \
 but not always symmetrically: look at it with render_model and straighten it by these rules. \
 Check your work with validate_model, simulate_model (statistics of a timed run) and \
