@@ -6,6 +6,8 @@ mod template;
 
 #[cfg(test)]
 mod free_spot_tests;
+#[cfg(test)]
+mod values_tests;
 
 use crate::app::{App, Mode};
 use crate::diagram::{Node, Selection};

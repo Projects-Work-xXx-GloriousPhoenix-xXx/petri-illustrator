@@ -459,7 +459,8 @@ impl App {
                     reset = true;
                 }
             });
-            match &mut value {
+            // Two delays have a choice of the law each.
+            ui.push_id((o, i), |ui| match &mut value {
                 ParameterValue::Delay(d) => crate::simulate::delay_editor(ui, d),
                 ParameterValue::Number(n) => {
                     crate::tools_ui::number(ui, egui::DragValue::new(n).speed(0.1));
@@ -474,7 +475,7 @@ impl App {
                 }
                 ParameterValue::Channels(c) => crate::simulate::channels_editor(ui, c),
                 ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, p),
-            }
+            });
             if matches!(parameter.target, ParameterTarget::Weight { .. })
                 && let ParameterValue::Number(n) = &mut value
                 && *n == 0
