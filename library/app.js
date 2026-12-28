@@ -30,6 +30,8 @@ themeButton.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   localStorage.setItem("theme", next);
   setTheme(next);
+  // The pictures shown are drawn for the theme.
+  document.querySelectorAll("img[data-picture][src]").forEach((img) => setPicture(img, img.dataset.picture));
 });
 
 function escapeHtml(text) {
