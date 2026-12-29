@@ -324,7 +324,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             self.sim.fields(ui);
             let can = !busy && !self.series.columns.is_empty();
-            settle = quiet_button(ui, can, tr("Find the warm-up"))
+            settle = (ui.add_enabled(can, egui::Button::new(tr("Find the warm-up"))))
                 .on_hover_text(tr(
                     "Follows the quantities below from the start, in many runs, and finds from \
                      when on they no longer depend on it",

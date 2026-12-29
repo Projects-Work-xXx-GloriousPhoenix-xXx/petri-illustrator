@@ -325,25 +325,39 @@ impl App {
     /// simulation the times and the speed.
     pub(crate) fn run_bar(&mut self, ui: &mut egui::Ui) {
         if self.mode == Mode::Play {
-            ui.horizontal(|ui| self.game_buttons(ui));
+            ui.horizontal(|ui| {
+                ui.label(trf!("Fired: {fired}", fired = self.fired));
+                self.at_the_right(ui, Self::game_buttons);
+            });
             return;
         }
         let row = ui.available_width();
         if self.sim.bar_width > row {
             // Where nothing can push them out of the window.
-            ui.horizontal(|ui| self.run_buttons(ui));
             ui.horizontal(|ui| self.sim.settings(ui));
+            ui.horizontal(|ui| self.at_the_right(ui, Self::run_buttons));
             return;
         }
-        let bar = ui.horizontal(|ui| {
-            self.run_buttons(ui);
-            ui.separator();
-            self.sim.settings(ui);
+        ui.horizontal(|ui| {
+            let fields = ui.scope(|ui| self.sim.settings(ui)).response.rect.width();
+            self.at_the_right(ui, Self::run_buttons);
+            let between = 4.0 * ui.spacing().item_spacing.x;
+            self.sim.bar_width = fields + between + self.sim.buttons_width;
         });
-        self.sim.bar_width = bar.response.rect.width();
         // It has grown out of the window: the next pass puts it in rows.
         if self.sim.bar_width > row {
             ui.ctx().request_discard("the bar needs another row");
+        }
+    }
+
+    /// Buttons at the right end of a row, as wide as they were the last time.
+    fn at_the_right(&mut self, ui: &mut egui::Ui, buttons: fn(&mut Self, &mut egui::Ui)) {
+        let room = ui.available_width() - self.sim.buttons_width;
+        ui.add_space(room.max(0.0));
+        let width = (ui.scope(|ui| buttons(self, ui))).response.rect.width();
+        if (width - self.sim.buttons_width).abs() > 0.5 {
+            self.sim.buttons_width = width;
+            ui.ctx().request_discard("the buttons are of another width");
         }
     }
 
@@ -374,7 +388,6 @@ impl App {
             self.restart_game();
             self.status = None;
         }
-        ui.label(trf!("Fired: {fired}", fired = self.fired));
     }
 
     /// Step back, Run or Pause, Step and Reset.
