@@ -271,7 +271,11 @@ fn the_least_is_looked_for_nearer_and_nearer() {
         assert!(!at[..i].contains(a), "{a:?} twice");
     }
     let chart = results.chart(&app.series.columns, 0, 0).unwrap();
-    assert_eq!(chart.cells.len(), results.points.len());
+    // Those run again nearer have a cell of each size: the map has no holes.
+    let areas: usize = results.points.iter().map(|p| p.areas.len()).sum();
+    assert!(areas > results.points.len());
+    assert_eq!(chart.cells.len(), areas);
+    assert!(chart.cells.is_sorted_by(|a, b| a.half[0] >= b.half[0]));
     assert_eq!(chart.cells.iter().filter(|c| c.best).count(), 1);
 }
 

@@ -192,34 +192,34 @@ impl Results {
         let slices = self.slices();
         let slice = slices.get(slice).or(slices.first())?;
         let of = self.estimates(column);
-        let mut cells: Vec<(u32, Cell)> = (self.points.iter().zip(&*of).enumerate())
-            .filter(|(_, (p, of))| of.runs > 0 && p.at.get(2..) == Some(slice))
-            .map(|(i, (p, of))| {
-                let half = |k: usize| {
-                    if p.steps[k] > 0.0 {
-                        p.steps[k] / 2.0
-                    } else {
-                        0.5
-                    }
-                };
-                let cell = Cell {
-                    at: [p.at[0], p.at[1]],
-                    half: [half(0), half(1)],
+        let mut cells = Vec::new();
+        for (i, (point, of)) in self.points.iter().zip(&*of).enumerate() {
+            if of.runs == 0 || point.at.get(2..) != Some(slice) {
+                continue;
+            }
+            // One run again nearer still stands for all the piece it did in the grid.
+            for (k, steps) in point.areas.iter().enumerate() {
+                let half = |step: f64| if step > 0.0 { step / 2.0 } else { 0.5 };
+                cells.push(Cell {
+                    at: [point.at[0], point.at[1]],
+                    half: [half(steps[0]), half(steps[1])],
                     value: of.mean,
                     error: of.error,
-                    best: self.found.is_some_and(|f| f.best == i),
-                };
-                (p.round, cell)
-            })
-            .collect();
+                    best: k + 1 == point.areas.len() && self.found.is_some_and(|f| f.best == i),
+                });
+            }
+        }
         // The finer ones over the others.
-        cells.sort_by_key(|(round, _)| *round);
+        cells.sort_by(|a, b| {
+            let size = |c: &Cell| c.half[0] * c.half[1];
+            size(b).total_cmp(&size(a))
+        });
         let title = format!("{}: {}", column.kind.name(), column.name(&self.net));
         Some(Chart {
             x_name: self.parameters[0].clone(),
             y_name: self.parameters[1].clone(),
             title,
-            cells: cells.into_iter().map(|(_, cell)| cell).collect(),
+            cells,
             ..Chart::default()
         })
     }

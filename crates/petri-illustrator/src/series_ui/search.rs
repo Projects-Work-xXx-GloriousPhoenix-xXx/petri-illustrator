@@ -169,6 +169,8 @@ pub(crate) struct Point {
     pub(crate) at: Vec<f64>,
     /// How far the next ones were, along each parameter.
     pub(crate) steps: Vec<f64>,
+    /// The steps of all the looks it was run in, from the grid on.
+    pub(crate) areas: Vec<Vec<f64>>,
     /// 0 for the grid, then in which look nearer it was run.
     pub(crate) round: u32,
     pub(crate) runs: Vec<RunOutcome>,
@@ -245,7 +247,12 @@ impl Search {
             for round in 1..=goal.rounds {
                 let last: Vec<&Point> = points.iter().filter(|p| p.round == round - 1).collect();
                 let next = self.nearer(&goal.centres(&last), &whole);
-                let next = self.points(next, round, goal.runs, registry, progress, stopped)?;
+                let mut next = self.points(next, round, goal.runs, registry, progress, stopped)?;
+                for point in &mut next {
+                    if let Some(old) = points.iter().find(|p| p.at == point.at) {
+                        point.areas = [&old.areas[..], &point.areas[..]].concat();
+                    }
+                }
                 points.retain(|p| next.iter().all(|n| n.at != p.at));
                 points.extend(next);
             }
@@ -292,6 +299,7 @@ impl Search {
         Ok((at.into_iter().zip(outcomes))
             .map(|((at, steps), runs)| Point {
                 at,
+                areas: vec![steps.clone()],
                 steps,
                 round,
                 runs,

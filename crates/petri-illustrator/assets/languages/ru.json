@@ -938,7 +938,7 @@
     "The least is {value}, with {at}": "Наименьшее: {value}, при {at}",
     "The greatest is {value}, with {at}": "Наибольшее: {value}, при {at}",
     "Points near it that the runs do not tell from it: {n}.": "Точек рядом, которые прогоны от неё не отличают: {n}.",
-    "It is at the end of the values: beyond it there may be better ones.": "Она на краю значений: дальше могут быть лучшие.",
+    "It is at the end of the values: beyond it there may be better ones.": "Это край значений: дальше могут быть лучшие.",
     "The first {shown} rows of {all}: the file of the table has them all": "Первые {shown} строк из {all}: в файле таблицы есть все",
     "Too many runs: at most {points} choices of the values and {runs} runs in all": "Слишком много прогонов: не больше {points} наборов значений и {runs} прогонов всего",
     "Find the warm-up": "Найти разогрев",

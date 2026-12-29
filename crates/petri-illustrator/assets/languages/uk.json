@@ -938,7 +938,7 @@
     "The least is {value}, with {at}": "Найменше: {value}, де {at}",
     "The greatest is {value}, with {at}": "Найбільше: {value}, де {at}",
     "Points near it that the runs do not tell from it: {n}.": "Точок поруч, які прогони від неї не відрізняють: {n}.",
-    "It is at the end of the values: beyond it there may be better ones.": "Вона на краю значень: далі можуть бути кращі.",
+    "It is at the end of the values: beyond it there may be better ones.": "Це край значень: далі можуть бути кращі.",
     "The first {shown} rows of {all}: the file of the table has them all": "Перші {shown} рядків із {all}: у файлі таблиці є всі",
     "Too many runs: at most {points} choices of the values and {runs} runs in all": "Забагато прогонів: щонайбільше {points} наборів значень і {runs} прогонів загалом",
     "Find the warm-up": "Знайти розігрів",

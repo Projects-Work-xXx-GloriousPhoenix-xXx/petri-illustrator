@@ -15,6 +15,8 @@ use std::sync::atomic::Ordering;
 
 /// Into how many parts the time is cut.
 const PARTS: u32 = 200;
+/// The fewest runs with each of the values: the curve of few is mostly chance.
+const LEAST_RUNS: u32 = 60;
 
 /// What was found of the quantities, with the parameters at the ends of their values.
 #[derive(Debug)]
@@ -144,7 +146,7 @@ impl App {
         }
         let runs = Series {
             nets,
-            runs: series.runs.clamp(20, 200),
+            runs: series.runs.clamp(LEAST_RUNS, 1000),
             seed: self.sim.seed,
             end: self.sim.end,
             warmup: 0.0,

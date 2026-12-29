@@ -33,7 +33,9 @@ pub fn settling(runs: &[Vec<[f64; 2]>]) -> Settling {
             ratio(all)
         })
         .collect();
-    let from = cut(&curve).filter(|_| {
+    // Not before it has come to its level: with much chance in it, the rule alone cuts too early.
+    let from = cut(&curve).zip(reached(&curve)).map(|(a, b)| a.max(b));
+    let from = from.filter(|_| {
         // Whether the last quarter differs from the one before: by more than chance does, and
         // enough to matter.
         let (a, b) = (parts / 2, parts * 3 / 4);
@@ -43,6 +45,30 @@ pub fn settling(runs: &[Vec<[f64; 2]>]) -> Settling {
         change.mean.abs() <= 1.5 * change.error || change.mean.abs() <= 0.02 * level
     });
     Settling { curve, from }
+}
+
+/// The part in which the curve, smoothed over a few, first comes to the mean of its second half
+/// or crosses it; `None` if that is not before the middle.
+fn reached(curve: &[f64]) -> Option<usize> {
+    const AROUND: usize = 2;
+    let mean = |values: &[f64]| {
+        let there = || values.iter().filter(|v| v.is_finite());
+        #[allow(clippy::cast_precision_loss)]
+        let n = there().count() as f64;
+        there().sum::<f64>() / n
+    };
+    let level = mean(&curve[curve.len() / 2..]);
+    let mut before: Option<f64> = None;
+    (0..curve.len() / 2).find(|&k| {
+        let near = &curve[k.saturating_sub(AROUND)..(k + AROUND + 1).min(curve.len())];
+        let from_it = mean(near) - level;
+        if from_it.is_nan() {
+            return false;
+        }
+        let crossed = before.is_some_and(|b| b * from_it <= 0.0);
+        before = Some(from_it);
+        crossed || from_it.abs() <= 0.02 * level.abs()
+    })
 }
 
 /// The part from which on the mean of the rest is told best: where the squared differences from it,
