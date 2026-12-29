@@ -43,8 +43,27 @@ impl App {
             .position(|b| b.distance(p) <= tolerance)
     }
 
-    /// The drag that starts at `p` on an arc: of a bend of the selected one, or of a new bend of
-    /// the arc under it, which gets selected.
+    /// Which end of the selected arc is within `tolerance` of `p`: whether that at its target.
+    pub(super) fn end_at(
+        &self,
+        paths: &[ArcPath],
+        p: Pos2,
+        tolerance: f32,
+    ) -> Option<(usize, bool)> {
+        let Some(Selection::Arc(arc)) = self.single() else {
+            return None;
+        };
+        let points = &paths.get(arc)?.points;
+        [(points.first()?, false), (points.last()?, true)]
+            .into_iter()
+            .map(|(end, target)| (end.distance(p), target))
+            .filter(|&(d, _)| d <= tolerance)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, target)| (arc, target))
+    }
+
+    /// The drag that starts at `p` on an arc: of a bend or an end of the selected one, or of a
+    /// new bend of the arc under it, which gets selected.
     pub(super) fn grab_arc(
         &mut self,
         paths: &[ArcPath],
@@ -56,6 +75,9 @@ impl App {
             && let Some(bend) = self.bend_at(arc, p, tolerance)
         {
             return Some(Drag::Bend { arc, bend });
+        }
+        if let Some((arc, target)) = self.end_at(paths, p, tolerance) {
+            return Some(Drag::End { arc, target });
         }
         let Some(Selection::Arc(arc)) = at else {
             return None;

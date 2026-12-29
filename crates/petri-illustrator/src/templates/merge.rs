@@ -363,6 +363,7 @@ pub(crate) fn take_in(net: &mut Net, objects: &[ObjectId]) -> Result<Vec<ObjectI
                     let arc = arc.filter(|_| k == 0)?;
                     Some(ArcLook {
                         bends: arc.bends.get(View::Net).to_vec(),
+                        ends: arc.bends.ends(View::Net),
                         color: arc.color,
                         order: arc.order,
                     })

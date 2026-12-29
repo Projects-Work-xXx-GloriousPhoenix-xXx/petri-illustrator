@@ -207,8 +207,8 @@ pub(crate) fn convert(net: &mut Net, found: &Found, ticks: &[bool], name: &str) 
                 .collect()
         })
         .collect();
-    let bends: HashMap<ArcKey, Option<Vec<[f32; 2]>>> = (net.arcs.iter())
-        .map(|a| (arc_key(net, a), a.bends.net.clone()))
+    let bends: HashMap<ArcKey, petri_core::ArcBends> = (net.arcs.iter())
+        .map(|a| (arc_key(net, a), a.bends.clone()))
         .collect();
 
     // Reference places outside objects give way to the ones the objects get.
@@ -373,7 +373,8 @@ pub(crate) fn convert(net: &mut Net, found: &Found, ticks: &[bool], name: &str) 
     // The lines of the net keep their bends there.
     for i in 0..net.arcs.len() {
         if let Some(old) = bends.get(&arc_key(net, &net.arcs[i])) {
-            net.arcs[i].bends.net.clone_from(old);
+            net.arcs[i].bends.net.clone_from(&old.net);
+            net.arcs[i].bends.net_ends = old.net_ends;
         }
     }
     make_way(net, &objects, &centers, &doors);

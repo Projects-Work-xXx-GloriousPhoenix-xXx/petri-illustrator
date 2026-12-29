@@ -92,6 +92,19 @@ pub(crate) fn ready(ctx: &egui::Context, language: Language) -> Result<(), Strin
     }
 }
 
+/// Gives `ctx`, a context of its own beside the window's, the fonts found, looking for them only
+/// if `language` needs one.
+pub(crate) fn share(ctx: &egui::Context, language: Option<Language>) {
+    let own = language.filter(|language| FAMILIES.iter().any(|(l, _)| l == language));
+    let found = match own {
+        Some(_) => Some(FOUND.get_or_init(find)),
+        None => FOUND.get(),
+    };
+    if let Some(found) = found {
+        install(ctx, found, own.unwrap_or_default());
+    }
+}
+
 /// Makes the interface speak `language`, with a font that has its characters. English if there is
 /// none.
 pub(crate) fn speak(ctx: &egui::Context, language: Language) {

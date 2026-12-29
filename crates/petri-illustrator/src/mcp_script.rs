@@ -114,7 +114,9 @@ impl App {
         let mut calls = 0;
         let done = loop {
             let left = TIME.saturating_sub(started.elapsed());
-            match incoming.recv_timeout(left.max(Duration::from_millis(1))) {
+            // In short waits, to see whether anyone still wants the result.
+            let wait = left.clamp(Duration::from_millis(1), Duration::from_millis(100));
+            match incoming.recv_timeout(wait) {
                 Ok(Request::Call { tool, args, reply }) => {
                     calls += 1;
                     let answer = if calls > CALLS {
@@ -133,6 +135,8 @@ impl App {
                     let _ = reply.send(answer);
                 }
                 Ok(Request::Done(result)) => break Some(result),
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if started.elapsed() < TIME && !self.given_up.load(Ordering::Relaxed) => {}
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     stop.store(true, Ordering::Relaxed);
                     break None;

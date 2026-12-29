@@ -26,6 +26,8 @@ pub(super) struct End {
     /// Whether that is a bend of the line.
     pub(super) bent: bool,
     pub(super) spot: Option<PortSpot>,
+    /// Whether the others stay as if it had none.
+    pub(super) beside: bool,
 }
 
 /// The ends of the lines `drawn` that lie on boxes. Those from `usual` on are of copies: they
@@ -46,15 +48,15 @@ pub(super) fn box_ends(
     for (line, &(a, b)) in drawn.iter().enumerate() {
         let route = net.places[a.0 as usize].line.route(net.view);
         let sides = [
-            (a, b, route.bends.first(), route.from),
-            (b, a, route.bends.last(), route.to),
+            (a, b, route.bends.first(), route.from, route.beside[0]),
+            (b, a, route.bends.last(), route.to, route.beside[1]),
         ]
-        .map(|(place, other, bend, spot)| {
+        .map(|(place, other, bend, spot, beside)| {
             let own = line < usual;
             let spot = spot.filter(|_| own || place == a);
-            (place, other, bend.filter(|_| own), spot)
+            (place, other, bend.filter(|_| own), spot, beside)
         });
-        for (place, other, bend, spot) in sides {
+        for (place, other, bend, spot, beside) in sides {
             let object = Node::Place(place)
                 .folded_into(net)
                 .filter(|o| boxes.contains_key(o));
@@ -65,6 +67,7 @@ pub(super) fn box_ends(
                     object,
                     toward: bend.map_or_else(|| seen(other), |&p| pos(p)),
                     bent: bend.is_some(),
+                    beside: beside && spot.is_some(),
                     spot,
                 });
             }
@@ -237,7 +240,7 @@ pub(super) fn face(
     }
     let chosen: HashMap<(usize, PlaceId), (Side, Pos2)> = (ends.iter())
         .filter_map(|e| {
-            let spot = e.spot?;
+            let spot = e.spot.filter(|_| !e.beside)?;
             Some((
                 (e.line, e.place),
                 (spot.side, spot_at(boxes[&e.object], spot)),

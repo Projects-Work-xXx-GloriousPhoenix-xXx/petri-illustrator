@@ -74,7 +74,10 @@ for the same one; `Net::link_end` never lets the lines make a ring), and for eac
 objects its bends and the spots on the boxes chosen for its ends. The firing rules ignore it. An
 object with no place in the view shown yet gets one beside its like, clear of the others
 (`views::settle`). An arc keeps the points it bends at as steps from its transition (`Arc::bends`), so
-they follow it through folding, copies and turned instances; the view of the net has its own. Removing an object leaves its nodes and the objects inside it
+they follow it through folding, copies and turned instances; the view of the net has its own.
+Where the user has chosen the points at which it meets its nodes (`ArcEnds`), these are steps from the
+middles of the nodes. `beside`, there and in `Route` of a link, says that the lines next to the
+one moved keep the places they had; files of older versions are without it and drawn as before. Removing an object leaves its nodes and the objects inside it
 to the object around it. `diagram::group` makes an object of objects and nodes and puts it in the
 innermost object around all of them; copying an object copies the objects inside it, and
 deleting one deletes them.
@@ -182,9 +185,12 @@ progress to the window; the system fonts are loaded once.
 stopped from the *MCP* menu), at `127.0.0.1:8766/mcp` or the port chosen (`mcp::settings`)
 (JSON-RPC 2.0 over HTTP POST, single messages and batches; requests with a foreign `Origin` are
 refused). `initialize`, `ping` and `tools/list` are answered there; a `tools/call` is sent over a
-channel to the window, which wakes, runs it in its next frame (`App::serve_mcp`) and sends the
-result back. So a tool works on the same `App` as the user, between two frames, and every change
-it makes is one entry of the history. `--mcp-stdio` runs `mcp::bridge` instead of the window:
+channel to the window, which wakes and takes it in its next frame (`App::serve_mcp`). The tool runs
+on a thread of its own (`mcp_tools::away`), on a copy of the document in an `App` that no window
+shows, so the window is drawn and used however long it takes. What it changed is put into the
+window's document as one entry of the history; if the user has changed the net meanwhile, the tool
+runs again on the net as it is now. Only the tools about the window itself (open, save, undo, the
+library) run within its frame. `--mcp-stdio` runs `mcp::bridge` instead of the window:
 newline-delimited JSON-RPC from standard input is posted to the server and the replies are
 written to standard output; if no window listens, it answers the greeting and the list of tools
 itself, so that a client starting up opens nothing, and for a tool call it starts the window as a

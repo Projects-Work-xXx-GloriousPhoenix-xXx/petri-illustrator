@@ -19,8 +19,8 @@ use way_back::ways_back;
 mod tests;
 
 use petri_core::{
-    ArcBends, ArcLook, Condition, CrossingLook, Group, LineId, Measure, Net, PlaceId, Quantity,
-    TransitionId, View,
+    ArcBends, ArcEnds, ArcLook, Condition, CrossingLook, Group, LineId, Measure, Net, PlaceId,
+    Quantity, TransitionId, View,
 };
 
 use crate::app::{App, Mode};
@@ -95,6 +95,12 @@ fn usual_look(model: &Net, o: Origin, place: Origin) -> ArcLook {
             bends.map(|&[x, y]| [side * x, y]).collect()
         } else {
             Vec::new()
+        },
+        ends: if whole {
+            let side = if o.mirrored { -1.0 } else { 1.0 };
+            arc.bends.ends(View::Net).map(|[x, y]| [side * x, y])
+        } else {
+            ArcEnds::default()
         },
         color: arc.color,
         order: arc.order,
@@ -194,6 +200,7 @@ pub(crate) fn drawn(model: &Net, ends: bool) -> Option<(Net, Origins)> {
         let look = own.unwrap_or_else(|| from.usual[i].clone());
         arc.bends = ArcBends {
             net: Some(look.bends),
+            net_ends: Some(look.ends),
             ..ArcBends::default()
         };
         arc.color = look.color;

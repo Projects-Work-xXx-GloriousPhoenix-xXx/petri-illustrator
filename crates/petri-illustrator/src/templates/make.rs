@@ -226,6 +226,7 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
     }
     for arc in &mut pattern.arcs {
         arc.bends.net = None;
+        arc.bends.net_ends = None;
     }
     tidy_template(&mut template);
     net.templates.push(template);

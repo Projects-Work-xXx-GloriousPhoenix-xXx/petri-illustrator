@@ -82,7 +82,7 @@ pub(super) fn turned_bends(arc: &Arc, turn: Turn) -> petri_core::ArcBends {
     };
     petri_core::ArcBends {
         objects: arc.bends.objects.iter().map(turned).collect(),
-        net: None,
+        objects_ends: arc.bends.objects_ends.map(|b| turned(&b)),
         ..petri_core::ArcBends::default()
     }
 }

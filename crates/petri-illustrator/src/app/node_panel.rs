@@ -443,28 +443,4 @@ impl App {
             self.delete_selection();
         }
     }
-
-    /// What to do with the line of arc `index`: how to bend it, and a button to straighten it.
-    pub(crate) fn arc_line(&mut self, ui: &mut egui::Ui, index: usize) {
-        let Some(arc) = self.net.arcs.get(index) else {
-            return;
-        };
-        let bent = !diagram::bends(&self.net, arc).is_empty();
-        self.bend_list(ui, Selection::Arc(index));
-        ui.add_space(6.0);
-        if ui
-            .add_enabled(bent, egui::Button::new(tr("Straighten")))
-            .on_hover_text(tr("Take out all bends"))
-            .clicked()
-        {
-            diagram::set_bends(&mut self.net, index, &[]);
-        }
-        ui.label(
-            RichText::new(tr(
-                "Drag the arc to bend it; drag a bend to move it, click it to type its place, Del \
-                 takes it out.",
-            ))
-            .weak(),
-        );
-    }
 }

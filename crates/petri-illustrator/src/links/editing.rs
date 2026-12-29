@@ -1,6 +1,6 @@
 //! Moving, bending and straightening links, and resizing boxes.
 
-use super::ports::nearest_spot;
+use super::ports::{clear_spot, nearest_spot, reach};
 use super::{Handle, drawing, drawn};
 use crate::diagram::{FRAME_GRID, Frame, Node};
 use crate::{diagram, geometry};
@@ -14,7 +14,16 @@ pub(crate) fn drag(net: &mut Net, frames: &[Frame], reference: PlaceId, handle: 
     let spot = |net: &Net, place: PlaceId| {
         let object = Node::Place(place).folded_into(net)?;
         let frame = frames.iter().find(|f| f.object == object && f.collapsed)?;
-        Some(nearest_spot(frame.rect, p))
+        let spot = nearest_spot(frame.rect, p);
+        // Clear of the ports of other places: these stay where they are.
+        let used: Vec<f32> = (drawing(net, frames).ports.iter())
+            .filter(|port| port.object == object && port.place != place)
+            .map(|port| port.spot(frame.rect))
+            .filter(|other| other.side == spot.side)
+            .map(|other| other.along)
+            .collect();
+        let along = clear_spot(spot.along, reach(frame.rect, spot.side), &used);
+        Some(PortSpot { along, ..spot })
     };
     match handle {
         Handle::Bend(i) => {
@@ -25,12 +34,16 @@ pub(crate) fn drag(net: &mut Net, frames: &[Frame], reference: PlaceId, handle: 
         }
         Handle::From => {
             if let Some(spot) = spot(net, reference) {
-                net.places[reference.0 as usize].line.route_mut(view).from = Some(spot);
+                let route = net.places[reference.0 as usize].line.route_mut(view);
+                route.beside[0] |= route.from.is_none();
+                route.from = Some(spot);
             }
         }
         Handle::To => {
             if let Some(spot) = net.link_end(reference).and_then(|to| spot(net, to)) {
-                net.places[reference.0 as usize].line.route_mut(view).to = Some(spot);
+                let route = net.places[reference.0 as usize].line.route_mut(view);
+                route.beside[1] |= route.to.is_none();
+                route.to = Some(spot);
             }
         }
     }

@@ -175,8 +175,11 @@ fn an_arc_bent_in_an_instance_bends_in_every_one_turned_its_way() {
     let (mine, other) = (arc_of(&net, cashier), arc_of(&net, second));
     let before = net.clone();
     net.arcs[mine].bends.objects = vec![[40.0, 30.0]];
+    net.arcs[mine].bends.objects_ends.transition = Some([6.0, 15.0]);
     assert!(adopt_arcs(&mut net, &before));
     assert_eq!(net.arcs[other].bends.objects, [[-30.0, 40.0]]);
+    let ends = net.arcs[other].bends.objects_ends;
+    assert_eq!((ends.place, ends.transition), (None, Some([-15.0, 6.0])));
     let bent = net.clone();
     derive_all(&mut net);
     assert_eq!(net, bent);

@@ -332,3 +332,112 @@ fn a_shared_place_is_marked_only_where_objects_are_shown() {
         assert_eq!(diagram::shared_places(&app.net).len(), marked, "{view:?}");
     }
 }
+
+/// An arc from a place on the left to a transition on the right, selected.
+fn one_arc() -> App {
+    let mut net = Net::new("bare");
+    let p = add_place(&mut net, Pos2::new(200.0, 200.0));
+    let t = diagram::add_transition(&mut net, Pos2::new(500.0, 200.0));
+    diagram::connect(&mut net, p, t, "standard");
+    let mut app = App::default();
+    app.net = net;
+    app.view = View {
+        pan: Vec2::ZERO,
+        zoom: 1.0,
+    };
+    app.selection = vec![Selection::Arc(0)];
+    app
+}
+
+#[test]
+fn an_end_of_the_selected_arc_goes_along_the_edge_of_its_node() {
+    let mut app = one_arc();
+    let line = |app: &App| diagram::arc_paths(&app.net)[0].points.clone();
+    assert_eq!(
+        line(&app),
+        [Pos2::new(218.0, 200.0), Pos2::new(494.0, 200.0)]
+    );
+    // Let go beside the transition: the nearest point of its edge, by steps of 5.
+    drag(&mut app, Pos2::new(494.0, 200.0), Pos2::new(480.0, 214.0));
+    assert_eq!(line(&app)[1], Pos2::new(494.0, 215.0));
+    assert_eq!(app.selection, [Selection::Arc(0)]);
+    assert!(diagram::bends(&app.net, &app.net.arcs[0]).is_empty());
+    // The top of the place; the other end stays.
+    let start = line(&app)[0];
+    drag(&mut app, start, Pos2::new(201.0, 150.0));
+    assert!(line(&app)[0].distance(Pos2::new(200.0, 182.0)) < 0.01);
+    assert_eq!(line(&app)[1], Pos2::new(494.0, 215.0));
+    // The nodes take their ends along.
+    let t = Node::Transition(TransitionId(0));
+    t.set_position(&mut app.net, Pos2::new(500.0, 400.0));
+    assert_eq!(line(&app)[1], Pos2::new(494.0, 415.0));
+    // And back to the program.
+    for target in [false, true] {
+        diagram::set_end(&mut app.net, 0, target, None, false);
+    }
+    t.set_position(&mut app.net, Pos2::new(500.0, 200.0));
+    assert_eq!(
+        line(&app),
+        [Pos2::new(218.0, 200.0), Pos2::new(494.0, 200.0)]
+    );
+}
+
+#[test]
+fn an_arc_not_selected_has_no_handles_at_its_ends() {
+    let mut app = one_arc();
+    app.selection.clear();
+    drag(&mut app, Pos2::new(503.0, 200.0), Pos2::new(503.0, 260.0));
+    assert!(app.net.arcs[0].bends.is_empty());
+    assert_eq!(app.net.transitions[0].position, [500.0, 260.0]);
+}
+
+#[test]
+fn the_arc_beside_one_moved_stays_where_it_was() {
+    let mut app = one_arc();
+    let (p, t) = (Node::Place(PlaceId(0)), Node::Transition(TransitionId(0)));
+    diagram::connect(&mut app.net, t, p, "standard");
+    let line = |app: &App, i: usize| diagram::arc_paths(&app.net)[i].points.clone();
+    let (own, other) = (line(&app, 0), line(&app, 1));
+    // An end of the first: neither the other arc nor its own other end moves.
+    let end = own[1];
+    drag(
+        &mut app,
+        end,
+        end + Vec2::new(0.0, if end.y < 200.0 { -10.0 } else { 10.0 }),
+    );
+    assert_ne!(line(&app, 0)[1], end);
+    assert_eq!(line(&app, 1), other);
+    assert!(
+        (line(&app, 0)[0].y - own[0].y).abs() < 2.0,
+        "{:?} {own:?}",
+        line(&app, 0)
+    );
+    // Given back, all is as it was.
+    diagram::set_end(&mut app.net, 0, true, None, false);
+    assert_eq!((line(&app, 0), line(&app, 1)), (own.clone(), other.clone()));
+    assert!(app.net.arcs[0].bends.objects_ends.is_empty());
+    // A bend too.
+    diagram::set_bends(&mut app.net, 0, &[Pos2::new(350.0, 100.0)]);
+    assert_eq!(line(&app, 1), other);
+    diagram::set_bends(&mut app.net, 0, &[]);
+    assert_eq!((line(&app, 0), line(&app, 1)), (own, other));
+}
+
+#[test]
+fn a_crossing_under_the_circle_of_a_weight_has_no_mark() {
+    let mut net = Net::new("bare");
+    let mut add = |x: f32, y: f32| {
+        let p = add_place(&mut net, Pos2::new(x, y));
+        let t = diagram::add_transition(&mut net, Pos2::new(x + 300.0, 400.0 - y));
+        (p, t)
+    };
+    let (a, b) = (add(0.0, 100.0), add(0.0, 300.0));
+    diagram::connect(&mut net, a.0, a.1, "standard");
+    diagram::connect(&mut net, b.0, b.1, "standard");
+    let mut app = App::default();
+    app.net = net;
+    assert_eq!(app.crossings_shown().len(), 1);
+    app.net.arcs[1].kind = "dynamic-priority".to_owned();
+    app.net.arcs[1].weight = -5;
+    assert!(app.crossings_shown().is_empty());
+}

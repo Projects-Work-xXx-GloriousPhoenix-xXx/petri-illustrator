@@ -5,7 +5,7 @@ use super::frames::frames;
 use crate::geometry;
 use crate::geometry::NodeShape;
 use eframe::egui::{Pos2, Vec2};
-use petri_core::{Arc, Direction, Net, ObjectId, PlaceId, TransitionId};
+use petri_core::{Arc, ArcBends, ArcEnds, Direction, Net, ObjectId, PlaceId, TransitionId, View};
 use std::collections::HashMap;
 
 /// Spacing between parallel arcs joining the same place and transition.
@@ -54,12 +54,13 @@ pub(crate) fn arcs_of_copies(net: &Net) -> Vec<(usize, Arc)> {
 }
 
 /// Paths of all arcs, by arc index. Straight arcs between the same place and transition are drawn
-/// as parallel lines, so that each stays visible and clickable; one with bends has a way of its
-/// own and moves no other.
+/// as parallel lines, so that each stays visible and clickable; one with bends or ends chosen has a
+/// way of its own, and the others stay where they were beside it.
 pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
     let mut groups: HashMap<(PlaceId, TransitionId), Vec<usize>> = HashMap::new();
     for (i, arc) in net.arcs.iter().enumerate() {
-        if !bends(net, arc).is_empty() {
+        let ends = ends(net, arc);
+        if (!bends(net, arc).is_empty() || ends.chosen()) && !ends.beside {
             continue;
         }
         groups
@@ -93,8 +94,10 @@ pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
         }
     }
 
-    let boxes: HashMap<ObjectId, NodeShape> = frames(net)
-        .into_iter()
+    // Nothing is folded in most views: their frames are not looked for.
+    let folded = super::nodes(net).any(|n| n.folded_into(net).is_some());
+    let frames = if folded { frames(net) } else { Vec::new() };
+    let boxes: HashMap<ObjectId, NodeShape> = (frames.into_iter())
         .filter(|f| f.collapsed)
         .map(|f| {
             let shape = NodeShape::Box {
@@ -125,15 +128,19 @@ pub(crate) fn arc_paths(net: &Net) -> Vec<ArcPath> {
                     label: source.center(),
                 };
             }
-            let bends = bends(net, arc);
-            if !bends.is_empty() {
-                return bent_path(source, target, &bends);
-            }
+            let (bends, ends) = (bends(net, arc), ends(net, arc));
             // Shift sideways relative to place → transition, so opposite arcs do not cancel out.
             let place = Node::Place(arc.place).position(net);
             let transition = Node::Transition(arc.transition).position(net);
-            let normal = (transition - place).normalized().rot90();
-            path_between(source, target, normal * offset)
+            let shift = (transition - place).normalized().rot90() * offset;
+            if !bends.is_empty() || ends.chosen() {
+                let ends = match arc.direction {
+                    Direction::Input => [ends.place, ends.transition],
+                    Direction::Output => [ends.transition, ends.place],
+                };
+                return own_path(source, target, shift, &bends, ends);
+            }
+            path_between(source, target, shift)
         })
         .collect()
 }
@@ -151,6 +158,67 @@ pub(crate) fn bends(net: &Net, arc: &Arc) -> Vec<Pos2> {
         .collect()
 }
 
+/// Where the line of `arc` meets its nodes in the view shown, where chosen. Nowhere if an end is in
+/// a folded object.
+pub(crate) fn ends(net: &Net, arc: &Arc) -> ArcEnds {
+    let nodes = [Node::Transition(arc.transition), Node::Place(arc.place)];
+    if nodes.iter().any(|n| n.folded_into(net).is_some()) {
+        return ArcEnds::default();
+    }
+    arc.bends.ends(net.view)
+}
+
+/// The node at one end of `arc`: its target, or else its source.
+pub(crate) fn end_node(arc: &Arc, target: bool) -> Node {
+    let (from, to) = source_and_target(arc);
+    if target { to } else { from }
+}
+
+/// Has the line of arc `index` meet the node at one end of it at the point of its edge nearest to
+/// `at`, or where the program chooses if `None`; in the view shown.
+pub(crate) fn set_end(net: &mut Net, index: usize, target: bool, at: Option<Pos2>, snap: bool) {
+    let Some(arc) = net.arcs.get(index) else {
+        return;
+    };
+    let node = end_node(arc, target);
+    let shape = node.shape(net);
+    let step = at.map(|at| {
+        let edge = shape.edge_at(at);
+        let edge = if snap { shape.snap_edge(edge) } else { edge };
+        let d = edge - shape.center();
+        [d.x, d.y]
+    });
+    change_way(net, index, |bends, view| {
+        let ends = bends.ends_mut(view);
+        match node {
+            Node::Place(_) => ends.place = step,
+            Node::Transition(_) => ends.transition = step,
+        }
+    });
+}
+
+/// Changes the bends or the ends of arc `index`. Where that gives it a way of its own, the arcs
+/// beside it stay; without one it is among them again.
+fn change_way(net: &mut Net, index: usize, change: impl FnOnce(&mut ArcBends, View)) {
+    let view = net.view;
+    let nodes = |a: &Arc| (a.place, a.transition);
+    let of = nodes(&net.arcs[index]);
+    let several = net.arcs.iter().filter(|a| nodes(a) == of).count() > 1;
+    let bends = &mut net.arcs[index].bends;
+    let before = bends.is_drawn(view);
+    change(bends, view);
+    let after = bends.is_drawn(view);
+    let beside = after
+        && if before {
+            bends.ends(view).beside
+        } else {
+            several
+        };
+    if bends.ends(view).beside != beside {
+        bends.ends_mut(view).beside = beside;
+    }
+}
+
 /// Changes the points arc `index` bends at in the view shown.
 pub(crate) fn set_bends(net: &mut Net, index: usize, points: &[Pos2]) {
     let Some(arc) = net.arcs.get(index) else {
@@ -158,9 +226,8 @@ pub(crate) fn set_bends(net: &mut Net, index: usize, points: &[Pos2]) {
     };
     let from = Node::Transition(arc.transition).position(net);
     let steps = points.iter().map(|&p| p - from).map(|d| [d.x, d.y]);
-    let steps = steps.collect();
-    let view = net.view;
-    *net.arcs[index].bends.get_mut(view) = steps;
+    let steps: Vec<[f32; 2]> = steps.collect();
+    change_way(net, index, |bends, view| *bends.get_mut(view) = steps);
 }
 
 /// Adds a bend at `p` to arc `index`, in the part of its line nearest to `p`. Returns its index.
@@ -224,13 +291,27 @@ pub(crate) fn hold_bends(net: &mut Net, nodes: &[Node], by: Vec2) {
     }
 }
 
-/// A line through `bends`, from the edge of the source to the edge of the target.
-fn bent_path(source: NodeShape, target: NodeShape, bends: &[Pos2]) -> ArcPath {
-    let (a, b) = (source.center(), target.center());
-    let (first, last) = (bends[0], bends[bends.len() - 1]);
-    let start = (source.exit_along(a, (first - a).normalized())).unwrap_or(a);
-    let dir = (b - last).normalized();
-    let end = target.exit_along(b, -dir).unwrap_or(b);
+/// A line through `bends` from the edge of the source to the edge of the target: at the points of
+/// `ends`, steps from their middles, or where it would go on to the middle, moved sideways by
+/// `shift` for one of parallel arcs.
+fn own_path(
+    source: NodeShape,
+    target: NodeShape,
+    shift: Vec2,
+    bends: &[Pos2],
+    ends: [Option<[f32; 2]>; 2],
+) -> ArcPath {
+    let (a, b) = (source.center() + shift, target.center() + shift);
+    let on_edge = |shape: NodeShape, step: Option<[f32; 2]>| {
+        step.map(|s| shape.edge_at(shape.center() + Vec2::from(s)))
+    };
+    let (from, to) = (on_edge(source, ends[0]), on_edge(target, ends[1]));
+    let first = bends.first().copied().or(to).unwrap_or(b);
+    let start =
+        from.unwrap_or_else(|| (source.exit_along(a, (first - a).normalized())).unwrap_or(a));
+    let last = bends.last().copied().unwrap_or(from.unwrap_or(a));
+    let dir = (to.unwrap_or(b) - last).normalized();
+    let end = to.unwrap_or_else(|| target.exit_along(b, -dir).unwrap_or(b));
     let mut points = vec![start];
     points.extend(bends);
     points.push(end);

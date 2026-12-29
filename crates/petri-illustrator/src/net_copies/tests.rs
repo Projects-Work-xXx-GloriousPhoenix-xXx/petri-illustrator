@@ -119,6 +119,7 @@ fn the_looks_of_copies_are_kept_in_the_model() {
         .unwrap();
     app.net.arcs[i].color = Some(red);
     app.net.arcs[i].bends.net = Some(vec![[10.0, 20.0]]);
+    app.net.arcs[i].bends.ends_mut(View::Net).transition = Some([6.0, 10.0]);
     let lines = [
         LineId::from(&app.net.arcs[i]),
         LineId::from(&app.net.arcs[0]),

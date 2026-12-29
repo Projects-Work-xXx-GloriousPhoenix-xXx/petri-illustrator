@@ -205,6 +205,16 @@ pub struct Route {
     /// Where it reaches the box of the place at its other end; chosen by the program if none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<PortSpot>,
+    /// Whether the other lines stay where they are as if the program still chose `from` and `to`:
+    /// then a spot moved by hand moves no other.
+    #[serde(default, skip_serializing_if = "neither")]
+    pub beside: [bool; 2],
+}
+
+/// Serde wants a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn neither(both: &[bool; 2]) -> bool {
+    *both == [false; 2]
 }
 
 impl Route {

@@ -92,6 +92,7 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
         }
         let look = ArcLook {
             bends: arc.bends.get(View::Net).to_vec(),
+            ends: arc.bends.ends(View::Net),
             color: arc.color,
             order: arc.order,
         };

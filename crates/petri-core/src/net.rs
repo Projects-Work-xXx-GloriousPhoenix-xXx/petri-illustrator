@@ -14,7 +14,7 @@ mod tests;
 use crate::{Error, Symbol};
 use serde::{Deserialize, Serialize};
 
-pub use arc::{Arc, ArcBends, ArcLook, Direction};
+pub use arc::{Arc, ArcBends, ArcEnds, ArcLook, Direction};
 pub use colours::{ArcColours, ColourValues, TokenColour, Unfolded};
 pub use crossing::{CrossingLook, CrossingStyle, LineId};
 pub use marking::Marking;

@@ -14,7 +14,10 @@ pub(crate) fn settle_views(net: &mut Net) {
     let wanted = views.last().copied().unwrap_or(net.view);
     let plain = views == [View::Net]
         && diagram::nodes(net).all(|n| layouts(net, n).net.is_none())
-        && net.arcs.iter().all(|a| a.bends.net.is_none());
+        && net
+            .arcs
+            .iter()
+            .all(|a| a.bends.net.is_none() && a.bends.net_ends.is_none());
     if plain {
         // Its one layout is that of the net, whatever view an older version showed it in.
         net.view = View::Net;

@@ -258,6 +258,11 @@ fn the_bends_of_arcs_both_ways_survive() {
     net.add_output(t, p, 1);
     net.arcs[0].bends.objects = vec![[-20.0, 40.5], [10.0, 0.0]];
     net.arcs[1].bends.net = Some(vec![[0.0, -60.0]]);
+    net.arcs[0].bends.objects_ends.place = Some([0.0, 18.0]);
+    net.arcs[1].bends.net_ends = Some(petri_core::ArcEnds {
+        transition: Some([-6.0, 12.5]),
+        ..Default::default()
+    });
     let back = from_pnml(&to_pnml(&net)).unwrap();
     assert!(back.warnings.is_empty(), "{:?}", back.warnings);
     assert_eq!(back.net.arcs, net.arcs);

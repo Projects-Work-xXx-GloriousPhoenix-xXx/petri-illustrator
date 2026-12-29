@@ -101,6 +101,55 @@ impl NodeShape {
         t.is_finite().then(|| origin + dir * t)
     }
 
+    /// The point of its edge nearest to `p`.
+    pub(crate) fn edge_at(self, p: Pos2) -> Pos2 {
+        match self {
+            Self::Circle { .. } => {
+                if p == self.center() {
+                    return self.boundary_toward(p + Vec2::X);
+                }
+                self.boundary_toward(p)
+            }
+            Self::Box { center, half } => {
+                let d = p - center;
+                let inside = half - d.abs();
+                if inside.x <= 0.0 || inside.y <= 0.0 {
+                    return center + d.clamp(-half, half);
+                }
+                // From within, out by the nearest side.
+                if inside.x <= inside.y {
+                    center + Vec2::new(half.x.copysign(d.x), d.y)
+                } else {
+                    center + Vec2::new(d.x, half.y.copysign(d.y))
+                }
+            }
+        }
+    }
+
+    /// `p`, a point of its edge, at the nearest of points at equal steps along that.
+    pub(crate) fn snap_edge(self, p: Pos2) -> Pos2 {
+        /// Along a side of a box, from its middle.
+        const STEP: f32 = 5.0;
+        /// Round a circle: 15°.
+        const ANGLE: f32 = std::f32::consts::PI / 12.0;
+        let d = p - self.center();
+        match self {
+            Self::Circle { center, radius } => {
+                let angle = (d.angle() / ANGLE).round() * ANGLE;
+                center + Vec2::angled(angle) * radius
+            }
+            Self::Box { center, half } => {
+                let round = |v: f32, half: f32| ((v / STEP).round() * STEP).clamp(-half, half);
+                let along = if d.x.abs() >= half.x {
+                    Vec2::new(d.x, round(d.y, half.y))
+                } else {
+                    Vec2::new(round(d.x, half.x), d.y)
+                };
+                center + along
+            }
+        }
+    }
+
     /// Where a ray from the centre towards `toward` leaves the shape.
     pub(crate) fn boundary_toward(self, toward: Pos2) -> Pos2 {
         let center = self.center();
@@ -235,6 +284,31 @@ pub(crate) fn snap(value: Pos2, step: f32) -> Pos2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nearest_point_of_an_edge() {
+        let bar = NodeShape::transition(Pos2::ZERO);
+        for (p, edge) in [
+            ((-50.0, 7.0), (-6.0, 7.0)),
+            ((-2.0, 7.0), (-6.0, 7.0)),
+            ((1.0, 18.0), (1.0, 20.0)),
+            ((40.0, 90.0), (6.0, 20.0)),
+        ] {
+            assert_eq!(bar.edge_at(p.into()), edge.into());
+        }
+        assert_eq!(bar.snap_edge(Pos2::new(-6.0, 7.0)), Pos2::new(-6.0, 5.0));
+        assert_eq!(bar.snap_edge(Pos2::new(1.0, 20.0)), Pos2::new(0.0, 20.0));
+        let place = NodeShape::place(Pos2::ZERO);
+        assert!(close(
+            place.edge_at(Pos2::new(0.0, 3.0)),
+            Pos2::new(0.0, 18.0)
+        ));
+        assert!(place.edge_at(Pos2::ZERO).distance(Pos2::ZERO) > 17.0);
+        assert!(close(
+            place.snap_edge(Pos2::new(18.0, 1.0)),
+            Pos2::new(18.0, 0.0)
+        ));
+    }
 
     fn close(a: Pos2, b: Pos2) -> bool {
         a.distance(b) < 1e-4

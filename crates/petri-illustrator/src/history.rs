@@ -8,6 +8,8 @@ use std::mem;
 
 use petri_core::Net;
 
+use crate::views::whichever_shown;
+
 const LIMIT: usize = 200;
 
 #[derive(Debug)]
@@ -15,6 +17,11 @@ pub(crate) struct History {
     undo: Vec<Net>,
     redo: Vec<Net>,
     committed: Net,
+}
+
+/// Whether `a` and `b` are the same net in different views.
+fn only_view_differs(a: &Net, b: &Net) -> bool {
+    a.view != b.view && whichever_shown(a) == whichever_shown(b)
 }
 
 impl History {
@@ -26,9 +33,14 @@ impl History {
         }
     }
 
-    /// Records `net` as a new step if it differs from the last one.
+    /// Records `net` as a new step if it differs from the last one. Showing another view is not a
+    /// step: undone from there, a change goes in the view shown before it.
     pub(crate) fn commit(&mut self, net: &Net) {
         if *net == self.committed {
+            return;
+        }
+        if only_view_differs(net, &self.committed) {
+            self.committed = net.clone();
             return;
         }
         self.undo
@@ -71,7 +83,7 @@ impl History {
     pub(crate) fn squash(&mut self, mark: usize, before: &Net, net: &Net) {
         self.commit(net);
         self.undo.truncate(mark);
-        if *before != self.committed {
+        if *before != self.committed && !only_view_differs(before, &self.committed) {
             self.undo.push(before.clone());
         }
     }
@@ -115,6 +127,34 @@ mod tests {
         assert!(history.redo(&mut net));
         assert_eq!(net.places.len(), 2);
         assert!(!history.can_redo());
+    }
+
+    #[test]
+    fn showing_another_view_is_not_a_step() {
+        use crate::diagram::{add_place, make_object};
+        use petri_core::View;
+        let mut net = Net::new("n");
+        let p = add_place(&mut net, eframe::egui::Pos2::ZERO);
+        make_object(&mut net, &[p]);
+        for view in View::ALL {
+            crate::views::show(&mut net, view);
+        }
+        crate::views::show(&mut net, View::Objects);
+        let mut history = History::new(&net);
+        net.places[0].name = "Queue".to_owned();
+        history.commit(&net);
+        for view in [View::Net, View::Folded, View::Objects] {
+            crate::views::show(&mut net, view);
+            history.commit(&net);
+        }
+        assert!(history.undo(&mut net));
+        assert_ne!(net.places[0].name, "Queue");
+        assert!(!history.can_undo(&net));
+        // Nor does it take away what can be done again.
+        crate::views::show(&mut net, View::Folded);
+        history.commit(&net);
+        assert!(history.redo(&mut net));
+        assert_eq!(net.places[0].name, "Queue");
     }
 
     #[test]

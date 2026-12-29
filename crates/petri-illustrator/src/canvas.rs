@@ -102,6 +102,11 @@ pub(crate) enum Drag {
         arc: usize,
         bend: usize,
     },
+    /// Moving the end of an arc along the edge of the node there: its target, or else its source.
+    End {
+        arc: usize,
+        target: bool,
+    },
     /// Moving the parts of links' lines in `App::link_drag`.
     Link,
     /// Stretching the box of a folded object by its edges.
@@ -255,6 +260,7 @@ impl App {
         self.draw_arc_preview(&painter, tf, &links, pointer, &palette);
         self.draw_gaps(&painter, tf, &palette, None);
         self.draw_nodes(&painter, tf, hovered, &palette);
+        self.draw_arc_ends(&painter, tf, &paths, &palette);
         let labels = self.draw_labels(&painter, tf, &paths, &palette, None);
         self.draw_arc_colours(&painter, tf, &paths, &labels, &palette);
         self.draw_repeats(&painter, tf, &labels, &palette);
@@ -303,9 +309,13 @@ impl App {
         } else if hovered.is_some() || self.drag.is_some() {
             ui.ctx().set_cursor_icon(match self.drag {
                 Some(Drag::Pan) => egui::CursorIcon::Grabbing,
-                Some(Drag::Move { .. } | Drag::Link | Drag::Bend { .. } | Drag::Resize { .. }) => {
-                    egui::CursorIcon::Grabbing
-                }
+                Some(
+                    Drag::Move { .. }
+                    | Drag::Link
+                    | Drag::Bend { .. }
+                    | Drag::End { .. }
+                    | Drag::Resize { .. },
+                ) => egui::CursorIcon::Grabbing,
                 Some(Drag::Arc { .. }) => egui::CursorIcon::Crosshair,
                 Some(Drag::Select { .. }) => egui::CursorIcon::Crosshair,
                 None if self.mode == Mode::Play => egui::CursorIcon::PointingHand,

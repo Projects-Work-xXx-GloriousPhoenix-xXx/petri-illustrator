@@ -4,11 +4,13 @@
 //! (transition), `a5` (arc), `o1` (object). A batch of edits may also name elements by unique
 //! name (`Queue`, or `Cashier 1.Queue`), and new elements by keys it gives them (`$q`).
 
+mod away;
 mod batch;
 mod catalog;
 pub(crate) mod colours;
 mod connect;
 mod copies;
+mod describe_looks;
 mod drawn_copies;
 mod edit;
 mod fields;
@@ -24,15 +26,15 @@ mod templates;
 pub(crate) mod tests;
 
 use crate::app::{App, Mode};
-use crate::i18n::trf;
+use crate::diagram;
 use crate::mcp::Output;
-use crate::{diagram, i18n};
 use eframe::egui;
 use petri_core::Net;
 use reading::node_id;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+pub(crate) use away::Away;
 pub(crate) use batch::Batch;
 pub(crate) use catalog::{exists, list};
 pub(crate) use fields::{names, required, text};
@@ -61,32 +63,37 @@ fn index(i: usize) -> u32 {
     u32::try_from(i).unwrap_or(u32::MAX)
 }
 
+/// Whether `tool` may change the net: it is shown as it is edited then, not running.
+fn changes(tool: &str) -> bool {
+    !matches!(
+        tool,
+        "get_model"
+            | "validate_model"
+            | "list_templates"
+            | "simulate_model"
+            | "reachability_tree"
+            | "find_repeats"
+            | "object_code"
+            | "change_library"
+            | "render_model"
+            | "export_pictures"
+    )
+}
+
 impl App {
-    /// Takes in the tool calls that came; whether any wait.
+    /// Takes in the tool calls that came; whether the window has any to run or to answer.
     pub(crate) fn receive_calls(&mut self) -> bool {
         if let Some(server) = &self.mcp {
             self.calls.extend(server.calls.try_iter());
         }
-        !self.calls.is_empty()
+        !self.calls.is_empty() || self.away.as_mut().is_some_and(Away::is_done)
     }
 
-    /// Runs the tool calls that wait, as the user's edits are.
+    /// Answers the tool call that has ended, and starts those that wait.
     pub(crate) fn serve_mcp(&mut self, ctx: &egui::Context) {
+        self.end_away(ctx);
         while let Some(call) = self.calls.pop_front() {
-            // Assistants read English, whatever the language of the interface.
-            let result = i18n::in_english(|| self.run_tool(ctx, &call.tool, &call.arguments));
-            match &result {
-                Ok(_) => self.info(trf!(
-                    "AI assistant: {tool}.",
-                    tool = call.tool.replace('_', " ")
-                )),
-                Err(e) => self.error(trf!(
-                    "AI assistant: {tool} failed: {e}",
-                    tool = call.tool,
-                    e
-                )),
-            }
-            let _ = call.reply.send(result);
+            self.start_call(ctx, call);
         }
     }
 
@@ -96,20 +103,7 @@ impl App {
         tool: &str,
         args: &Value,
     ) -> Result<Output, String> {
-        let changes = !matches!(
-            tool,
-            "get_model"
-                | "validate_model"
-                | "list_templates"
-                | "simulate_model"
-                | "reachability_tree"
-                | "find_repeats"
-                | "object_code"
-                | "change_library"
-                | "render_model"
-                | "export_pictures"
-        );
-        if changes && self.mode != Mode::Edit {
+        if changes(tool) && self.mode != Mode::Edit {
             self.set_mode(Mode::Edit);
         }
         match tool {

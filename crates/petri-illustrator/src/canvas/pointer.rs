@@ -18,9 +18,20 @@ impl App {
         tf: Transform,
         tolerance: f32,
     ) {
-        let paths = diagram::arc_paths(&self.net);
-        let frames = diagram::frames(&self.net);
-        let links = crate::links::drawing(&self.net, &frames);
+        // What is under the pointer matters only when a button goes down or up: in a large net it
+        // is not looked for in every frame.
+        let acts = response.clicked()
+            || response.double_clicked()
+            || response.secondary_clicked()
+            || response.drag_started()
+            || response.drag_stopped();
+        let (paths, frames, links) = if acts || matches!(self.drag, Some(Drag::Link)) {
+            let frames = diagram::frames(&self.net);
+            let links = crate::links::drawing(&self.net, &frames);
+            (diagram::arc_paths(&self.net), frames, links)
+        } else {
+            Default::default()
+        };
         let hit = |app: &Self, screen: Pos2| -> Option<Selection> {
             let p = tf.to_diagram(screen);
             // Drawing arcs, a port is the place it stands for.
@@ -155,6 +166,12 @@ impl App {
                     }
                 }
             }
+            Some(Drag::End { arc, target }) => {
+                if let Some(p) = response.interact_pointer_pos() {
+                    let free = ui.input(|i| i.modifiers.alt);
+                    diagram::set_end(&mut self.net, arc, target, Some(tf.to_diagram(p)), !free);
+                }
+            }
             Some(Drag::Resize { object, edges }) => {
                 if let Some(p) = response.interact_pointer_pos()
                     && (object.0 as usize) < self.net.objects.len()
@@ -223,6 +240,16 @@ impl App {
             return;
         }
 
+        // A double click on an end of the selected arc leaves it to the program again.
+        if response.double_clicked()
+            && self.mode == Mode::Edit
+            && let Some(p) = response.interact_pointer_pos()
+            && let Some((arc, target)) = self.end_at(&paths, tf.to_diagram(p), tolerance)
+        {
+            diagram::set_end(&mut self.net, arc, target, None, false);
+            return;
+        }
+
         // A double click on a bend of a selected link takes it out.
         if response.double_clicked()
             && self.mode == Mode::Edit
@@ -257,6 +284,14 @@ impl App {
             self.bend = bend;
             self.crossing = None;
             if bend.is_some() {
+                return;
+            }
+            // So do its ends: the first click of a double one leaves it selected.
+            if self.mode == Mode::Edit
+                && self.tool == Tool::Select
+                && !adding
+                && (self.end_at(&paths, tf.to_diagram(p), tolerance)).is_some()
+            {
                 return;
             }
             if self.mode == Mode::Edit

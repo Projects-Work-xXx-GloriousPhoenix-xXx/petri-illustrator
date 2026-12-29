@@ -97,6 +97,11 @@ pub(crate) fn add(net: &mut Net, view: View) {
                 {
                     arc.bends.objects.clone_from(bends);
                 }
+                if arc.bends.objects_ends.is_empty()
+                    && let Some(ends) = arc.bends.net_ends
+                {
+                    arc.bends.objects_ends = ends;
+                }
             }
             for p in &mut net.places {
                 p.label = p.layouts.net_label.take().unwrap_or(p.label);
@@ -151,6 +156,7 @@ pub(crate) fn remove(net: &mut Net, view: View) -> bool {
         View::Net => {
             for arc in &mut net.arcs {
                 arc.bends.net = None;
+                arc.bends.net_ends = None;
                 arc.bends.copies.clear();
             }
             net.crossings.retain(|c| c.view != View::Net);

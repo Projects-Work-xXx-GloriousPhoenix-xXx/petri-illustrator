@@ -399,8 +399,8 @@ pub(crate) fn arrange(net: &mut Net, nodes: &[Node]) -> bool {
         for (i, before) in before.into_iter().enumerate() {
             let arc = &net.arcs[i];
             // An arc that moved as a whole keeps its shape.
-            if !arc.bends.get(view).is_empty() && (apart(net, arc) - before).length() > 0.01 {
-                net.arcs[i].bends.get_mut(view).clear();
+            if arc.bends.is_drawn(view) && (apart(net, arc) - before).length() > 0.01 {
+                net.arcs[i].bends.clear(view);
             }
         }
     }

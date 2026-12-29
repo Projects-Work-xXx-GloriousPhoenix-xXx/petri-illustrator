@@ -112,6 +112,7 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
         // Drawn as a plain net: with the bends of the view it was in, whatever it shows then.
         arc.bends = petri_core::ArcBends {
             objects: arc.bends.get(model.view).to_vec(),
+            objects_ends: arc.bends.ends(model.view),
             ..petri_core::ArcBends::default()
         };
     }

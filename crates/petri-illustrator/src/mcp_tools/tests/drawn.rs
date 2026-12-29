@@ -67,7 +67,8 @@ fn one_copy_is_drawn_its_own_way() {
         { "op": "update", "item": "t0#2", "x": 400, "y": -100, "name": "Send 1–2",
           "orientation": "vertical", "label": "north", "fill": "#ff0000" },
         { "op": "update", "item": "p0#2", "x": 400, "y": -200 },
-        { "op": "update", "item": "a1#2", "bends": [[440, -100]], "color": "#ff0000" },
+        { "op": "update", "item": "a1#2", "bends": [[440, -100]], "color": "#ff0000",
+          "ends": { "from": [6, 10] } },
         { "op": "move", "items": ["o0#1"], "dx": 0, "dy": 40 },
     ]);
     edit(&mut app, ops).unwrap();
@@ -93,6 +94,8 @@ fn one_copy_is_drawn_its_own_way() {
     let out = &net["arcs"][1]["drawn"];
     assert_eq!((&out[0]["to"], &out[1]["to"]), (&json!("p1"), &json!("p2")));
     assert_eq!(out[1]["bends"], json!([[440.0, -100.0]]));
+    assert_eq!(out[0].get("ends"), None);
+    assert_eq!(out[1]["ends"], json!({ "from": [6.0, 10.0], "to": null }));
     assert_eq!(
         (&out[0]["color"], &out[1]["color"]),
         (&json!("#205080"), &json!("#ff0000"))
