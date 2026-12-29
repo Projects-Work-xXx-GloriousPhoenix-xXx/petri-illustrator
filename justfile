@@ -39,6 +39,6 @@ check:
 test:
     cargo test --workspace
 
-# Serve the library of solutions at http://localhost:8000
+# Serve the library of solutions at http://127.0.0.1:8000
 library-serve:
-    python -m http.server 8000 --directory library
+    python -m http.server 8000 --bind 127.0.0.1 --directory library

@@ -75,6 +75,9 @@ function loadTasks() {
   return store.tasks;
 }
 
+// The picture of a solution that stands for it: the one marked, or else the first.
+const mainPicture = (s) => s.pictures.find((p) => p.main) || s.pictures[0];
+
 const paths = (s) => [s.model, ...s.pictures.map((p) => p.file)].map((name) => `${s.folder}/${name}`);
 
 async function removeFiles(list) {

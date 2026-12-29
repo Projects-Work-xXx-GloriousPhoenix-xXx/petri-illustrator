@@ -268,6 +268,8 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .main-mark, .main-mark:hover { color: var(--accent); background: var(--accent-soft); border-color: transparent; cursor: default; }
 #solutions-form, .answers-form, .pictures-form { display: grid; gap: 0.75rem; width: 100%; min-width: 0; }
 .pictures-form:empty { display: none; }
+.picture { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; }
+.picture label { flex: 1 1 260px; }
 
 @media (max-width: 900px) {
   .top { flex-wrap: wrap; padding: 0 1rem; position: static; }

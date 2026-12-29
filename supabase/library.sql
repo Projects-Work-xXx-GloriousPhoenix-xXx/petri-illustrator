@@ -25,9 +25,10 @@ create table if not exists public.library_tasks (
   tickets text[] not null default '{}'
     check (array_to_string(tickets, ',') ~ '^([1-9][0-9]*\.[1-9](,[1-9][0-9]*\.[1-9])*)?$'),
   condition text not null,
-  -- [{ name, folder, model, pictures: [{ file, caption }], text, simulation,
-  --    answers: [{ question, answer, check }] }]; the files lie in the bucket under folder/, and
-  -- every new set of files gets a new folder.
+  -- [{ name, folder, model, pictures: [{ file, caption, main }], text, simulation,
+  --    answers: [{ question, answer, check }] }]; main: true is on the picture shown in the list
+  -- (none: the first). The files lie in the bucket under folder/, and every new set of files
+  -- gets a new folder.
   solutions jsonb not null default '[]' check (jsonb_typeof(solutions) = 'array'),
   created_at timestamptz not null default now()
 );
