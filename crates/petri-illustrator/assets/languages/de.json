@@ -910,7 +910,11 @@
     "As in the toolbar, the first seed too": "Wie in der Symbolleiste, auch der erste Startwert",
     "Save the table": "Tabelle speichern",
     "Save the values": "Werte speichern",
-    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± ist die halbe Breite des Intervalls, das den wahren Mittelwert mit 95 % Wahrscheinlichkeit enthält, nach den Unterschieden der Läufe."
+    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± ist die halbe Breite des Intervalls, das den wahren Mittelwert mit 95 % Wahrscheinlichkeit enthält, nach den Unterschieden der Läufe.",
+    "Tokens with a number": "Marken mit einer Zahl",
+    "Measurements and series": "Messungen und Serien",
+    "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "Schalten Sie bei einer Stelle die Zahlen ein, und jede ihrer Marken hat eine eigene: die Länge einer Nachricht, die Dringlichkeit eines Auftrags. Die Stelle bestimmt, welche zuerst entnommen wird; eine Transition kann für eine größere Zahl länger dauern; eine Ausgangskante zu einer solchen Stelle bestimmt, woher die Zahl kommt: von der entnommenen Marke oder aus einer Verteilung.",
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "Im Bereich der Simulation: Die Zeit der Marken misst, wie lange Marken von einer Stelle zu einer anderen brauchen, und passt eine Verteilung an; die Serie von Läufen geht die Werte eines Modellparameters durch, lässt das Netz mit jedem mehrmals laufen und zeigt die Mittelwerte mit ihren Fehlern in einer Tabelle und einem Diagramm, die sich speichern lassen."
   },
   "kinds": {
     "standard": "normal",

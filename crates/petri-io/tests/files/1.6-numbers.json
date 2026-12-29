@@ -1,0 +1,171 @@
+{
+  "format": "petri-illustrator",
+  "version": 1,
+  "net": {
+    "name": "Numbers",
+    "places": [
+      {
+        "name": "Source",
+        "initial_tokens": 1,
+        "position": [
+          0.0,
+          0.0
+        ],
+        "label": "auto"
+      },
+      {
+        "name": "Queue",
+        "initial_tokens": 2,
+        "numbers": {
+          "first": "smallest",
+          "initial": [
+            5.0,
+            12.5
+          ]
+        },
+        "position": [
+          200.0,
+          0.0
+        ],
+        "label": "auto"
+      },
+      {
+        "name": "Done",
+        "initial_tokens": 0,
+        "numbers": {
+          "first": "arrival"
+        },
+        "position": [
+          400.0,
+          0.0
+        ],
+        "label": "auto"
+      },
+      {
+        "name": "Batch",
+        "initial_tokens": 0,
+        "position": [
+          600.0,
+          0.0
+        ],
+        "label": "auto"
+      }
+    ],
+    "transitions": [
+      {
+        "name": "Come",
+        "priority": 0,
+        "position": [
+          100.0,
+          0.0
+        ],
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "exponential",
+          "mean": 30.0
+        }
+      },
+      {
+        "name": "Handle",
+        "priority": 0,
+        "position": [
+          300.0,
+          0.0
+        ],
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "constant",
+          "value": 1.0
+        },
+        "per_unit": {
+          "factor": 2.0
+        },
+        "channels": 1
+      },
+      {
+        "name": "Send",
+        "priority": 0,
+        "position": [
+          500.0,
+          0.0
+        ],
+        "label": "auto",
+        "orientation": "vertical",
+        "delay": {
+          "law": "constant",
+          "value": 60.0
+        }
+      }
+    ],
+    "arcs": [
+      {
+        "place": 0,
+        "transition": 0,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 0,
+        "transition": 0,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 1,
+        "transition": 1,
+        "direction": "input",
+        "weight": 1,
+        "kind": "standard"
+      },
+      {
+        "place": 1,
+        "transition": 0,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard",
+        "number": {
+          "law": {
+            "law": "uniform",
+            "mean": 10.0,
+            "spread": 4.0
+          }
+        }
+      },
+      {
+        "place": 2,
+        "transition": 1,
+        "direction": "output",
+        "weight": 1,
+        "kind": "standard",
+        "number": {
+          "of": 1
+        }
+      },
+      {
+        "place": 2,
+        "transition": 2,
+        "direction": "input",
+        "weight": 3,
+        "kind": "all"
+      },
+      {
+        "place": 3,
+        "transition": 2,
+        "direction": "output",
+        "weight": 1,
+        "kind": "all"
+      }
+    ],
+    "token_times": [
+      {
+        "name": "Handling",
+        "from": 1,
+        "to": 2
+      }
+    ]
+  }
+}

@@ -910,7 +910,11 @@
     "As in the toolbar, the first seed too": "Come nella barra degli strumenti, anche il primo seme",
     "Save the table": "Salva la tabella",
     "Save the values": "Salva i valori",
-    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± è metà dell’intervallo che contiene la vera media con probabilità del 95 %, in base alla differenza tra le esecuzioni."
+    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± è metà dell’intervallo che contiene la vera media con probabilità del 95 %, in base alla differenza tra le esecuzioni.",
+    "Tokens with a number": "Token con un numero",
+    "Measurements and series": "Misure e serie",
+    "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "Attiva i numeri di un posto e ogni suo token ne avrà uno: la lunghezza di un messaggio, l’urgenza di un ordine. Il posto stabilisce quale viene preso per primo; una transizione può durare di più con un numero maggiore; un arco di uscita verso quel posto stabilisce da dove viene il numero: dal token preso o da una legge.",
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "Nel pannello della simulazione: il tempo dei token misura quanto impiegano i token da un posto a un altro e vi adatta una legge; la serie di esecuzioni scorre i valori di un parametro del modello, esegue la rete più volte con ciascuno e mostra le medie con i loro errori in una tabella e in un grafico, che si possono salvare."
   },
   "kinds": {
     "standard": "normale",

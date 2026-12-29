@@ -910,7 +910,11 @@
     "As in the toolbar, the first seed too": "ツールバーの設定どおり（最初のシードも）",
     "Save the table": "表を保存",
     "Save the values": "値を保存",
-    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± は実行間のばらつきから求めた、真の平均を 95 % の確率で含む区間の半幅です。"
+    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± は実行間のばらつきから求めた、真の平均を 95 % の確率で含む区間の半幅です。",
+    "Tokens with a number": "番号付きトークン",
+    "Measurements and series": "計測と連続実行",
+    "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "プレースの番号を有効にすると、各トークンがそれぞれの数を持ちます（メッセージの長さ、注文の緊急度など）。どれを先に取るかはプレースで決めます。数が大きいほどトランジションに時間がかかるようにもできます。そのプレースへの出力アークでは、数の由来（取ったトークン、または分布）を選びます。",
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "シミュレーションのパネルで：トークンの時間は、あるプレースから別のプレースまでの所要時間を測り、分布を当てはめます。連続実行は、モデルのパラメータの値を順に変えて各値でネットを数回実行し、平均と誤差を表とグラフで示します（保存できます）。"
   },
   "kinds": {
     "standard": "標準",

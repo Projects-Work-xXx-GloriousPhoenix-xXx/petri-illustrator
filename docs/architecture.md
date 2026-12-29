@@ -19,11 +19,11 @@ Dependencies only point down: `petri-illustrator` → `petri-sim`, `petri-io` �
 The meaning of an input arc is not hard-coded. Each arc stores the id of an *arc kind*; the kind is
 looked up in an `ArcKindRegistry` and answers:
 
-| Question | Method | Standard | Inhibitor | Information, hold | Dynamic priority |
-|---|---|---|---|---|---|
-| Does the arc allow firing? | `enables(w, M(p))` | `M(p) ≥ w` | `M(p) < w` | `M(p) ≥ w` | always |
-| How many tokens does firing take? | `consumes(w, M(p))` | `w` | 0 | 0 | 0 |
-| What does it add to the priority? | `priority_bonus(w, M(p))` | 0 | 0 | 0 | `w · M(p)` |
+| Question | Method | Standard | All | Inhibitor | Information, hold | Dynamic priority |
+|---|---|---|---|---|---|---|
+| Does the arc allow firing? | `enables(w, M(p))` | `M(p) ≥ w` | `M(p) ≥ w` | `M(p) < w` | `M(p) ≥ w` | always |
+| How many tokens does firing take? | `consumes(w, M(p))` | `w` | `M(p)` | 0 | 0 | 0 |
+| What does it add to the priority? | `priority_bonus(w, M(p))` | 0 | 0 | 0 | 0 | `w · M(p)` |
 
 Conflicts between enabled transitions are resolved by dynamic priority (the sum of bonuses), then
 by static priority, then at random.
@@ -55,6 +55,16 @@ hooks that the simulation engine calls; those hooks belong to the arc kind, not 
 - a seeded xoshiro256** generator, so a run with the same seed is repeated exactly;
 - statistics after an optional warm-up: time-weighted mean and max tokens per place; busy share,
   ended and interrupted firings per transition; a trace of events.
+
+What goes beyond counts of tokens is kept only where a net asks for it (`engine/tokens.rs`): a place
+whose tokens have numbers (`Place::numbers`) or lie on the way of a measured time
+(`Net::token_times`) holds a queue of them, each with its number and the starts of the times it
+carries; the other places stay plain counts. A firing keeps what it took until it ends, and its
+output arcs say what the new tokens get (`Arc::number`; the k-th put, of the k-th taken).
+`Collected` gathers the times with a generator of its own, so measuring changes nothing in the run,
+and `fit` compares laws with them. `Series` runs many nets with many seeds on several threads; its
+results do not depend on how many. `Estimate` is a mean with its 95 % error by Student's
+distribution.
 
 Petri objects: a net may be divided into objects (`Net::objects`; each place and transition
 names its object, or none). Objects share tokens only through reference places: a place with

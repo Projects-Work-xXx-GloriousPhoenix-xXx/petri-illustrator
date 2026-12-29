@@ -910,7 +910,11 @@
     "As in the toolbar, the first seed too": "Como en la barra de herramientas, también la primera semilla",
     "Save the table": "Guardar la tabla",
     "Save the values": "Guardar los valores",
-    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± es la mitad del intervalo que contiene la media verdadera con una probabilidad del 95 %, según la diferencia entre las ejecuciones."
+    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± es la mitad del intervalo que contiene la media verdadera con una probabilidad del 95 %, según la diferencia entre las ejecuciones.",
+    "Tokens with a number": "Marcas con un número",
+    "Measurements and series": "Mediciones y series",
+    "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "Activa los números de un lugar y cada una de sus marcas tendrá el suyo: la longitud de un mensaje, la urgencia de un pedido. El lugar indica cuál se toma primero; una transición puede durar más con un número mayor; un arco de salida hacia ese lugar indica de dónde viene el número: de la marca tomada o de una ley.",
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "En el panel de la simulación: el tiempo de las marcas mide cuánto tardan las marcas de un lugar a otro y le ajusta una ley; la serie de ejecuciones recorre los valores de un parámetro del modelo, ejecuta la red varias veces con cada uno y muestra las medias con sus errores en una tabla y un gráfico, que se pueden guardar."
   },
   "kinds": {
     "standard": "normal",

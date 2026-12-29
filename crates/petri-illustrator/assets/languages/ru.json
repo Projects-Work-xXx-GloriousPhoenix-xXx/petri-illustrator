@@ -910,7 +910,11 @@
     "As in the toolbar, the first seed too": "Как на панели инструментов, первое зерно тоже",
     "Save the table": "Сохранить таблицу",
     "Save the values": "Сохранить значения",
-    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± – половина интервала, который накрывает истинное среднее с вероятностью 95 %, по разнице между прогонами."
+    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± – половина интервала, который накрывает истинное среднее с вероятностью 95 %, по разнице между прогонами.",
+    "Tokens with a number": "Маркеры с числом",
+    "Measurements and series": "Измерения и серии",
+    "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "Включите у позиции «Числа», и у каждого её маркера будет своё: длина сообщения, срочность заказа. Позиция определяет, какой забирается первым; переход может длиться дольше для большего числа («На единицу числа»); выходная дуга в такую позицию определяет, откуда берётся число: от забранного маркера или по закону.",
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "На панели моделирования: «Время маркеров» измеряет, сколько маркеры идут от одной позиции до другой, и подбирает закон распределения; «Серия прогонов» перебирает значения параметра модели, выполняет сеть несколько раз с каждым и показывает средние с погрешностями в таблице и на графике, которые можно сохранить."
   },
   "kinds": {
     "standard": "обычная",

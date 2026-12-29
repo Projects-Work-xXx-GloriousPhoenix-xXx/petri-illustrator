@@ -910,7 +910,11 @@
     "As in the toolbar, the first seed too": "Comme dans la barre d’outils, la première graine aussi",
     "Save the table": "Enregistrer le tableau",
     "Save the values": "Enregistrer les valeurs",
-    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± est la moitié de l’intervalle qui contient la vraie moyenne avec une probabilité de 95 %, d’après l’écart entre les exécutions."
+    "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± est la moitié de l’intervalle qui contient la vraie moyenne avec une probabilité de 95 %, d’après l’écart entre les exécutions.",
+    "Tokens with a number": "Jetons avec un nombre",
+    "Measurements and series": "Mesures et séries",
+    "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "Activez les nombres d’une place, et chacun de ses jetons a le sien : la longueur d’un message, l’urgence d’une commande. La place indique lequel est pris en premier ; une transition peut durer plus longtemps pour un nombre plus grand ; un arc de sortie vers une telle place indique d’où vient le nombre : du jeton pris ou d’une loi.",
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "Dans le panneau de la simulation : le temps des jetons mesure combien de temps les jetons mettent d’une place à une autre et y ajuste une loi ; la série d’exécutions parcourt les valeurs d’un paramètre du modèle, exécute le réseau plusieurs fois avec chacune et montre les moyennes avec leurs erreurs dans un tableau et un graphique, que l’on peut enregistrer."
   },
   "kinds": {
     "standard": "ordinaire",
