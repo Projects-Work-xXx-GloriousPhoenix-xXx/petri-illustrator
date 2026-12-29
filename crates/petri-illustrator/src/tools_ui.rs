@@ -21,9 +21,9 @@ pub(crate) use lists::{
 pub(crate) use paint::{
     PaintFn, paint_arc, paint_arrange, paint_bookmark, paint_cross, paint_export, paint_home,
     paint_object, paint_pause, paint_place, paint_plus, paint_reset, paint_run, paint_select,
-    paint_step, paint_swap, paint_transition, paint_warning, paint_zoom,
+    paint_step, paint_step_back, paint_swap, paint_transition, paint_warning, paint_zoom,
 };
-pub(crate) use segments::{action_button, check, dropdown, field, number, quiet_icon};
+pub(crate) use segments::{action_button, check, dropdown, field, number, quiet_icon, section};
 
 /// Fill, border and ink of a button: chosen (an accent tint), hovered or at rest.
 fn look(visuals: &egui::Visuals, selected: bool, hovered: bool) -> (Color32, Stroke, Color32) {

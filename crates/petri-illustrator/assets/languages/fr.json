@@ -948,7 +948,17 @@
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "Pas stable à {end} : {what}. Allongez l’exécution ; si la valeur continue de croître, le réseau ne suit pas et il n’y a pas de régime permanent",
     "Set the warm-up to {at}": "Régler la mise en régime à {at}",
     "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "Dans une série, plusieurs paramètres, jusqu’à trois, donnent une grille de valeurs, montrée comme une carte ; « Chercher » trouve où une grandeur est la plus petite ou la plus grande, avec des pas plus fins et plus d’exécutions à proximité ; « Trouver la mise en régime » dit à partir de quand le réseau ne dépend plus de son début.",
-    "Best values and the warm-up": "Meilleures valeurs et mise en régime"
+    "Best values and the warm-up": "Meilleures valeurs et mise en régime",
+    "Blue": "Bleu",
+    "Temperature": "Température",
+    "Fire": "Feu",
+    "Grey": "Gris",
+    "The colours of the map": "Les couleurs de la carte",
+    "Logarithmic colours": "Couleurs logarithmiques",
+    "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Des pas de couleur égaux correspondent à des rapports égaux, non à des différences égales : quelques très grandes valeurs ne rendent pas les autres semblables",
+    "Step back": "Pas en arrière",
+    "Take the last firing back": "Annuler le dernier franchissement",
+    "Undo the last single thing: the run goes on from there as before": "Annuler le dernier événement : l’exécution reprend de là comme avant"
   },
   "kinds": {
     "standard": "ordinaire",

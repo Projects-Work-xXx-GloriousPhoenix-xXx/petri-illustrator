@@ -176,3 +176,78 @@ fn the_canvas_shows_one_copy_of_a_counted_object() {
     sim.copies.insert(o, 500);
     assert_eq!(sim.copy(&net, o), 200, "fewer since it was chosen");
 }
+
+/// A queue with one server.
+fn queue() -> Net {
+    let mut net = Net::new("queue");
+    let [ready, line, free, done] = [1, 0, 1, 0].map(|n| net.add_place("", n));
+    let (come, serve) = (net.add_transition("", 0), net.add_transition("", 0));
+    net[come].delay = petri_core::Delay::Exponential { mean: 1.0 };
+    net[serve].delay = petri_core::Delay::Exponential { mean: 0.7 };
+    for (p, t) in [(ready, come), (line, serve), (free, serve)] {
+        net.add_input(p, t, 1, "standard");
+    }
+    for (t, p) in [(come, ready), (come, line), (serve, free), (serve, done)] {
+        net.add_output(t, p, 1);
+    }
+    net
+}
+
+#[test]
+fn a_run_goes_back_step_by_step_and_on_again_as_before() {
+    let (net, registry) = (queue(), ArcKindRegistry::with_builtins());
+    let mut panel = SimPanel {
+        warmup: 3.0,
+        ..SimPanel::default()
+    };
+    let state = |panel: &SimPanel| {
+        let run = panel.run.as_ref().unwrap();
+        (
+            run.time(),
+            run.marking().clone(),
+            run.statistics(),
+            panel.trace.clone(),
+        )
+    };
+    assert!(!panel.can_step_back());
+    let mut before = Vec::new();
+    for _ in 0..60 {
+        panel.step(&net, &registry).unwrap();
+        before.push(state(&panel));
+    }
+    while let Some(known) = before.pop() {
+        assert_eq!(state(&panel), known);
+        assert!(panel.can_step_back());
+        panel.step_back(&net, &registry).unwrap().unwrap();
+    }
+    // At the start there is nothing before.
+    assert!(!panel.can_step_back());
+    assert_eq!(panel.step_back(&net, &registry), Ok(None));
+    assert_eq!(state(&panel).0, 0.0);
+}
+
+#[test]
+fn from_the_end_of_a_long_run_one_goes_back_to_its_last_step() {
+    let (net, registry) = (queue(), ArcKindRegistry::with_builtins());
+    let mut panel = SimPanel {
+        end: 20_000.0,
+        ..SimPanel::default()
+    };
+    panel.exact_moves = false;
+    panel.run(&net, &registry).unwrap();
+    while !panel.tick(&net, &registry, 1e9).unwrap() {}
+    let steps = |panel: &SimPanel| panel.run.as_ref().unwrap().steps();
+    let (all, end) = (steps(&panel), panel.run.as_ref().unwrap().statistics());
+    let back = panel.step_back(&net, &registry).unwrap().unwrap();
+    assert!(back < 20_000.0 && steps(&panel) == all);
+    for k in 1..=200 {
+        panel.step_back(&net, &registry).unwrap().unwrap();
+        assert_eq!(steps(&panel), all - k);
+    }
+    // And the run comes to the same end.
+    panel.run(&net, &registry).unwrap();
+    while !panel.tick(&net, &registry, 1e9).unwrap() {}
+    let again = panel.run.as_ref().unwrap().statistics();
+    assert_eq!(steps(&panel), all);
+    assert_eq!(again.transitions[1].ends, end.transitions[1].ends);
+}

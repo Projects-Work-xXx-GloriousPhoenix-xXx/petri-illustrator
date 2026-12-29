@@ -3,7 +3,9 @@
 use super::{App, MODE_SHORTCUTS, Mode, Pending};
 use crate::i18n::{tr, trf};
 use crate::numbers::{self, Notation};
-use crate::tools_ui::{action_button, paint_pause, paint_reset, paint_run, paint_step};
+use crate::tools_ui::{
+    action_button, paint_pause, paint_reset, paint_run, paint_step, paint_step_back,
+};
 use eframe::egui;
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
@@ -313,65 +315,84 @@ impl App {
     }
 
     pub(crate) fn toolbar(&mut self, ui: &mut egui::Ui) {
-        let mut in_rows = false;
         ui.horizontal(|ui| {
             self.mode_switch(ui);
             self.view_switch(ui);
-            // In Edit the bar holds only the switch (the tools are in the rail): nothing to set
-            // apart from it.
-            if self.mode != Mode::Edit {
-                ui.separator();
-            }
-
-            match self.mode {
-                // The tools are in the rail beside the canvas.
-                Mode::Edit => {}
-                Mode::Play => {
-                    if action_button(ui, true, true, tr("Step"), paint_step)
-                        .on_hover_text(tr("Fire the most preferred enabled transition"))
-                        .clicked()
-                    {
-                        self.step();
-                    }
-                    if action_button(ui, true, false, tr("Reset"), paint_reset)
-                        .on_hover_text(tr("Back to the initial marking"))
-                        .clicked()
-                    {
-                        self.marking = petri_sim::initial_marking(&self.net, &self.registry);
-                        self.fired = 0;
-                        self.status = None;
-                    }
-                    ui.label(trf!("Fired: {fired}", fired = self.fired));
-                }
-                Mode::Simulate => {
-                    let row = ui.available_width();
-                    in_rows = self.sim.bar_width > row;
-                    if !in_rows {
-                        let bar = ui.horizontal(|ui| {
-                            self.sim.settings(ui);
-                            ui.separator();
-                            self.run_buttons(ui);
-                        });
-                        self.sim.bar_width = bar.response.rect.width();
-                        // It has grown out of the window: the next pass puts it in rows.
-                        if self.sim.bar_width > row {
-                            ui.ctx().request_discard("the toolbar needs another row");
-                        }
-                    } else {
-                        // Where nothing can push them out of the window.
-                        self.run_buttons(ui);
-                    }
-                }
-            }
         });
-        if in_rows {
+    }
+
+    /// The bar under the canvas in the modes that run the net: what makes it go, and in the
+    /// simulation the times and the speed.
+    pub(crate) fn run_bar(&mut self, ui: &mut egui::Ui) {
+        if self.mode == Mode::Play {
+            ui.horizontal(|ui| self.game_buttons(ui));
+            return;
+        }
+        let row = ui.available_width();
+        if self.sim.bar_width > row {
+            // Where nothing can push them out of the window.
+            ui.horizontal(|ui| self.run_buttons(ui));
             ui.horizontal(|ui| self.sim.settings(ui));
+            return;
+        }
+        let bar = ui.horizontal(|ui| {
+            self.run_buttons(ui);
+            ui.separator();
+            self.sim.settings(ui);
+        });
+        self.sim.bar_width = bar.response.rect.width();
+        // It has grown out of the window: the next pass puts it in rows.
+        if self.sim.bar_width > row {
+            ui.ctx().request_discard("the bar needs another row");
         }
     }
 
-    /// Run or Pause, Step and Reset.
+    /// Step back, Step and Reset of the token game.
+    fn game_buttons(&mut self, ui: &mut egui::Ui) {
+        if action_button(
+            ui,
+            !self.past.is_empty(),
+            false,
+            tr("Step back"),
+            paint_step_back,
+        )
+        .on_hover_text(tr("Take the last firing back"))
+        .clicked()
+        {
+            self.unfire();
+        }
+        if action_button(ui, true, true, tr("Step"), paint_step)
+            .on_hover_text(tr("Fire the most preferred enabled transition"))
+            .clicked()
+        {
+            self.step();
+        }
+        if action_button(ui, true, false, tr("Reset"), paint_reset)
+            .on_hover_text(tr("Back to the initial marking"))
+            .clicked()
+        {
+            self.restart_game();
+            self.status = None;
+        }
+        ui.label(trf!("Fired: {fired}", fired = self.fired));
+    }
+
+    /// Step back, Run or Pause, Step and Reset.
     fn run_buttons(&mut self, ui: &mut egui::Ui) {
         let running = self.sim.is_running();
+        let back = self.sim.can_step_back();
+        if action_button(ui, back, false, tr("Step back"), paint_step_back)
+            .on_hover_text(tr(
+                "Undo the last single thing: the run goes on from there as before",
+            ))
+            .clicked()
+        {
+            match self.sim.step_back(&self.net, &self.registry) {
+                Ok(Some(time)) => self.info(format!("t = {time:.3}")),
+                Ok(None) => {}
+                Err(e) => self.report(Err(e)),
+            }
+        }
         if running {
             if action_button(ui, true, true, tr("Pause"), paint_pause)
                 .on_hover_text(tr("Pause the run; Run goes on from here"))

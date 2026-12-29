@@ -948,7 +948,17 @@
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "Do {end} se neustálilo: {what}. Prodlužte běh; pokud dál roste, síť nestíhá a ustálený stav není",
     "Set the warm-up to {at}": "Nastavit zahřívání {at}",
     "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "V sérii dává několik parametrů, nejvýše tři, mřížku hodnot zobrazenou jako mapa; „Hledat“ najde, kde je veličina nejmenší nebo největší, s jemnějším krokem a více běhy poblíž; „Najít zahřívání“ řekne, odkdy síť už nezávisí na začátku.",
-    "Best values and the warm-up": "Nejlepší hodnoty a zahřívání"
+    "Best values and the warm-up": "Nejlepší hodnoty a zahřívání",
+    "Blue": "Modrá",
+    "Temperature": "Teplota",
+    "Fire": "Oheň",
+    "Grey": "Šedá",
+    "The colours of the map": "Barvy mapy",
+    "Logarithmic colours": "Logaritmické barvy",
+    "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Stejné kroky barvy odpovídají stejným poměrům hodnot, ne rozdílům: několik velmi velkých hodnot nesjednotí ostatní",
+    "Step back": "Krok zpět",
+    "Take the last firing back": "Vrátit poslední provedení",
+    "Undo the last single thing: the run goes on from there as before": "Vrátit poslední jednotlivou událost: běh odtud pokračuje stejně"
   },
   "kinds": {
     "standard": "obyčejná",

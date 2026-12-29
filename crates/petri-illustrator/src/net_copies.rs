@@ -406,8 +406,7 @@ impl App {
             return;
         }
         self.sim.reset();
-        self.marking = petri_sim::initial_marking(&self.net, &self.registry);
-        self.fired = 0;
+        self.restart_game();
         self.info(tr(
             "Started anew: the Petri net view runs every copy as nodes of its own.",
         ));

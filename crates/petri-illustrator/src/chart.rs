@@ -1,8 +1,10 @@
 //! Charts of results: bars and lines with their errors, in a window and as a picture.
 
 mod cells;
+mod palette;
 
 pub(crate) use cells::Cell;
+pub(crate) use palette::Colouring;
 
 use crate::export::Picture;
 use crate::i18n::tr;
@@ -49,8 +51,7 @@ struct Look {
     ink: Color32,
     weak: Color32,
     grid: Color32,
-    /// Of a map, from the least value to the greatest: one hue.
-    ramp: [Color32; 3],
+    dark: bool,
     surface: Color32,
     /// Of the bars or the first line, and then of the others: told apart with poor colour vision
     /// too.
@@ -68,7 +69,7 @@ impl Look {
                 ink: rgb(0x00ef_efef),
                 weak: rgb(0x009c_9c9c),
                 grid: rgb(0x003a_3a3a),
-                ramp: [0x0014_304f, 0x002a_78c8, 0x00c4_e0ff].map(rgb),
+                dark,
                 surface,
                 series: [0x0033_8ced, 0x00e7_6624, 0x0000_a888, 0x00d2_8e05].map(rgb),
             }
@@ -77,7 +78,7 @@ impl Look {
                 ink: rgb(0x0019_1919),
                 weak: rgb(0x0066_6666),
                 grid: rgb(0x00e2_e2e2),
-                ramp: [0x00dc_ebfb, 0x0042_8fde, 0x000a_3568].map(rgb),
+                dark,
                 surface,
                 series: [0x0025_7de0, 0x00f4_7230, 0x0000_b894, 0x00f2_a600].map(rgb),
             }

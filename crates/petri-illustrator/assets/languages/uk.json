@@ -948,7 +948,17 @@
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "До {end} не усталилося: {what}. Візьміть довший прогін; якщо величина й далі росте, мережа не встигає, і сталого режиму немає",
     "Set the warm-up to {at}": "Поставити розігрів {at}",
     "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "У серії кілька параметрів, до трьох, дають сітку значень, показану картою; «Шукати» знаходить, де величина найменша або найбільша, з дрібнішим кроком і більшою кількістю прогонів поруч; «Знайти розігрів» каже, відколи мережа вже не залежить від початку.",
-    "Best values and the warm-up": "Найкращі значення і розігрів"
+    "Best values and the warm-up": "Найкращі значення і розігрів",
+    "Blue": "Синя",
+    "Temperature": "Температурна",
+    "Fire": "Вогонь",
+    "Grey": "Сіра",
+    "The colours of the map": "Кольори карти",
+    "Logarithmic colours": "Логарифмічні кольори",
+    "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Однакові кроки кольору дістають однакові відношення значень, а не різниці: кілька дуже великих значень не роблять решту однаковою",
+    "Step back": "Крок назад",
+    "Take the last firing back": "Скасувати останнє спрацьовування",
+    "Undo the last single thing: the run goes on from there as before": "Скасувати останню окрему подію: далі прогін піде так само"
   },
   "kinds": {
     "standard": "звичайна",

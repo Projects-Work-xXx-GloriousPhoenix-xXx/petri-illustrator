@@ -948,7 +948,17 @@
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "Non stabile a {end}: {what}. Allungate l’esecuzione; se continua a crescere, la rete non tiene il passo e non c’è regime stazionario",
     "Set the warm-up to {at}": "Imposta il riscaldamento a {at}",
     "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "In una serie più parametri, fino a tre, danno una griglia di valori, mostrata come una mappa; «Cercare» trova dove una grandezza è minima o massima, con passi più fini e più esecuzioni vicino; «Trova il riscaldamento» dice da quando la rete non dipende più dall’inizio.",
-    "Best values and the warm-up": "Valori migliori e riscaldamento"
+    "Best values and the warm-up": "Valori migliori e riscaldamento",
+    "Blue": "Blu",
+    "Temperature": "Temperatura",
+    "Fire": "Fuoco",
+    "Grey": "Grigio",
+    "The colours of the map": "I colori della mappa",
+    "Logarithmic colours": "Colori logaritmici",
+    "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Passi uguali di colore corrispondono a rapporti uguali dei valori, non a differenze uguali: pochi valori molto grandi non rendono simili gli altri",
+    "Step back": "Passo indietro",
+    "Take the last firing back": "Annulla l’ultimo scatto",
+    "Undo the last single thing: the run goes on from there as before": "Annulla l’ultimo evento: l’esecuzione prosegue da lì come prima"
   },
   "kinds": {
     "standard": "normale",

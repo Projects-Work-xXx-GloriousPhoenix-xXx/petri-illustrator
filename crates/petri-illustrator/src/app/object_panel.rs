@@ -26,7 +26,7 @@ impl App {
             return;
         }
         let names = object_names(&self.net);
-        ui.collapsing(tr("Object priorities"), |ui| {
+        crate::tools_ui::section(tr("Object priorities")).show(ui, |ui| {
             ui.label(
                 RichText::new(tr(
                     "Of objects competing for a token the one with the higher priority goes \

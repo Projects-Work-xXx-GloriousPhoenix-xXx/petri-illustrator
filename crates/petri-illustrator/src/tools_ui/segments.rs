@@ -174,7 +174,28 @@ pub(crate) fn input_look(ui: &mut egui::Ui) {
 /// A dropdown, drawn as an input box when added with [`field`], whose options fill its list
 /// from edge to edge, as the parts of the mode switch fill it.
 pub(crate) fn dropdown(id_salt: impl egui::AsIdSalt) -> egui::ComboBox<'static> {
-    egui::ComboBox::from_id_salt(id_salt).popup_style(flush_list())
+    egui::ComboBox::from_id_salt(id_salt)
+        .popup_style(flush_list())
+        .icon(|ui, rect, visuals, _| {
+            chevron(ui.painter(), rect.center(), 0.25, visuals.fg_stroke.color);
+        })
+}
+
+/// A section that opens and closes, with a mark as those of the dropdowns.
+pub(crate) fn section(title: impl Into<egui::WidgetText>) -> egui::CollapsingHeader<'static> {
+    egui::CollapsingHeader::new(title).icon(|ui, openness, response| {
+        let ink = ui.style().interact(response).fg_stroke.color;
+        let turn = 0.25 * openness;
+        chevron(ui.painter(), response.rect.center(), turn, ink);
+    })
+}
+
+/// A small angle pointing right, turned clockwise by `turn` of a full turn.
+fn chevron(painter: &egui::Painter, at: egui::Pos2, turn: f32, ink: Color32) {
+    let turn = egui::emath::Rot2::from_angle(turn * std::f32::consts::TAU);
+    let points = [(-2.0, -4.0), (2.0, 0.0), (-2.0, 4.0)];
+    let points = points.map(|(x, y)| at + turn * Vec2::new(x, y));
+    painter.add(egui::Shape::line(points.to_vec(), Stroke::new(1.5, ink)));
 }
 
 /// Adds widgets with the look of input boxes (see [`input_look`]): for a dropdown, which holds a

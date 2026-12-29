@@ -128,6 +128,9 @@ pub struct Simulation {
     due: usize,
     /// Firings started at the current time.
     starts_now: u64,
+    /// The steps done, and the time of the last one.
+    steps: u64,
+    stepped_at: f64,
 }
 
 impl Simulation {
@@ -207,6 +210,8 @@ impl Simulation {
             just_ended: false,
             due: 0,
             starts_now: 0,
+            steps: 0,
+            stepped_at: 0.0,
         };
         run.queue_tokens();
         Ok(run)
@@ -239,6 +244,23 @@ impl Simulation {
     #[must_use]
     pub fn between_firings(&self) -> bool {
         self.just_ended && self.due == 0
+    }
+
+    fn stepped(&mut self) {
+        self.steps += 1;
+        self.stepped_at = self.time;
+    }
+
+    /// How many steps (see [`Simulation::step`]) were done, from the start of the run.
+    #[must_use]
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// Whether the clock has gone on since the last step, as at the end of a run.
+    #[must_use]
+    pub fn waited(&self) -> bool {
+        self.time > self.stepped_at
     }
 
     /// When the next firing ends, if any is in progress.
@@ -370,6 +392,7 @@ impl Simulation {
                 Phase::Starting => {
                     if let Some(t) = self.choose(registry)? {
                         self.start(t, registry)?;
+                        self.stepped();
                         return Ok(true);
                     }
                     let Some(next) = self.next_time() else {
@@ -399,6 +422,7 @@ impl Simulation {
                     };
                     if let Some((i, j)) = due {
                         self.end(TransitionId(id(i)), j)?;
+                        self.stepped();
                         return Ok(true);
                     }
                     self.phase = Phase::Starting;

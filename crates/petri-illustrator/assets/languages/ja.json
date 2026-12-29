@@ -948,7 +948,17 @@
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "{end} までに安定しません：{what}。もっと長く実行してください。増え続けるなら処理が追いつかず、定常状態はありません",
     "Set the warm-up to {at}": "ウォームアップを {at} に設定",
     "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "シリーズでは最大 3 つのパラメーターで値の格子を作り、地図として表示します。「探すもの」は量が最小または最大になる場所を、近くで刻みを細かくし実行を増やして見つけます。「ウォームアップを求める」は、ネットがいつから開始状態に依存しなくなるかを示します。",
-    "Best values and the warm-up": "最良の値とウォームアップ"
+    "Best values and the warm-up": "最良の値とウォームアップ",
+    "Blue": "青",
+    "Temperature": "温度",
+    "Fire": "炎",
+    "Grey": "グレー",
+    "The colours of the map": "地図の色",
+    "Logarithmic colours": "対数の配色",
+    "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "色の等間隔が値の差ではなく比に対応します。少数の非常に大きな値があっても、他の値の違いが見えます",
+    "Step back": "1 つ戻る",
+    "Take the last firing back": "最後の発火を取り消します",
+    "Undo the last single thing: the run goes on from there as before": "最後の出来事を 1 つ取り消します。そこからの実行は前と同じです"
   },
   "kinds": {
     "standard": "標準",

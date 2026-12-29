@@ -209,7 +209,7 @@ impl SimPanel {
             });
         ui.separator();
 
-        egui::CollapsingHeader::new(trf!("Trace (last {TRACE_LIMIT})", TRACE_LIMIT))
+        crate::tools_ui::section(trf!("Trace (last {TRACE_LIMIT})", TRACE_LIMIT))
             .default_open(false)
             .show(ui, |ui| {
                 for line in &self.trace {

@@ -98,7 +98,7 @@ pub(crate) fn way(ui: &mut egui::Ui, salt: egui::Id, net: &Net, time: &mut Token
     if way.is_empty() {
         return;
     }
-    egui::CollapsingHeader::new(trf!("On the way: {n}", n = way.len()))
+    crate::tools_ui::section(trf!("On the way: {n}", n = way.len()))
         .id_salt(salt)
         .show(ui, |ui| {
             for on in way {

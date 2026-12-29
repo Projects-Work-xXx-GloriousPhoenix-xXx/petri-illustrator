@@ -948,7 +948,17 @@
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "К {end} не установилось: {what}. Возьмите прогон длиннее; если величина и дальше растёт, сеть не справляется, и установившегося режима нет",
     "Set the warm-up to {at}": "Поставить разогрев {at}",
     "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "В серии несколько параметров, до трёх, дают сетку значений, показанную картой; «Искать» находит, где величина наименьшая или наибольшая, с более мелким шагом и большим числом прогонов рядом; «Найти разогрев» говорит, с какого времени сеть уже не зависит от начала.",
-    "Best values and the warm-up": "Лучшие значения и разогрев"
+    "Best values and the warm-up": "Лучшие значения и разогрев",
+    "Blue": "Синяя",
+    "Temperature": "Температурная",
+    "Fire": "Огонь",
+    "Grey": "Серая",
+    "The colours of the map": "Цвета карты",
+    "Logarithmic colours": "Логарифмические цвета",
+    "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Одинаковые шаги цвета получают одинаковые отношения значений, а не разности: несколько очень больших значений не делают остальные одинаковыми",
+    "Step back": "Шаг назад",
+    "Take the last firing back": "Отменить последнее срабатывание",
+    "Undo the last single thing: the run goes on from there as before": "Отменить последнее отдельное событие: дальше прогон пойдёт так же"
   },
   "kinds": {
     "standard": "обычная",

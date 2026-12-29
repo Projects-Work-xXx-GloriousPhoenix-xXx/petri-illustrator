@@ -130,6 +130,10 @@ fn main() -> eframe::Result {
                 .and_then(|s| eframe::get_value::<String>(s, app::NOTATION_KEY))
                 .and_then(|id| numbers::Notation::from_id(&id));
             numbers::set_notation(notation.unwrap_or_default());
+            let colours = (cc.storage)
+                .and_then(|s| eframe::get_value::<String>(s, app::MAP_COLOURS_KEY))
+                .and_then(|id| chart::Colouring::from_id(&id));
+            colours.unwrap_or_default().choose();
             let mut app = app::App::new(theme, recent);
             app.export.language = language(app::EXPORT_LANGUAGE_KEY);
             let flag = |key| {

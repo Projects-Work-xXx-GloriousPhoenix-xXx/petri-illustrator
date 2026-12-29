@@ -82,7 +82,7 @@ pub(crate) fn colours_section(ui: &mut egui::Ui, net: &mut Net) {
     } else {
         trf!("Token colours ({a})", a = net.colours.len())
     };
-    egui::CollapsingHeader::new(title)
+    crate::tools_ui::section(title)
         .id_salt("net-token-colours")
         .default_open(true)
         .show(ui, |ui| {

@@ -22,8 +22,7 @@ impl App {
                 return;
             }
             self.sim.reset();
-            self.marking = petri_sim::initial_marking(&self.net, &self.registry);
-            self.fired = 0;
+            self.restart_game();
             self.drag = None;
             self.arc_from = None;
             self.status = None;
@@ -54,9 +53,11 @@ impl App {
 
     fn fire_with(&mut self, t: TransitionId, kind: Option<usize>) {
         let name = self.net.transitions[t.0 as usize].name.clone();
+        let before = self.marking.clone();
         match petri_sim::fire(&self.net, t, kind, &mut self.marking, &self.registry) {
             Ok(()) => {
                 self.fired += 1;
+                self.past.push(before);
                 self.info(match kind {
                     Some(kind) => {
                         let colour = token_colours::kind_name(&self.net.colours, kind);
@@ -66,6 +67,22 @@ impl App {
                 });
             }
             Err(e) => self.error(format!("{name}: {e}")),
+        }
+    }
+
+    /// The token game from the initial marking.
+    pub(crate) fn restart_game(&mut self) {
+        self.marking = petri_sim::initial_marking(&self.net, &self.registry);
+        self.fired = 0;
+        self.past.clear();
+    }
+
+    /// Takes the last firing by hand back.
+    pub(super) fn unfire(&mut self) {
+        if let Some(before) = self.past.pop() {
+            self.marking = before;
+            self.fired -= 1;
+            self.status = None;
         }
     }
 

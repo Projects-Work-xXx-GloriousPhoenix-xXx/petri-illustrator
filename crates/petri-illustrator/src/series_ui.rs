@@ -181,7 +181,10 @@ impl SeriesWindow {
             let height = if chart.cells.is_empty() { 280.0 } else { 340.0 };
             chart.ui(ui, Vec2::new(ui.available_width().max(420.0), height));
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            if let Some(chart) = chart.as_ref().filter(|c| !c.cells.is_empty()) {
+                crate::chart::Colouring::ui(ui, chart.extent()[0]);
+            }
             if let Some(chart) = &chart
                 && quiet_button(ui, true, tr("Save the chart")).clicked()
             {

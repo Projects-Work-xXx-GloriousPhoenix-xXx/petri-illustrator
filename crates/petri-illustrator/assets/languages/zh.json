@@ -948,7 +948,17 @@
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "到 {end} 仍未稳定：{what}。请延长运行；若持续增长，说明网络处理不过来，没有稳态",
     "Set the warm-up to {at}": "将预热设为 {at}",
     "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "在系列中，最多三个参数构成取值网格，以地图显示；“寻找”在附近用更细的步长和更多运行找出某个量最小或最大之处；“求预热时间”给出网络从何时起不再依赖初始状态。",
-    "Best values and the warm-up": "最佳值与预热"
+    "Best values and the warm-up": "最佳值与预热",
+    "Blue": "蓝色",
+    "Temperature": "温度",
+    "Fire": "火焰",
+    "Grey": "灰色",
+    "The colours of the map": "地图的颜色",
+    "Logarithmic colours": "对数配色",
+    "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "相等的颜色间隔对应数值的比而非差：少数极大的值不会使其余的值看起来一样",
+    "Step back": "后退一步",
+    "Take the last firing back": "撤销上一次触发",
+    "Undo the last single thing: the run goes on from there as before": "撤销上一个事件：运行从该处按原样继续"
   },
   "kinds": {
     "standard": "标准",

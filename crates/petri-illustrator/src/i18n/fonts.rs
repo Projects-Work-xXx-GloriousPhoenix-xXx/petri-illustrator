@@ -100,9 +100,7 @@ pub(crate) fn share(ctx: &egui::Context, language: Option<Language>) {
         Some(_) => Some(FOUND.get_or_init(find)),
         None => FOUND.get(),
     };
-    if let Some(found) = found {
-        install(ctx, found, own.unwrap_or_default());
-    }
+    install(ctx, found.unwrap_or(&Vec::new()), own.unwrap_or_default());
 }
 
 /// Makes the interface speak `language`, with a font that has its characters. English if there is
@@ -114,9 +112,7 @@ pub(crate) fn speak(ctx: &egui::Context, language: Language) {
     } else {
         FOUND.get()
     };
-    if let Some(found) = found {
-        install(ctx, found, language);
-    }
+    install(ctx, found.unwrap_or(&Vec::new()), language);
     let language = if readable(language) == Some(false) {
         Language::English
     } else {
@@ -129,6 +125,13 @@ pub(crate) fn speak(ctx: &egui::Context, language: Language) {
 /// differently, so that of `first` comes before the other.
 fn install(ctx: &egui::Context, found: &Found, first: Language) {
     let mut fonts = FontDefinitions::default();
+    // The main font has no arrows, and those of the next ones are of another hand: ours are drawn
+    // as the icons are, as thick as the letters. Made by a script for this program.
+    let arrows = include_bytes!("../../assets/fonts/arrows.ttf");
+    let arrows = Arc::new(FontData::from_static(arrows));
+    fonts.font_data.insert("arrows".to_owned(), arrows);
+    let text = fonts.families.entry(FontFamily::Proportional).or_default();
+    text.insert(text.len().min(1), "arrows".to_owned());
     let (ours, others): (Vec<_>, Vec<_>) = found.iter().partition(|(l, _)| *l == first);
     for (language, data) in ours.into_iter().chain(others) {
         let name = language.code().to_owned();
@@ -170,6 +173,32 @@ fn find() -> Found {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_are_as_wide_as_one_another_and_lie_among_the_letters() {
+        let ctx = egui::Context::default();
+        share(&ctx, None);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let of = |c: char| {
+                let font = egui::FontId::proportional(100.0);
+                let galley = ui
+                    .painter()
+                    .layout_no_wrap(c.to_string(), font, egui::Color32::BLACK);
+                (galley.size().x, galley.mesh_bounds)
+            };
+            let (right, bounds) = of('→');
+            // Those of the other font are of another width.
+            for arrow in ['←', '↑', '↓'] {
+                assert!((of(arrow).0 - right).abs() < 0.01, "{arrow}");
+            }
+            let letter = of('x').1;
+            assert!(
+                (bounds.center().y - letter.center().y).abs() < 3.0,
+                "{bounds} {letter}"
+            );
+        });
+        out.textures_delta.clear();
+    }
     use crate::i18n::in_language;
 
     /// The characters of the texts of `language` that `ctx` has no picture of, but for the signs

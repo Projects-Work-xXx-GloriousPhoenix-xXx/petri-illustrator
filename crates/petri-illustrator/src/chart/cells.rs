@@ -1,6 +1,6 @@
 //! A map: a value over two others, as cells of a colour.
 
-use super::{Chart, Look, Plot, short, within};
+use super::{Chart, Colouring, Look, Plot, short, within};
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
 /// A value over the piece of the two others around a point; later cells cover earlier ones.
@@ -23,20 +23,6 @@ impl Cell {
     }
 }
 
-impl Look {
-    /// The colour of a value at this part of the way from the least to the greatest.
-    fn of_part(&self, part: f64) -> Color32 {
-        let part = part.clamp(0.0, 1.0) * 2.0;
-        let (from, part) = if part < 1.0 {
-            (0, part)
-        } else {
-            (1, part - 1.0)
-        };
-        #[allow(clippy::cast_possible_truncation)]
-        self.ramp[from].lerp_to_gamma(self.ramp[from + 1], part as f32)
-    }
-}
-
 /// Black or white, whichever is read better on `color`.
 fn ink_on(color: Color32) -> Color32 {
     let [r, g, b, _] = color.to_array().map(f32::from);
@@ -49,7 +35,7 @@ fn ink_on(color: Color32) -> Color32 {
 
 impl Chart {
     /// The least and the greatest of the values of the cells.
-    fn extent(&self) -> [f64; 2] {
+    pub(crate) fn extent(&self) -> [f64; 2] {
         (self.cells.iter()).fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], c| {
             [a.min(c.value), b.max(c.value)]
         })
@@ -57,13 +43,21 @@ impl Chart {
 
     pub(super) fn draw_cells(&self, painter: &Painter, plot: &Plot, look: &Look) {
         let [least, most] = self.extent();
+        let colouring = Colouring::chosen();
+        let by = |value: f64| {
+            if colouring.logarithm && least > 0.0 {
+                value.ln()
+            } else {
+                value
+            }
+        };
         for cell in &self.cells {
             let part = if most > least {
-                (cell.value - least) / (most - least)
+                (by(cell.value) - by(least)) / (by(most) - by(least))
             } else {
                 0.5
             };
-            let color = look.of_part(part);
+            let color = colouring.palette.at(look.dark, part);
             let rect = cell.rect(plot);
             painter.rect_filled(rect, 0.0, color);
             let gap = Stroke::new(1.0, look.surface);
@@ -89,12 +83,8 @@ impl Chart {
                 Stroke::new(4.0, look.surface),
                 StrokeKind::Middle,
             );
-            painter.rect_stroke(
-                rect,
-                0.0,
-                Stroke::new(2.0, look.series[1]),
-                StrokeKind::Middle,
-            );
+            // Orange is not seen on every palette, the ink is.
+            painter.rect_stroke(rect, 0.0, Stroke::new(2.0, look.ink), StrokeKind::Middle);
         }
     }
 
@@ -108,16 +98,26 @@ impl Chart {
             let text = short(value);
             painter.text(at, Align2::LEFT_CENTER, text, font.clone(), look.weak)
         };
+        let colouring = Colouring::chosen();
         let mut left = write(at, least).right() + 6.0;
         for k in 0..PIECES {
             let corner = Pos2::new(left, at.y - PIECE.y / 2.0);
             // A little wider, not to leave gaps.
             let rect = Rect::from_min_size(corner, PIECE + Vec2::new(0.5, 0.0));
-            let color = look.of_part(f64::from(k) / f64::from(PIECES - 1));
+            let color = colouring
+                .palette
+                .at(look.dark, f64::from(k) / f64::from(PIECES - 1));
             painter.rect_filled(rect, 0.0, color);
             left += PIECE.x;
         }
-        write(Pos2::new(left + 6.0, at.y), most).right()
+        let end = write(Pos2::new(left + 6.0, at.y), most).right();
+        if colouring.logarithm && least > 0.0 {
+            let at = Pos2::new(end + 6.0, at.y);
+            return painter
+                .text(at, Align2::LEFT_CENTER, "(log)", font, look.weak)
+                .right();
+        }
+        end
     }
 
     /// Tells of the cell under the pointer.

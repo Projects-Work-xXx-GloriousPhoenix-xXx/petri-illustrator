@@ -12,7 +12,7 @@ pub(crate) fn parameters_section(ui: &mut egui::Ui, net: &mut Net) {
     } else {
         trf!("Parameters ({a})", a = net.symbols.len())
     };
-    egui::CollapsingHeader::new(title)
+    crate::tools_ui::section(title)
         .id_salt("net-parameters")
         .default_open(!net.symbols.is_empty())
         .show(ui, |ui| {

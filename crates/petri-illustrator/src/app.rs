@@ -200,6 +200,8 @@ pub(crate) struct App {
     /// Marking during the token game.
     pub(crate) marking: Marking,
     pub(crate) fired: u64,
+    /// The markings before each firing by hand, for steps back.
+    pub(crate) past: Vec<petri_core::Marking>,
     /// Whether the table of the copies of the selected object is open.
     pub(crate) copies_open: bool,
     pub(crate) sim: crate::simulate::SimPanel,
@@ -305,6 +307,7 @@ impl Default for App {
             start_minimized: false,
             mode: Mode::Edit,
             fired: 0,
+            past: Vec::new(),
             copies_open: false,
             sim: crate::simulate::SimPanel::default(),
             distribution: None,
@@ -345,6 +348,9 @@ pub(crate) const THEME_KEY: &str = "theme";
 
 /// Storage key of how large numbers of tokens are written.
 pub(crate) const NOTATION_KEY: &str = "token-notation";
+
+/// Storage key of the colours of maps.
+pub(crate) const MAP_COLOURS_KEY: &str = "map-colours";
 
 /// Storage key of the recent files.
 pub(crate) const RECENT_KEY: &str = "recent-files";

@@ -1,5 +1,6 @@
 //! The Simulation mode: a timed run of the net with its statistics.
 
+mod back;
 mod fields;
 mod results;
 
@@ -39,6 +40,8 @@ pub(crate) struct SimPanel {
     /// The times of tokens the run collects.
     measured: Vec<petri_core::TokenTime>,
     trace: Vec<String>,
+    /// For steps back.
+    past: back::Past,
     /// Why the run stopped, if it did.
     stopped: Option<String>,
     /// Whether Run is going on (a piece every frame).
@@ -73,6 +76,7 @@ impl Default for SimPanel {
             run: None,
             measured: Vec::new(),
             trace: Vec::new(),
+            past: back::Past::default(),
             stopped: None,
             running: false,
             winding: None,
@@ -93,6 +97,7 @@ impl SimPanel {
     pub(crate) fn reset(&mut self) {
         self.run = None;
         self.trace.clear();
+        self.past.clear();
         self.stopped = None;
         self.running = false;
         self.showing = 0.0;
@@ -204,8 +209,10 @@ impl SimPanel {
             run.set_warmup(self.warmup);
             run.set_trace(true);
             self.measured.clone_from(&net.token_times);
-            self.run = Some(run);
             self.trace.clear();
+            self.past.clear();
+            self.past.keep(&run, &self.trace);
+            self.run = Some(run);
         }
         Ok(())
     }
@@ -388,30 +395,60 @@ impl SimPanel {
         Ok(result?.then(|| happened.join("; ")))
     }
 
-    fn collect(&mut self, net: &Net) {
-        let Some(run) = &mut self.run else {
-            return;
+    /// Whether there is a step to take back.
+    pub(crate) fn can_step_back(&self) -> bool {
+        !self.running && (self.run.as_ref()).is_some_and(|run| run.steps() > 0 || run.waited())
+    }
+
+    /// Goes back to before the last step, or from the end of a run to its last step. Returns the
+    /// time there.
+    pub(crate) fn step_back(
+        &mut self,
+        net: &Net,
+        registry: &ArcKindRegistry,
+    ) -> Result<Option<f64>, SimError> {
+        let Some(run) = &self.run else {
+            return Ok(None);
         };
-        let events = run.take_events();
-        // Only the last ones are kept: do not format the rest.
-        let skip = events.len().saturating_sub(TRACE_LIMIT);
-        for event in &events[skip..] {
-            let name = net.qualified_transition_name(event.transition);
-            let what = match event.kind {
-                EventKind::Start => tr("starts"),
-                EventKind::End => tr("ends"),
-                EventKind::Interrupt => tr("is interrupted"),
-            };
-            let mut copy = event.copy.map_or(String::new(), |n| format!(" #{n}"));
-            if let Some(kind) = event.kind_of_tokens {
-                let colour = crate::token_colours::kind_name(&net.colours, kind);
-                copy.push_str(&format!(" ({colour})"));
-            }
-            self.trace
-                .push(format!("{:>10.3}  {name}{copy} {what}", event.time));
+        let gather = |run: &mut Simulation, trace: &mut Vec<String>| gather(run, trace, net);
+        let Some((run, trace)) = self.past.before(run, registry, gather)? else {
+            return Ok(None);
+        };
+        let time = run.time();
+        (self.run, self.trace) = (Some(run), trace);
+        (self.stopped, self.winding, self.shown_at) = (None, None, None);
+        (self.showing, self.owed) = (0.0, 0.0);
+        Ok(Some(time))
+    }
+
+    fn collect(&mut self, net: &Net) {
+        if let Some(run) = &mut self.run {
+            gather(run, &mut self.trace, net);
+            self.past.keep(run, &self.trace);
         }
-        if self.trace.len() > TRACE_LIMIT {
-            self.trace.drain(..self.trace.len() - TRACE_LIMIT);
+    }
+}
+
+/// Takes the events of a run into its trace.
+fn gather(run: &mut Simulation, trace: &mut Vec<String>, net: &Net) {
+    let events = run.take_events();
+    // Only the last ones are kept: do not format the rest.
+    let skip = events.len().saturating_sub(TRACE_LIMIT);
+    for event in &events[skip..] {
+        let name = net.qualified_transition_name(event.transition);
+        let what = match event.kind {
+            EventKind::Start => tr("starts"),
+            EventKind::End => tr("ends"),
+            EventKind::Interrupt => tr("is interrupted"),
+        };
+        let mut copy = event.copy.map_or(String::new(), |n| format!(" #{n}"));
+        if let Some(kind) = event.kind_of_tokens {
+            let colour = crate::token_colours::kind_name(&net.colours, kind);
+            copy.push_str(&format!(" ({colour})"));
         }
+        trace.push(format!("{:>10.3}  {name}{copy} {what}", event.time));
+    }
+    if trace.len() > TRACE_LIMIT {
+        trace.drain(..trace.len() - TRACE_LIMIT);
     }
 }

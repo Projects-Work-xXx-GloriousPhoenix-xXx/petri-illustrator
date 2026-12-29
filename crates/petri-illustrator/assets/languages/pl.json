@@ -948,7 +948,17 @@
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "Nie ustaliło się do {end}: {what}. Wydłuż przebieg; jeśli dalej rośnie, sieć nie nadąża i stanu ustalonego nie ma",
     "Set the warm-up to {at}": "Ustaw rozgrzewkę {at}",
     "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "W serii kilka parametrów, do trzech, daje siatkę wartości pokazaną jako mapa; „Szukaj” znajduje, gdzie wielkość jest najmniejsza lub największa, z drobniejszym krokiem i większą liczbą przebiegów w pobliżu; „Znajdź rozgrzewkę” mówi, od kiedy sieć nie zależy już od początku.",
-    "Best values and the warm-up": "Najlepsze wartości i rozgrzewka"
+    "Best values and the warm-up": "Najlepsze wartości i rozgrzewka",
+    "Blue": "Niebieska",
+    "Temperature": "Temperatura",
+    "Fire": "Ogień",
+    "Grey": "Szara",
+    "The colours of the map": "Kolory mapy",
+    "Logarithmic colours": "Kolory logarytmiczne",
+    "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Równe kroki koloru odpowiadają równym stosunkom wartości, a nie różnicom: kilka bardzo dużych wartości nie upodabnia reszty",
+    "Step back": "Krok wstecz",
+    "Take the last firing back": "Cofnij ostatnie odpalenie",
+    "Undo the last single thing: the run goes on from there as before": "Cofnij ostatnie pojedyncze zdarzenie: dalej przebieg pójdzie tak samo"
   },
   "kinds": {
     "standard": "zwykły",
