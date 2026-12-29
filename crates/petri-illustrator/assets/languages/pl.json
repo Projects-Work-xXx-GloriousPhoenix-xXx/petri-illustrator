@@ -919,7 +919,8 @@
     "Interrupted firings": "Przerwane odpalenia",
     "Deviation of the time of tokens": "Odchylenie czasu znaczników",
     "Shortest time of tokens": "Najkrótszy czas znaczników",
-    "all colours": "wszystkie kolory"
+    "all colours": "wszystkie kolory",
+    "The histogram of the times of all the runs, and the law that fits": "Histogram czasów ze wszystkich przebiegów i pasujący rozkład"
   },
   "kinds": {
     "standard": "zwykły",

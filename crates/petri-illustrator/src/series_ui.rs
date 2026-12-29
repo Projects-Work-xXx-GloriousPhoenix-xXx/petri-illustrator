@@ -11,13 +11,14 @@ pub(crate) use measure::{Kind, Of, Quantity};
 
 use crate::app::{App, Mode};
 use crate::i18n::{tr, trf};
+use crate::token_times_ui::Distribution;
 use crate::tools_ui::{dropdown, field, number, quiet_button};
 use columns::next_quantity;
 use eframe::egui::{self, RichText, Vec2};
 use job::Job;
 use petri_core::Net;
 use petri_sim::{Series, SeriesError};
-use results::Results;
+pub(crate) use results::Results;
 
 /// The most values of the parameter.
 const MOST_VALUES: usize = 200;
@@ -139,13 +140,18 @@ impl SeriesWindow {
         }
     }
 
-    /// Takes the results of the runs that are over.
-    fn receive(&mut self) {
+    /// The results shown.
+    pub(crate) fn results(&self) -> Option<&Results> {
+        self.results.as_ref()
+    }
+
+    /// Takes the results of the runs that are over; whether there are new ones.
+    fn receive(&mut self) -> bool {
         let Some(outcome) = self.job.as_ref().and_then(|(job, _)| job.outcome()) else {
-            return;
+            return false;
         };
         let Some((_, mut results)) = self.job.take() else {
-            return;
+            return false;
         };
         let problem = |i: usize, e: &dyn std::fmt::Display| {
             let value = results.values.get(i).copied().unwrap_or(0.0);
@@ -155,6 +161,7 @@ impl SeriesWindow {
             Ok(outcomes) => {
                 results.outcomes = outcomes;
                 self.results = Some(results);
+                return true;
             }
             Err(SeriesError::Stopped) => {}
             Err(SeriesError::Run(i, e)) => self.problem = Some(problem(i, &e)),
@@ -162,6 +169,7 @@ impl SeriesWindow {
                 self.problem = Some(problem(i, &tr("the run takes too many steps")));
             }
         }
+        false
     }
 }
 
@@ -216,7 +224,11 @@ impl App {
 
     /// The window of the series, while it is open.
     pub(crate) fn series_window(&mut self, ctx: &egui::Context) {
-        self.series.receive();
+        if self.series.receive()
+            && let Some(shown) = self.distribution.as_mut().filter(|d| d.series.is_some())
+        {
+            shown.forget();
+        }
         if !self.series.open || self.mode != Mode::Simulate {
             return;
         }
@@ -227,7 +239,7 @@ impl App {
             self.series.parameter = None;
         }
         let mut open = true;
-        let (mut start, mut saved) = (false, None);
+        let (mut start, mut saved, mut distribution) = (false, None, None);
         egui::Window::new(tr("Series of runs"))
             .id(egui::Id::unique("series-of-runs"))
             .open(&mut open)
@@ -293,6 +305,16 @@ impl App {
                             {
                                 saved = chart.save(ctx, &results.net.name);
                             }
+                            let column = columns[series.shown];
+                            if column.kind.of() == Of::Way
+                        && quiet_button(ui, true, tr("Distribution"))
+                            .on_hover_text(tr(
+                                "The histogram of the times of all the runs, and the law that fits",
+                            ))
+                            .clicked()
+                    {
+                        distribution = Some(Distribution::of_series(0, column.of, column.colour));
+                    }
                             if quiet_button(ui, true, tr("Save the table")).clicked() {
                                 saved = results.save(&columns);
                             }
@@ -308,6 +330,9 @@ impl App {
                 );
                     });
             });
+        if distribution.is_some() {
+            self.distribution = distribution;
+        }
         if start {
             self.start_series();
         }

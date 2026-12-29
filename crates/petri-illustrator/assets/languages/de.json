@@ -919,7 +919,8 @@
     "Interrupted firings": "Unterbrochene Schaltvorgänge",
     "Deviation of the time of tokens": "Abweichung der Zeit der Marken",
     "Shortest time of tokens": "Kürzeste Zeit der Marken",
-    "all colours": "alle Farben"
+    "all colours": "alle Farben",
+    "The histogram of the times of all the runs, and the law that fits": "Das Histogramm der Zeiten aller Läufe und die passende Verteilung"
   },
   "kinds": {
     "standard": "normal",

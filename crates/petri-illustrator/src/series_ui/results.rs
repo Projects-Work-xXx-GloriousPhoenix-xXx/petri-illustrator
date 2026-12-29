@@ -5,18 +5,48 @@ use crate::chart::{Chart, Line, short, within};
 use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
 use petri_core::Net;
-use petri_sim::RunOutcome;
+use petri_sim::{Collected, RunOutcome};
 
 /// The runs that are over, and the net they were of.
 #[derive(Debug)]
-pub(super) struct Results {
-    pub(super) net: Net,
+pub(crate) struct Results {
+    pub(crate) net: Net,
     pub(super) parameter: Option<String>,
     pub(super) values: Vec<f64>,
     pub(super) outcomes: Vec<Vec<RunOutcome>>,
 }
 
 impl Results {
+    /// The times of way `which` in all the runs with value number `value`, of one kind of tokens
+    /// if it is given.
+    pub(crate) fn times(&self, value: usize, which: usize, kind: Option<usize>) -> Collected {
+        let runs = self.outcomes.get(value).map_or(&[][..], Vec::as_slice);
+        let all: Vec<&Collected> = (runs.iter())
+            .filter_map(|run| run.collected.get(kind.map_or(0, |k| k + 1))?.get(which))
+            .collect();
+        Collected::together(all.into_iter())
+    }
+
+    /// The choice of a value of the parameter, by its number, if there are several.
+    pub(crate) fn choose_value(&self, ui: &mut egui::Ui, value: &mut usize) {
+        *value = (*value).min(self.values.len().saturating_sub(1));
+        let Some(parameter) = self.parameter.as_ref().filter(|_| self.values.len() > 1) else {
+            return;
+        };
+        let text = |i: usize| format!("{parameter} = {}", self.values[i]);
+        crate::tools_ui::field(ui, |ui| {
+            crate::tools_ui::dropdown("distribution-value")
+                .width(150.0)
+                .height(360.0)
+                .selected_text(text(*value))
+                .show_ui(ui, |ui| {
+                    for i in 0..self.values.len() {
+                        ui.selectable_value(value, i, text(i));
+                    }
+                });
+        });
+    }
+
     /// The columns of the kind of column `shown`, over the values of the parameter.
     pub(super) fn chart(&self, columns: &[Quantity], shown: usize) -> Option<Chart> {
         let kind = columns.get(shown)?.kind;

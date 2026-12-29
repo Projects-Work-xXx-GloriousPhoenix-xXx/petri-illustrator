@@ -919,7 +919,8 @@
     "Interrupted firings": "Přerušená odpálení",
     "Deviation of the time of tokens": "Odchylka času značek",
     "Shortest time of tokens": "Nejkratší čas značek",
-    "all colours": "všechny barvy"
+    "all colours": "všechny barvy",
+    "The histogram of the times of all the runs, and the law that fits": "Histogram časů ze všech běhů a odpovídající rozdělení"
   },
   "kinds": {
     "standard": "obyčejná",

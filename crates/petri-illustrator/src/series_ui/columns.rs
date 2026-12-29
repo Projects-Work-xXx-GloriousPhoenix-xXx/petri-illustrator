@@ -56,9 +56,9 @@ impl SeriesWindow {
         let mut chosen = time.clone();
         let places = places(net);
         let salt = egui::Id::unique(("series-time", i));
-        pick(ui, salt.with("from"), &mut chosen.from, &places);
+        pick(ui, salt.with("from"), 160.0, &mut chosen.from, &places);
         ui.label("→");
-        pick(ui, salt.with("to"), &mut chosen.to, &places);
+        pick(ui, salt.with("to"), 160.0, &mut chosen.to, &places);
         if (chosen.from, chosen.to) == (time.from, time.to) {
             return;
         }

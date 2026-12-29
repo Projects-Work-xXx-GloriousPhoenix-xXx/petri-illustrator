@@ -1,7 +1,7 @@
 //! A small seeded random number generator (xoshiro256**), so that a run can be repeated exactly
 //! from its seed without depending on a crate whose output may change between versions.
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Rng([u64; 4]);
 
 impl Rng {

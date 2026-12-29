@@ -120,6 +120,21 @@ fn coloured_tokens_and_copies_are_followed_too() {
     assert_eq!((of.count, of.least, of.most), (3, 3.5, 3.5));
 }
 
+/// From the place of what brings the customers it is from one of them to the next, and then the
+/// service; not from the start of the run.
+#[test]
+fn a_time_from_the_source_starts_anew_for_each_customer() {
+    let mut net = line(after(2.0), after(0.5));
+    let [source, done] = [PlaceId(0), PlaceId(5)];
+    net.token_times = vec![TokenTime::new(source, done)];
+    let of = run(&net, 100.0, 0.0)[0];
+    assert_eq!((of.least, of.most), (3.5, 3.5));
+    assert!(of.count > 40);
+    // Unless it is told to keep it.
+    net.token_times[0].carries = vec![(source, true)];
+    assert!(run(&net, 100.0, 0.0)[0].most > 90.0);
+}
+
 /// Each colour has its own times, and its own share of the time a place is without it.
 #[test]
 fn times_and_emptiness_are_told_by_colour() {

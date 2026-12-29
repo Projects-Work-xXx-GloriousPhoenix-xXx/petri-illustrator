@@ -919,7 +919,8 @@
     "Interrupted firings": "中断された発火",
     "Deviation of the time of tokens": "トークンの時間の標準偏差",
     "Shortest time of tokens": "トークンの最短時間",
-    "all colours": "すべての色"
+    "all colours": "すべての色",
+    "The histogram of the times of all the runs, and the law that fits": "全実行の時間のヒストグラムと、当てはまる分布"
   },
   "kinds": {
     "standard": "標準",

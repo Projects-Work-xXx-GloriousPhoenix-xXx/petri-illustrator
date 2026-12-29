@@ -160,3 +160,38 @@ fn what_a_net_has_can_be_told_by_colour() {
     .name(&results.net);
     assert_eq!(name, "Line, red");
 }
+
+#[test]
+fn the_times_of_all_runs_have_a_distribution_with_its_law() {
+    let mut app = app();
+    app.series.open = true;
+    app.series.choose(&app.net.clone(), "mean");
+    (app.series.from, app.series.to, app.series.step) = (0.2, 0.5, 0.3);
+    app.series.columns = vec![Quantity::new(Kind::TokenTime, 0)];
+    app.start_series();
+    finish(&mut app);
+    let results = app.series.results().unwrap();
+    for (value, mean) in [(0, 0.25), (1, 1.0)] {
+        let times = results.times(value, 0, None);
+        assert!(times.count() > 15_000);
+        assert!((times.summary().mean - mean).abs() < 0.1 * mean);
+        // The time in such a queue is exponential.
+        let law = petri_sim::fit(times.values())[0].law.clone();
+        let fits = match law {
+            Delay::Exponential { .. } => true,
+            Delay::Erlang { shape, .. } => shape == 1,
+            _ => false,
+        };
+        assert!(fits, "{law:?}");
+    }
+    app.distribution = Some(Distribution::of_series(1, 0, None));
+    let ctx = egui::Context::default();
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.series_window(&ui.ctx().clone());
+            app.distribution_window(&ui.ctx().clone());
+        });
+        out.textures_delta.clear();
+    }
+    assert!(app.distribution.is_some());
+}

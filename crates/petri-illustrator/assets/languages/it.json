@@ -919,7 +919,8 @@
     "Interrupted firings": "Scatti interrotti",
     "Deviation of the time of tokens": "Deviazione del tempo dei token",
     "Shortest time of tokens": "Tempo minimo dei token",
-    "all colours": "tutti i colori"
+    "all colours": "tutti i colori",
+    "The histogram of the times of all the runs, and the law that fits": "L’istogramma dei tempi di tutte le esecuzioni e la legge che si adatta"
   },
   "kinds": {
     "standard": "normale",

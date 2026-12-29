@@ -919,7 +919,8 @@
     "Interrupted firings": "被中断的激发",
     "Deviation of the time of tokens": "托肯时间的标准差",
     "Shortest time of tokens": "托肯最短时间",
-    "all colours": "所有颜色"
+    "all colours": "所有颜色",
+    "The histogram of the times of all the runs, and the law that fits": "所有运行时间的直方图及拟合的分布"
   },
   "kinds": {
     "standard": "标准",

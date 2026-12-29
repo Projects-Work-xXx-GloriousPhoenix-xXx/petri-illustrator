@@ -59,10 +59,9 @@ impl TokenTime {
     /// if it is empty at first. Tokens that are there from the start are most often of a resource
     /// (a free machine), which goes from one token served to the next.
     fn carries(&self, net: &Net, place: PlaceId) -> bool {
-        place == net.resolve(self.from)
-            || (self.carries.iter())
-                .find(|&&(p, _)| net.resolve(p) == place)
-                .map_or_else(|| net.all_tokens(place) == 0, |&(_, carries)| carries)
+        (self.carries.iter())
+            .find(|&&(p, _)| net.resolve(p) == place)
+            .map_or_else(|| net.all_tokens(place) == 0, |&(_, carries)| carries)
     }
 }
 
@@ -74,15 +73,18 @@ impl Net {
         (self.reached(time, from, true)).contains(&self.resolve(time.to))
     }
 
-    /// The places tokens may go through from the start of `time` to its end, both not among them,
-    /// in the order of the net.
+    /// The places tokens may go through from the start of `time` to its end, in the order of the
+    /// net: not the end, and the start only if tokens come back to it. There `carries` tells
+    /// whether they keep the start they had (a client served again) or start anew (what brings
+    /// the clients, which goes round for each of them).
     #[must_use]
     pub fn way(&self, time: &TokenTime) -> Vec<OnTheWay> {
         let (from, to) = (self.resolve(time.from), self.resolve(time.to));
         let ahead = self.reached(time, from, true);
-        let behind = self.reached(time, to, false);
+        let mut behind = self.reached(time, to, false);
+        behind.insert(from);
         (ahead.intersection(&behind).copied())
-            .filter(|&p| p != from && p != to)
+            .filter(|&p| p != to)
             .map(|place| OnTheWay {
                 place,
                 carries: time.carries(self, place),
@@ -178,6 +180,24 @@ mod tests {
         );
         time.carries.push((free, true));
         assert_eq!(net.way(&time)[0], on(free, true));
+    }
+
+    #[test]
+    fn a_start_that_tokens_come_back_to_is_on_the_way() {
+        let mut net = Net::new("");
+        let [source, queue, done] = [1, 0, 0].map(|n| net.add_place("", n));
+        let [come, serve] = [0, 0].map(|p| net.add_transition("", p));
+        net.add_input(source, come, 1, "standard");
+        net.add_output(come, source, 1);
+        net.add_output(come, queue, 1);
+        net.add_input(queue, serve, 1, "standard");
+        net.add_output(serve, done, 1);
+        let on = |place, carries| OnTheWay { place, carries };
+        let way = net.way(&TokenTime::new(source, done));
+        assert_eq!(way, [on(source, false), on(queue, true)]);
+        // Some are served again: the start is the first one.
+        net.add_output(serve, queue, 1);
+        assert_eq!(net.way(&TokenTime::new(queue, done)), [on(queue, true)]);
     }
 
     #[test]

@@ -97,6 +97,8 @@ impl Queue {
 struct Way {
     from: usize,
     to: usize,
+    /// Whether a token that comes back to the first place starts anew.
+    anew: bool,
     /// For each place whether its tokens carry their start on.
     carries: Vec<bool>,
     times: Collected,
@@ -123,9 +125,12 @@ impl Tokens {
                 carries[on.place.0 as usize] = on.carries;
             }
             let from = given.resolve(time.from).0 as usize;
+            let anew =
+                !carries[from] && given.way(time).iter().any(|on| on.place.0 as usize == from);
             carries[from] = true;
             Way {
                 from,
+                anew,
                 to: given.resolve(time.to).0 as usize,
                 carries,
                 times: Collected::default(),
@@ -364,7 +369,7 @@ impl Simulation {
                 }
                 *start = f64::NAN;
             }
-            if place == way.from && start.is_nan() {
+            if place == way.from && (way.anew || start.is_nan()) {
                 *start = time;
             }
             if !way.carries[place] {

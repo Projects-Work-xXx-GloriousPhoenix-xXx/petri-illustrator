@@ -7,7 +7,7 @@ const KEPT: usize = 100_000;
 
 /// The number, mean, spread and range of values, and the values themselves (of very many, a
 /// random sample).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Collected {
     count: u64,
     mean: f64,
@@ -89,6 +89,37 @@ impl Collected {
         }
     }
 
+    /// Keeps at most `most` of the values themselves, chosen at random.
+    pub fn thin(&mut self, most: usize) {
+        while self.kept.len() > most {
+            let at = self.rng.below(self.kept.len());
+            self.kept.swap_remove(at);
+        }
+        self.kept.shrink_to_fit();
+    }
+
+    /// Those of several runs together. Of the values themselves each gives the same part, so that
+    /// a run with more of them counts for more.
+    #[must_use]
+    pub fn together<'a>(all: impl Iterator<Item = &'a Self> + Clone) -> Self {
+        #[allow(clippy::cast_precision_loss)]
+        let part = (all.clone().filter(|c| c.count > 0))
+            .map(|c| c.kept.len() as f64 / c.count as f64)
+            .fold(1.0, f64::min);
+        let mut together = Self::default();
+        for one in all {
+            let mut one = one.clone();
+            #[allow(
+                clippy::cast_precision_loss,
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss
+            )]
+            one.thin((part * one.count as f64).round() as usize);
+            together.append(&one);
+        }
+        together
+    }
+
     #[must_use]
     pub fn count(&self) -> u64 {
         self.count
@@ -145,6 +176,22 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9 * (1.0 + b.abs())
+    }
+
+    #[test]
+    fn of_runs_together_each_gives_its_part() {
+        let of = |value: f64, count: usize, kept: usize| {
+            let mut one = Collected::default();
+            (0..count).for_each(|_| one.push(value));
+            one.thin(kept);
+            one
+        };
+        let runs = [of(1.0, 3000, 100), of(4.0, 1000, 100), Collected::default()];
+        let all = Collected::together(runs.iter());
+        assert_eq!(all.count(), 4000);
+        assert!((all.summary().mean - 1.75).abs() < 1e-9);
+        let ones = all.values().iter().filter(|v| **v == 1.0).count();
+        assert_eq!((ones, all.values().len()), (100, 133));
     }
 
     #[test]

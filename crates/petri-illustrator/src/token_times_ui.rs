@@ -14,12 +14,39 @@ use petri_sim::{Collected, Fitted, Summary, density, histogram};
 /// The window with the distribution of one of the times.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Distribution {
-    /// Which of the times of the net it is of.
-    which: usize,
+    /// Of the runs of a series with the value of this number; else of the run in the window.
+    pub(crate) series: Option<usize>,
+    /// Which of the times of the net it is of, and of which kind of tokens, if not of all.
+    pub(crate) which: usize,
+    pub(crate) kind: Option<usize>,
     /// The law whose curve is drawn; the best one if none is chosen.
     chosen: Option<usize>,
     /// The laws, and for how many values they were found.
     laws: Option<(u64, Vec<Fitted>)>,
+    /// The times of the runs of a series together.
+    together: Option<Collected>,
+}
+
+impl Distribution {
+    /// That of a time in the runs of a series.
+    pub(crate) fn of_series(value: usize, which: usize, kind: Option<usize>) -> Self {
+        Self {
+            series: Some(value),
+            which,
+            kind,
+            ..Self::default()
+        }
+    }
+
+    /// What was found for other values is of no use.
+    pub(crate) fn forget(&mut self) {
+        *self = Self {
+            series: self.series,
+            which: self.which,
+            kind: self.kind,
+            ..Self::default()
+        };
+    }
 }
 
 /// The places to choose from, by name.
@@ -38,14 +65,15 @@ pub(crate) fn places(net: &Net) -> Vec<(PlaceId, String)> {
 pub(crate) fn pick(
     ui: &mut egui::Ui,
     salt: egui::Id,
+    width: f32,
     place: &mut PlaceId,
     places: &[(PlaceId, String)],
 ) {
     let name = (places.iter().find(|(p, _)| p == place)).map_or("?", |(_, name)| name);
     field(ui, |ui| {
-        ui.set_max_width(96.0);
+        ui.set_max_width(width);
         dropdown(salt)
-            .width(96.0)
+            .width(width)
             .height(360.0)
             .truncate()
             .selected_text(name)
@@ -177,9 +205,9 @@ impl App {
         for (i, time) in times.iter_mut().enumerate() {
             let salt = egui::Id::unique(("token-time", i));
             ui.horizontal(|ui| {
-                pick(ui, salt.with("from"), &mut time.from, &places);
+                pick(ui, salt.with("from"), 96.0, &mut time.from, &places);
                 ui.label("→");
-                pick(ui, salt.with("to"), &mut time.to, &places);
+                pick(ui, salt.with("to"), 96.0, &mut time.to, &places);
                 if quiet_icon(ui, paint_cross, tr("Remove")).clicked() {
                     remove = Some(i);
                 }
@@ -232,14 +260,20 @@ impl App {
         let Some(mut shown) = self.distribution.take() else {
             return;
         };
-        let Some(time) = self.net.token_times.get(shown.which) else {
+        let results = self.series.results();
+        let net = match (shown.series, results) {
+            (Some(_), Some(results)) => &results.net,
+            (Some(_), None) => return,
+            (None, _) => &self.net,
+        };
+        let Some(time) = net.token_times.get(shown.which) else {
             return;
         };
         if self.mode != Mode::Simulate {
             return;
         }
-        let name = self.net.token_time_name(time);
-        let running = self.sim.is_running();
+        let name = net.token_time_name(time);
+        let running = shown.series.is_none() && self.sim.is_running();
         let mut open = true;
         let mut saved = None;
         egui::Window::new(trf!("Time {name}", name))
@@ -248,7 +282,30 @@ impl App {
             .collapsible(false)
             .default_width(560.0)
             .show(ctx, |ui| {
-                let Some(times) = self.sim.times(shown.which).filter(|t| t.count() > 0) else {
+                let before = (shown.series, shown.kind);
+                ui.horizontal(|ui| {
+                    if let (Some(value), Some(results)) = (&mut shown.series, results) {
+                        results.choose_value(ui, value);
+                    }
+                    if net.has_coloured_tokens() {
+                        let salt = egui::Id::unique("distribution-colour");
+                        crate::token_colours::choose_kind(ui, salt, &mut shown.kind, &net.colours);
+                    } else {
+                        shown.kind = None;
+                    }
+                });
+                if before != (shown.series, shown.kind) {
+                    shown.forget();
+                }
+                if let (Some(value), Some(results), None) = (shown.series, results, &shown.together)
+                {
+                    shown.together = Some(results.times(value, shown.which, shown.kind));
+                }
+                let times = match shown.series {
+                    Some(_) => shown.together.as_ref(),
+                    None => self.sim.times_of(shown.which, shown.kind),
+                };
+                let Some(times) = times.filter(|t| t.count() > 0) else {
                     ui.weak(tr("No token has come yet"));
                     return;
                 };

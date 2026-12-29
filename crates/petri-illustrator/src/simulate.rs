@@ -127,6 +127,15 @@ impl SimPanel {
         Some(run.marking_in(&|x| if x == o { next } else { chosen(x) }))
     }
 
+    /// The same as [`Self::times`] of tokens of one kind, if it is given.
+    pub(crate) fn times_of(&self, i: usize, kind: Option<usize>) -> Option<&petri_sim::Collected> {
+        let Some(kind) = kind else {
+            return self.times(i);
+        };
+        let kinds = self.run.as_ref()?.token_times_by_kind();
+        kinds.get(kind)?.get(i).copied()
+    }
+
     /// The same as [`Self::times`] by the kind of the tokens: the plain ones, then each colour.
     pub(crate) fn times_by_kind(&self, i: usize) -> Vec<petri_sim::Summary> {
         let run = self.run.as_ref();

@@ -1,6 +1,6 @@
 //! A series of runs: nets that differ in the value of a parameter, each run with several seeds.
 
-use crate::{SimError, Simulation, Statistics, Summary};
+use crate::{Collected, SimError, Simulation, Statistics, Summary};
 use petri_core::{ArcKindRegistry, Net};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -29,6 +29,8 @@ pub struct RunOutcome {
     pub times: Vec<Summary>,
     /// The same for each kind of tokens: plain, then each colour; empty in a net without them.
     pub times_by_kind: Vec<Vec<Summary>>,
+    /// The times themselves, a sample if there are many: of all tokens, then of each kind.
+    pub collected: Vec<Vec<Collected>>,
 }
 
 /// Why a series was not finished.
@@ -107,6 +109,19 @@ impl Series {
             .collect())
     }
 
+    /// How many values of each time a run keeps, so that all of them fit into memory.
+    fn kept_by_a_run(&self, net: usize) -> usize {
+        const ALL: usize = 4_000_000;
+        let net = &self.nets[net];
+        let kinds = if net.has_coloured_tokens() {
+            net.colours.len() + 2
+        } else {
+            1
+        };
+        let lists = self.nets.len() * self.runs as usize * kinds * net.token_times.len();
+        (ALL / lists.max(1)).clamp(50, 100_000)
+    }
+
     fn one(
         &self,
         net: usize,
@@ -129,7 +144,20 @@ impl Series {
                 return Err(SeriesError::Stopped);
             }
         }
+        let most = self.kept_by_a_run(net);
+        let thinned = |times: Vec<&Collected>| {
+            let thin = |t: &Collected| {
+                let mut t = t.clone();
+                t.thin(most);
+                t
+            };
+            times.into_iter().map(thin).collect()
+        };
         Ok(RunOutcome {
+            collected: std::iter::once(sim.token_times())
+                .chain(sim.token_times_by_kind())
+                .map(thinned)
+                .collect(),
             statistics: sim.statistics(),
             times: sim.token_times().iter().map(|t| t.summary()).collect(),
             times_by_kind: (sim.token_times_by_kind().iter())

@@ -919,7 +919,8 @@
     "Interrupted firings": "Прерванные срабатывания",
     "Deviation of the time of tokens": "Отклонение времени маркеров",
     "Shortest time of tokens": "Наименьшее время маркеров",
-    "all colours": "все цвета"
+    "all colours": "все цвета",
+    "The histogram of the times of all the runs, and the law that fits": "Гистограмма времени по всем прогонам и подходящий закон"
   },
   "kinds": {
     "standard": "обычная",
