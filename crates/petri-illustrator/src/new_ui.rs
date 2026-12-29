@@ -340,16 +340,15 @@ fn card(ui: &mut egui::Ui, kind: Kind, chosen: bool) -> egui::Response {
             ));
         }
     }
+    let room = rect.width() - 28.0;
     let text = |text: &str, size: f32, ink: Color32, y: f32| {
-        let galley = painter.layout(
-            text.to_owned(),
-            FontId::proportional(size),
-            ink,
-            rect.width() - 28.0,
-        );
+        let galley = painter.layout(text.to_owned(), FontId::proportional(size), ink, room);
         painter.galley(Pos2::new(rect.left() + 14.0, rect.top() + y), galley, ink);
     };
-    text(kind.title(), 15.0, visuals.strong_text_color(), 80.0);
+    // The title stays in its line in every language, above what is said of it.
+    let title = painter.layout_no_wrap(kind.title().to_owned(), FontId::proportional(15.0), ink);
+    let size = 15.0 * (room / title.size().x * 0.99).min(1.0);
+    text(kind.title(), size, visuals.strong_text_color(), 80.0);
     text(kind.about(), 12.0, visuals.text_color(), 101.0);
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

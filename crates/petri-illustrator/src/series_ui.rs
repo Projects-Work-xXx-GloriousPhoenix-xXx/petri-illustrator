@@ -145,6 +145,7 @@ impl SeriesWindow {
             ui.horizontal(|ui| {
                 field(ui, |ui| {
                     dropdown(("series-kind", i))
+                        .width(220.0)
                         .selected_text(column.kind.name())
                         .show_ui(ui, |ui| {
                             for kind in Kind::ALL {
@@ -169,6 +170,7 @@ impl SeriesWindow {
                     .map_or("?", |(_, name)| name.as_str());
                 field(ui, |ui| {
                     dropdown(("series-of", i))
+                        .width(180.0)
                         .height(360.0)
                         .selected_text(name)
                         .show_ui(ui, |ui| {
@@ -300,64 +302,72 @@ impl App {
             .open(&mut open)
             .collapsible(true)
             .default_width(600.0)
+            .resizable([true, false])
             .show(ctx, |ui| {
-                let series = &mut self.series;
-                series.settings(ui, &self.net);
-                ui.add_space(4.0);
-                series.choose_columns(ui, &self.net);
-                ui.separator();
-                let values = series.sought();
-                if let Some((job, _)) = &series.job {
-                    let mut stop = false;
-                    ui.horizontal(|ui| {
-                        stop = ui.button(tr("Stop")).clicked();
-                        ui.add(egui::ProgressBar::new(job.part()).show_percentage());
-                    });
-                    if stop {
-                        series.job = None;
-                    }
-                } else {
-                    ui.horizontal(|ui| {
-                        start = ui.button(tr("Run")).clicked();
-                        ui.weak(trf!(
-                            "{all} runs until {end}, warm-up {warmup}",
-                            all = values.len() * series.runs as usize,
-                            end = self.sim.end,
-                            warmup = self.sim.warmup
-                        ))
-                        .on_hover_text(tr("As in the toolbar, the first seed too"));
-                    });
-                }
-                if let Some(problem) = &series.problem {
-                    ui.colored_label(ui.visuals().error_fg_color, problem);
-                }
-                let Some(results) = &series.results else {
-                    return;
-                };
-                let columns: Vec<Quantity> = (series.columns.iter().copied())
-                    .filter(|c| c.exists(&results.net))
-                    .collect();
-                if columns.is_empty() {
-                    return;
-                }
-                series.shown = series.shown.min(columns.len() - 1);
-                let chart =
-                    (results.chart(&columns, series.shown)).filter(|_| results.values.len() > 1);
-                if let Some(chart) = &chart {
-                    chart.ui(ui, Vec2::new(ui.available_width().max(420.0), 280.0));
-                }
-                results.table(ui, &columns, &mut series.shown);
-                ui.horizontal(|ui| {
-                    if let Some(chart) = &chart
-                        && quiet_button(ui, true, tr("Save the chart")).clicked()
-                    {
-                        saved = chart.save(ctx, &results.net.name);
-                    }
-                    if quiet_button(ui, true, tr("Save the table")).clicked() {
-                        saved = results.save(&columns);
-                    }
-                });
-                ui.label(
+                // As high as what is in it, if the main window has room for that.
+                let most = ctx.content_rect().height() - 90.0;
+                egui::ScrollArea::vertical()
+                    .max_height(most)
+                    .min_scrolled_height(most)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        let series = &mut self.series;
+                        series.settings(ui, &self.net);
+                        ui.add_space(4.0);
+                        series.choose_columns(ui, &self.net);
+                        ui.separator();
+                        let values = series.sought();
+                        if let Some((job, _)) = &series.job {
+                            let mut stop = false;
+                            ui.horizontal(|ui| {
+                                stop = ui.button(tr("Stop")).clicked();
+                                ui.add(egui::ProgressBar::new(job.part()).show_percentage());
+                            });
+                            if stop {
+                                series.job = None;
+                            }
+                        } else {
+                            ui.horizontal(|ui| {
+                                start = ui.button(tr("Run")).clicked();
+                                ui.weak(trf!(
+                                    "{all} runs until {end}, warm-up {warmup}",
+                                    all = values.len() * series.runs as usize,
+                                    end = self.sim.end,
+                                    warmup = self.sim.warmup
+                                ))
+                                .on_hover_text(tr("As in the toolbar, the first seed too"));
+                            });
+                        }
+                        if let Some(problem) = &series.problem {
+                            ui.colored_label(ui.visuals().error_fg_color, problem);
+                        }
+                        let Some(results) = &series.results else {
+                            return;
+                        };
+                        let columns: Vec<Quantity> = (series.columns.iter().copied())
+                            .filter(|c| c.exists(&results.net))
+                            .collect();
+                        if columns.is_empty() {
+                            return;
+                        }
+                        series.shown = series.shown.min(columns.len() - 1);
+                        let chart = (results.chart(&columns, series.shown))
+                            .filter(|_| results.values.len() > 1);
+                        if let Some(chart) = &chart {
+                            chart.ui(ui, Vec2::new(ui.available_width().max(420.0), 280.0));
+                        }
+                        ui.horizontal(|ui| {
+                            if let Some(chart) = &chart
+                                && quiet_button(ui, true, tr("Save the chart")).clicked()
+                            {
+                                saved = chart.save(ctx, &results.net.name);
+                            }
+                            if quiet_button(ui, true, tr("Save the table")).clicked() {
+                                saved = results.save(&columns);
+                            }
+                        });
+                        results.table(ui, &columns, &mut series.shown);
+                        ui.label(
                     RichText::new(tr(
                         "± is half the interval that covers the true mean with a probability of \
                          95 %, by the difference between the runs.",
@@ -365,6 +375,7 @@ impl App {
                     .weak()
                     .small(),
                 );
+                    });
             });
         if start {
             self.start_series();

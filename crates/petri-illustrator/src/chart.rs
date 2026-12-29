@@ -119,6 +119,20 @@ fn rounded([from, to]: [f64; 2], about: f64) -> [f64; 2] {
     ]
 }
 
+/// A value and its error, both to the second digit of the error: 8.6 ± 1.8.
+pub(crate) fn within(value: f64, error: f64) -> String {
+    if !(error > 0.0 && error.is_finite()) {
+        return short(value);
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let place = 1 - error.log10().floor() as i32;
+    if place > 9 {
+        return format!("{} ± {}", short(value), short(error));
+    }
+    let decimals = usize::try_from(place).unwrap_or(0);
+    format!("{value:.decimals$} ± {error:.decimals$}")
+}
+
 /// A number with about four digits that tell something.
 pub(crate) fn short(value: f64) -> String {
     let size = value.abs();
@@ -415,6 +429,14 @@ mod tests {
         assert!(a < 4.0 && 4.0 < b, "one value has room around it");
         let texts = [0.0, 1234.6, 12.5, 0.012_345, -3.0, 1e-7].map(short);
         assert_eq!(texts, ["0", "1235", "12.5", "0.01235", "-3", "1.00e-7"]);
+    }
+
+    #[test]
+    fn an_error_says_how_many_digits_are_true() {
+        assert_eq!(within(8.623, 1.846), "8.6 ± 1.8");
+        assert_eq!(within(0.252_61, 0.004_463), "0.2526 ± 0.0045");
+        assert_eq!(within(1204.4, 37.2), "1204 ± 37");
+        assert_eq!(within(5.0, 0.0), "5");
     }
 
     #[test]

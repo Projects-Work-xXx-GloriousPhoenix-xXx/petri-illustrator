@@ -1,7 +1,7 @@
 //! The results of a series: the table, the chart and the file of them.
 
 use super::Quantity;
-use crate::chart::{Chart, Line, short};
+use crate::chart::{Chart, Line, short, within};
 use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
 use petri_core::Net;
@@ -56,8 +56,7 @@ impl Results {
     }
 
     pub(super) fn table(&self, ui: &mut egui::Ui, columns: &[Quantity], shown: &mut usize) {
-        egui::ScrollArea::both()
-            .max_height(260.0)
+        egui::ScrollArea::horizontal()
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 egui::Grid::new("series-table")
@@ -89,7 +88,7 @@ impl Results {
                                 let text = match of.runs {
                                     0 => "–".to_owned(),
                                     1 => short(of.mean),
-                                    _ => format!("{} ± {}", short(of.mean), short(of.error)),
+                                    _ => within(of.mean, of.error),
                                 };
                                 ui.label(text).on_hover_text(trf!(
                                     "{runs} runs: mean {mean}, deviation between them {deviation}",
