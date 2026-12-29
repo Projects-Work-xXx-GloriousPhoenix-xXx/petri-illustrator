@@ -14,18 +14,27 @@ pub(super) fn element() -> Value {
     json!({ "type": "string", "description": "An id (p3, t0, a5, o1), a key given earlier in this batch ($q), or a unique name (Queue, Cashier 1.Queue)." })
 }
 
+fn link_mark_size() -> Value {
+    json!({ "type": "number", "minimum": 2, "maximum": 30, "description": "The same where a link between objects is one of the lines. As `crossing_size` if left out." })
+}
+
+fn all_crossings() -> Value {
+    json!({ "type": "boolean", "default": false, "description": "Draw every crossing as chosen here (or as in the window), those with a style of their own in the net too; the net keeps theirs." })
+}
+
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "get_model",
             title: "Read the net",
-            description: "The net open in the window: places, transitions, arcs, Petri objects, templates (in the net and in the library), with ids and the revision to edit against. With `template`, that template's own net, its inputs and parameters. With format `native`, the whole document in the app's JSON format (for apply_model).",
+            description: "The net open in the window: places, transitions, arcs, Petri objects, templates (in the net and in the library), with ids and the revision to edit against. `lines_cross`: how many crossings of lines the view shown has, where they are and which lines cross there (never try pairs of arcs), and `usual`, how the window draws those without a style of their own. With `template`, that template's own net, its inputs and parameters. With format `native`, the whole document in the app's JSON format (for apply_model).",
             schema: || {
                 json!({
                     "type": "object",
                     "properties": {
                         "template": { "type": "string", "description": "Name of a template of the net to read instead of the net." },
                         "format": { "type": "string", "enum": ["summary", "native"], "default": "summary" },
+                        "all_crossings": { "type": "boolean", "default": false, "description": "List every crossing of lines in `lines_cross`, not the first 60 only." },
                     },
                 })
             },
@@ -44,7 +53,7 @@ pub(super) fn tools() -> Vec<Tool> {
 - Copies in the net view: there an object with a count is drawn copy by copy (with over 300 nodes in all, only the first two copies and the last), and get_model gives `drawn` of each of its nodes and arcs, a list of the copies with ids of their own: t2#3 is the third copy of t2, a5#1 the first of a5, o0#2 the whole second copy of o0. In the net view these ids go into update (only name, x, y, label, orientation, bends, ends, color, fill, order: how that copy is drawn), move, arrange and crossing; the id without a number is all the copies (x, y and bends need one). A copy is called by its node's name and number until it gets a name.\n\
 - show_view {view}: net, objects or folded, one of those the document has (get_model `views`). A model with objects may have three drawings, each with its own layout: the Petri net (no frames; a reference place lies under its place and is not drawn), the objects with their contents, and the objects folded into boxes (each object keeps its shape from the objects view, moved as a whole). Positions (x, y, move) are those of the view shown (get_model `view`); lay each view out in turn for pictures of all of them.\n\
 - add_view {view}: adds a view the document does not have, starting from the layout shown, and shows it. The user chooses the views of a document: add one only when they asked for it. A document with only the net view is a plain Petri net: it can have no objects, references or templates until the objects view is added. remove_view {view}: takes a view out with its layout. take_layout {view}: lays a view out anew from another one and shows it: folded from objects (boxes in the same arrangement, in line, close), objects from folded (each object opens where its box is, spread so that frames stay apart), net from objects (each object keeps its shape, without the room between). Lines bent by hand there are straightened; the other views stay. A good start for a view, then look and move what needs it.\n\
-- crossing {lines, at?, style?, size?}: how the crossings of two lines are drawn in the view shown, apart from the others: lines are two arcs, or reference places for their links; at [x, y]: only the crossing nearest to it; style: hops, dots, circles (hollow dots), crosses, plain (nothing), or null for that of the others, which the user chooses in the menu View; size: of the mark, across (2 to 30, at first 8), or null for that of the others.\n\
+- crossing {lines?, at?, style?, size?}: how crossings are drawn in the view shown, apart from the others. Without lines: all there are now, in one operation. lines: one arc (or reference place, for its link) for all that cross it, or two for the crossings of the two; at [x, y]: only the crossing nearest to it; style: hops, dots, circles (hollow dots), crosses, plain (nothing), or null for that of the others, which is chosen in the menu View (tool change_view); size: of the mark, across (2 to 30, at first 8), or null for that of the others.\n\
 - remove {items, with_nodes?}: an object's nodes stay (ungrouped) unless with_nodes.\n\
 - add_object {key?, name?, members?, priority?, parent?, count?}: without parent it lies in the innermost object around all its members. By the end of the batch it must be a finished Petri object, as one made in the window: nodes, every transition with an input arc that consumes tokens and an output arc, every place with an arc (add its nodes with `object` and their arcs in the same batch); it may be changed freely in later batches. set_owner {items, object (null: none)}\n\
 - add_reference {key?, place, object, name?, x?, y?, next_copy?}: a reference place in `object` standing for `place`; `name`: what it is called there (without it, as `place`).\n\
@@ -240,6 +249,25 @@ pub(super) fn tools() -> Vec<Tool> {
             },
         },
         Tool {
+            name: "change_view",
+            title: "How the window draws",
+            description: "What the user chooses in the menu View, for all nets and kept between sessions: how crossings of lines are drawn (those without a style of their own), and what is shown. Changes the fields given and returns all of them; without fields, only returns them. These are the user's own settings, and undo does not bring them back: change them only when they ask. For one picture give render_model or export_pictures their own `crossings`; for one net use the operation `crossing` of edit_model.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where arcs cross." },
+                        "crossing_size": { "type": "number", "minimum": 2, "maximum": 30 },
+                        "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where a link between objects is one of the lines." },
+                        "link_crossing_size": { "type": "number", "minimum": 2, "maximum": 30 },
+                        "parameter_names": { "type": "boolean", "description": "Fields bound to a model parameter shown by its name, not its value." },
+                        "zero_parameters": { "type": "boolean", "description": "Zero and default values of transitions shown too." },
+                        "links": { "type": "boolean", "description": "Links between Petri objects always shown." },
+                    },
+                })
+            },
+        },
+        Tool {
             name: "render_model",
             title: "Look at the net",
             description: "A PNG picture of the net to look at: the Petri-object model (objects in frames, links), the Petri net (references fused into their places, no objects), the scheme of links between objects, or a template.",
@@ -253,6 +281,8 @@ pub(super) fn tools() -> Vec<Tool> {
                         "crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where lines cross: one hops over the other, a dot, a hollow dot, a small cross, or nothing. As in the window if left out." },
                         "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
                         "crossing_size": { "type": "number", "minimum": 2, "maximum": 30, "description": "Of the marks where lines cross, across. As in the window if left out." },
+                        "link_crossing_size": link_mark_size(),
+                        "all_crossings": all_crossings(),
                         "colour_names": { "type": "boolean", "default": false, "description": "The names of the colours of tokens beside their dots, for a black and white print." },
                         "parameter_names": { "type": "boolean", "description": "Fields bound to a model parameter written by its name (n), not its value (25). As in the window if left out." },
                         "scale": { "type": "number", "minimum": 0.25, "maximum": 2, "default": 1 },
@@ -276,6 +306,8 @@ pub(super) fn tools() -> Vec<Tool> {
                         "crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "Where lines cross: one hops over the other, a dot, a hollow dot, a small cross, or nothing. As in the window if left out." },
                         "link_crossings": { "type": "string", "enum": ["hops", "dots", "circles", "crosses", "plain"], "description": "The same where a link between objects is one of the lines. As `crossings` if left out." },
                         "crossing_size": { "type": "number", "minimum": 2, "maximum": 30, "description": "Of the marks where lines cross, across. As in the window if left out." },
+                        "link_crossing_size": link_mark_size(),
+                        "all_crossings": all_crossings(),
                         "colour_names": { "type": "boolean", "default": false, "description": "The names of the colours of tokens beside their dots, for a black and white print." },
                         "parameter_names": { "type": "boolean", "description": "Fields bound to a model parameter written by its name (n), not its value (25). As in the window if left out." },
                         "transparent": { "type": "boolean", "default": false },

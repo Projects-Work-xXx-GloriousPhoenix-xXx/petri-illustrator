@@ -6,9 +6,9 @@ mod template;
 mod update;
 
 use super::batch::{Batch, Item};
-use super::fields::{names, required, text};
+use super::fields::{required, text};
 use super::index;
-use super::looks::set_crossing;
+use super::looks::{crossing_lines, set_crossing};
 use super::pictures::missing_view;
 use crate::diagram::Node;
 use nodes::{
@@ -46,12 +46,9 @@ pub(super) fn apply(
         "add_object" => add_object(net, batch, op)?,
         "set_owner" => set_owner(net, batch, op)?,
         "crossing" => {
-            let names = names(op, "lines")?;
-            let [a, b] = &names[..] else {
-                return Err("`lines` are the two lines that cross".to_owned());
-            };
-            let lines = [batch.item(net, a)?, batch.item(net, b)?];
-            set_crossing(net, lines, op)?;
+            let lines = crossing_lines(op)?;
+            let lines: Result<Vec<_>, _> = lines.iter().map(|l| batch.item(net, l)).collect();
+            set_crossing(net, &lines?, op)?;
         }
         "add_reference" => add_reference(net, batch, op)?,
         "show_view" | "add_view" | "remove_view" | "take_layout" => change_view(net, op, kind)?,

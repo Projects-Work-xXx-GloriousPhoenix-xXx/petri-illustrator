@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::batch::{Batch, Item};
 use super::fields::{names, number, required, text};
 use super::index;
-use super::looks::{set_crossing, update_look};
+use super::looks::{crossing_lines, set_crossing, update_look};
 use crate::diagram::{self, Node};
 use crate::net_copies::{Origin, Origins, drawn, kept};
 
@@ -259,7 +259,7 @@ fn crossing(
     op: &Value,
 ) -> Result<(), String> {
     let mut lines = Vec::new();
-    for name in names(op, "lines")? {
+    for name in crossing_lines(op)? {
         match find(net, batch, from, &name)?[..] {
             [line] => lines.push(line),
             ref all => {
@@ -270,9 +270,7 @@ fn crossing(
             }
         }
     }
-    let lines = <[Item; 2]>::try_from(lines)
-        .map_err(|_| "`lines` are the two lines that cross".to_owned())?;
-    set_crossing(shown, lines, op)
+    set_crossing(shown, &lines, op)
 }
 
 /// The id of a node or an arc drawn: of the model, with the number of the copy if there are more.
@@ -284,8 +282,9 @@ fn id(kind: char, o: Origin) -> String {
     }
 }
 
-/// Adds to `model`, which describes `net`, how the copies are drawn in the view of the net.
-pub(super) fn describe(net: &Net, model: &mut Value) {
+/// Adds to `model`, which describes `net`, how the copies are drawn in the view of the net
+/// (of the crossings, the first `most`).
+pub(super) fn describe(net: &Net, most: usize, model: &mut Value) {
     let Some((shown, from)) = drawn(net, true) else {
         return;
     };
@@ -331,5 +330,6 @@ pub(super) fn describe(net: &Net, model: &mut Value) {
         model["crossings"] =
             super::describe_looks::describe_crossings(&shown, |line| id('a', from.arcs[line]));
     }
-    super::describe_looks::describe_all_crossings(&shown, |line| id('a', from.arcs[line]), model);
+    let id = |line: usize| id('a', from.arcs[line]);
+    super::describe_looks::describe_all_crossings(&shown, id, most, model);
 }

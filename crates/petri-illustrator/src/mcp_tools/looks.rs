@@ -1,7 +1,7 @@
 //! How lines look: labels, bends, colours, order and crossings.
 
 use super::batch::Item;
-use super::fields::{color, points};
+use super::fields::{color, names, points};
 use super::index;
 use crate::diagram;
 use crate::diagram::Node;
@@ -9,10 +9,28 @@ use eframe::egui::{Pos2, Vec2};
 use petri_core::{CrossingStyle, LineId, Net, ObjectId, View};
 use serde_json::Value;
 
-/// Gives crossings of two lines a style of their own, or takes it back.
-pub(super) fn set_crossing(net: &mut Net, lines: [Item; 2], op: &Value) -> Result<(), String> {
+/// The lines `op` names, whose crossings it is about: two, one, or none for all there are.
+pub(super) fn crossing_lines(op: &Value) -> Result<Vec<String>, String> {
+    let lines = match op.get("lines") {
+        None => Vec::new(),
+        Some(_) => names(op, "lines")?,
+    };
+    // An empty list is more likely a mistake than a wish for all.
+    if lines.len() > 2 || (lines.is_empty() && op.get("lines").is_some()) {
+        return Err(
+            "`lines` are the two lines that cross, or one line for all that cross it; \
+                    without `lines` all crossings in the view shown are meant"
+                .to_owned(),
+        );
+    }
+    Ok(lines)
+}
+
+/// Gives crossings a style of their own, or takes it back: those of two `lines`, all of one line,
+/// or, without lines, all in the view shown.
+pub(super) fn set_crossing(net: &mut Net, lines: &[Item], op: &Value) -> Result<(), String> {
     let mut ids = Vec::new();
-    for item in lines {
+    for &item in lines {
         ids.push(match item {
             Item::Arc(a) => LineId::from(&net.arcs[a]),
             Item::Place(p) if net.places[p].reference.is_some() => {
@@ -50,7 +68,11 @@ pub(super) fn set_crossing(net: &mut Net, lines: [Item; 2], op: &Value) -> Resul
     }
     let mut found =
         crate::links::crossings_of(net, |_| true, crate::links::UsualCrossings::default());
-    found.retain(|c| c.ids[..] == ids[..]);
+    match ids[..] {
+        [] => {}
+        [one] => found.retain(|c| c.ids.contains(&one)),
+        _ => found.retain(|c| c.ids[..] == ids[..]),
+    }
     if let Some(at) = op.get("at") {
         let at: [f32; 2] = serde_json::from_value(at.clone())
             .map_err(|_| "`at` is a point [x, y]: the crossing nearest to it is meant")?;
@@ -62,12 +84,15 @@ pub(super) fn set_crossing(net: &mut Net, lines: [Item; 2], op: &Value) -> Resul
         let nearest = found.first().map(|c| c.at);
         found.retain(|c| nearest.is_some_and(|at| c.at.distance(at) <= 1.0));
     }
-    if found.is_empty() {
-        return Err(format!(
-            "{} and {} do not cross in the view shown",
-            lines[0].id(),
-            lines[1].id()
-        ));
+    match lines {
+        _ if !found.is_empty() => {}
+        // All of none.
+        [] => {}
+        [one] => return Err(format!("{} crosses no line in the view shown", one.id())),
+        [a, b, ..] => {
+            let (a, b) = (a.id(), b.id());
+            return Err(format!("{a} and {b} do not cross in the view shown"));
+        }
     }
     for c in found {
         if let Some(style) = style {
