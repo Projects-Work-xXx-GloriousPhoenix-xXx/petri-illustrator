@@ -21,6 +21,7 @@ mod pictures;
 mod reading;
 mod simulation;
 mod templates;
+mod window_view;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -75,6 +76,7 @@ fn changes(tool: &str) -> bool {
             | "find_repeats"
             | "object_code"
             | "change_library"
+            | "change_view"
             | "render_model"
             | "export_pictures"
     )
@@ -129,6 +131,7 @@ impl App {
             "insert_template" => self.tool_insert(args),
             "make_template" => self.tool_make_template(args),
             "change_library" => self.tool_library(ctx, args),
+            "change_view" => self.tool_view(args),
             "simulate_model" => self.tool_simulate(args),
             "reachability_tree" => self.tool_tree(args),
             "find_repeats" => self.tool_find_repeats(args),

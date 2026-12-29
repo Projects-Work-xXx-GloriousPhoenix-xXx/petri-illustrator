@@ -175,6 +175,20 @@ impl crate::app::App {
                     }
                 });
                 ui.horizontal(|ui| {
+                    ui.checkbox(&mut settings.all_crossings, tr("Single crossings too"))
+                        .on_hover_text(tr(
+                            "Crossings that were given a style or a size of their own are drawn \
+                             as chosen here too; the net keeps theirs",
+                        ));
+                    let chosen = settings.chooses_crossings();
+                    if (ui.add_enabled(chosen, egui::Button::new(tr("As in the window"))))
+                        .on_hover_text(tr("Crossings as chosen in the menu View"))
+                        .clicked()
+                    {
+                        settings.crossings_as_in_window();
+                    }
+                });
+                ui.horizontal(|ui| {
                     ui.label(tr("Language of captions")).on_hover_text(tr(
                         "Of the words added to the pictures, such as “an instance of”; the names \
                          in the net stay as they are",

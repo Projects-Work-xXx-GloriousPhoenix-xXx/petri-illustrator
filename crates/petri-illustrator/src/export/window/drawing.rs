@@ -6,6 +6,17 @@ use crate::export::{Group, Picture};
 use crate::i18n::{in_language, language, trf};
 use eframe::egui;
 use eframe::egui::{Rect, Vec2};
+use petri_core::Net;
+
+/// `document` without the styles and sizes of single crossings: all are drawn as the usual ones.
+fn with_usual_crossings(document: &Net) -> Net {
+    let mut document = document.clone();
+    document.crossings.clear();
+    for template in &mut document.templates {
+        template.net.crossings.clear();
+    }
+    document
+}
 
 impl crate::app::App {
     /// Draws the pictures `settings` asks for of `document` (of templates, only the one named
@@ -17,6 +28,8 @@ impl crate::app::App {
         settings: &Settings,
         only_template: Option<&str>,
     ) -> Vec<Picture> {
+        let usual = (settings.all_crossings).then(|| with_usual_crossings(document));
+        let document = usual.as_ref().unwrap_or(document);
         let in_window = (self.crossings, self.link_crossings);
         let sizes = [self.crossing_size, self.link_crossing_size];
         let [arcs, links] = settings.mark_sizes;

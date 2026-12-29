@@ -285,3 +285,63 @@ fn where_an_arc_meets_its_nodes_is_set_and_given_back() {
     assert!(edit(json!({ "place": [0, 18] })).is_err());
     assert_eq!(edit(json!({ "from": null, "to": null })).unwrap(), None);
 }
+
+/// Two arcs down and two across: four crossings, styled at once, by one line, and by none.
+#[test]
+fn all_crossings_are_styled_by_one_operation() {
+    let mut app = App::default();
+    let mut ops = Vec::new();
+    for i in [1, 2] {
+        let at = i * 100;
+        ops.push(json!({ "op": "add_place", "key": format!("p{i}"), "x": at, "y": 0 }));
+        ops.push(json!({ "op": "add_transition", "key": format!("t{i}"), "x": at, "y": 300 }));
+        ops.push(json!({ "op": "add_arc", "from": format!("p{i}"), "to": format!("t{i}") }));
+        ops.push(json!({ "op": "add_place", "key": format!("q{i}"), "x": 0, "y": at }));
+        ops.push(json!({ "op": "add_transition", "key": format!("u{i}"), "x": 300, "y": at }));
+        ops.push(json!({ "op": "add_arc", "from": format!("q{i}"), "to": format!("u{i}") }));
+    }
+    let edit = |app: &mut App, ops: Value| {
+        let args = json!({ "expected_revision": rev(app), "operations": ops });
+        call(app, "edit_model", args)
+    };
+    edit(&mut app, json!(ops)).unwrap();
+    let styled = |app: &mut App| {
+        let net = call(app, "get_model", json!({ "all_crossings": true })).unwrap();
+        assert_eq!(net["lines_cross"]["count"], 4);
+        assert_eq!(net["lines_cross"]["at"].as_array().unwrap().len(), 4);
+        net["crossings"].as_array().map_or(0, Vec::len)
+    };
+    edit(
+        &mut app,
+        json!([{ "op": "crossing", "lines": ["a0"], "style": "dots" }]),
+    )
+    .unwrap();
+    assert_eq!(styled(&mut app), 2);
+    edit(&mut app, json!([{ "op": "crossing", "style": "hops" }])).unwrap();
+    assert_eq!(styled(&mut app), 4);
+    edit(&mut app, json!([{ "op": "crossing", "style": null }])).unwrap();
+    assert_eq!(styled(&mut app), 0);
+    for lines in [json!(["a0", "a1", "a2"]), json!([])] {
+        let ops = json!([{ "op": "crossing", "lines": lines, "style": "hops" }]);
+        assert!(edit(&mut app, ops).unwrap_err().contains("two lines"));
+    }
+}
+
+#[test]
+fn the_view_of_the_window_is_read_and_changed() {
+    let mut app = App::default();
+    let before = call(&mut app, "change_view", json!({})).unwrap();
+    assert_eq!(before["crossings"]["arcs"]["style"], app.crossings.id());
+    let wrong = json!({ "crossings": "dots", "crossing_size": 99 });
+    assert!(call(&mut app, "change_view", wrong).is_err());
+    assert_eq!(call(&mut app, "change_view", json!({})).unwrap(), before);
+    let args = json!({ "crossings": "dots", "link_crossing_size": 12, "links": true });
+    let after = call(&mut app, "change_view", args).unwrap();
+    assert_eq!(after["crossings"]["arcs"]["style"], "dots");
+    assert_eq!(after["crossings"]["links"]["size"], 12.0);
+    assert_eq!(
+        after["crossings"]["links"]["style"],
+        before["crossings"]["links"]["style"]
+    );
+    assert!(app.show_links);
+}

@@ -22,12 +22,13 @@ use std::time::{Duration, Instant};
 
 /// The tools that run in the window's frame all the same: those that open, save, or step through
 /// the history of the window's own document, or change what the window keeps between sessions.
-const IN_WINDOW: [&str; 5] = [
+const IN_WINDOW: [&str; 6] = [
     "open_model",
     "save_model",
     "new_model",
     "undo_model",
     "change_library",
+    "change_view",
 ];
 
 /// How often a tool is run again because the net changed under it, before it is run in the

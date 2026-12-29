@@ -2,6 +2,7 @@
 
 use super::describe_looks::{
     describe_all_crossings, describe_arc_look, describe_color, describe_crossings, describe_label,
+    describe_usual_crossings,
 };
 use super::fields::text;
 use super::{index, loose_warning, place_name, revision, transition_name};
@@ -16,8 +17,11 @@ fn object_id(o: Option<ObjectId>) -> Value {
     o.map_or(Value::Null, |o| json!(format!("o{}", o.0)))
 }
 
-/// `net` as the assistant reads it.
-fn describe(net: &Net) -> Value {
+/// How many crossings `get_model` lists unless asked for all.
+const CROSSINGS_LISTED: usize = 60;
+
+/// `net` as the assistant reads it, with up to `most` of its crossings.
+fn describe(net: &Net, most: usize) -> Value {
     let places: Vec<Value> = net
         .places
         .iter()
@@ -177,7 +181,7 @@ fn describe(net: &Net) -> Value {
     if !net.crossings.is_empty() {
         model["crossings"] = describe_crossings(net, |line| format!("a{line}"));
     }
-    describe_all_crossings(net, |line| format!("a{line}"), &mut model);
+    describe_all_crossings(net, |line| format!("a{line}"), most, &mut model);
     model
 }
 
@@ -208,8 +212,8 @@ fn describe_ports(links: &crate::links::Drawing, frame: &diagram::Frame) -> Valu
         .collect()
 }
 
-fn describe_template(template: &Template, net: &Net) -> Value {
-    let mut v = describe(&template.net);
+fn describe_template(template: &Template, net: &Net, most: usize) -> Value {
+    let mut v = describe(&template.net, most);
     v["inputs"] = json!(
         template
             .inputs
@@ -274,19 +278,25 @@ impl App {
                 "model": native,
             })));
         }
+        let all = args.get("all_crossings").and_then(Value::as_bool) == Some(true);
+        let most = if all { usize::MAX } else { CROSSINGS_LISTED };
         let mut v = match text(args, "template") {
             Some(name) => describe_template(
                 document
                     .template(name)
                     .ok_or_else(|| format!("the net has no template `{name}`"))?,
                 &document,
+                most,
             ),
             None => {
-                let mut model = describe(&document);
-                super::drawn_copies::describe(&document, &mut model);
+                let mut model = describe(&document, most);
+                super::drawn_copies::describe(&document, most, &mut model);
                 model
             }
         };
+        if v.get("lines_cross").is_some() {
+            v["lines_cross"]["usual"] = describe_usual_crossings(self.usual_crossings());
+        }
         v["revision"] = json!(revision(&document));
         v["view"] = json!(document.view.name());
         let views: Vec<&str> = (document.views_made().iter()).map(|v| v.name()).collect();

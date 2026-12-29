@@ -31,6 +31,7 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
         link_crossings: (text(args, "link_crossings").or_else(|| text(args, "crossings")))
             .and_then(petri_core::CrossingStyle::from_id),
         colour_names: (args.get("colour_names").and_then(Value::as_bool)).unwrap_or(false),
+        all_crossings: (args.get("all_crossings").and_then(Value::as_bool)).unwrap_or(false),
         parameter_names: args.get("parameter_names").and_then(Value::as_bool),
         ..crate::export::Settings::default()
     };
@@ -39,12 +40,14 @@ fn picture_settings(args: &Value, items: &[&str]) -> crate::export::Settings {
         let scale = scale.clamp(0.25, 4.0) as f32;
         settings.scale = scale;
     }
-    if let Some(size) = args.get("crossing_size").and_then(Value::as_f64) {
+    let size = |field: &str| {
         let sizes = crate::links::MARK_SIZES;
         #[allow(clippy::cast_possible_truncation)]
-        let size = (size as f32).clamp(*sizes.start(), *sizes.end());
-        settings.mark_sizes = [Some(size); 2];
-    }
+        let size = args.get(field)?.as_f64()? as f32;
+        Some(size.clamp(*sizes.start(), *sizes.end()))
+    };
+    let of_arcs = size("crossing_size");
+    settings.mark_sizes = [of_arcs, size("link_crossing_size").or(of_arcs)];
     settings
 }
 

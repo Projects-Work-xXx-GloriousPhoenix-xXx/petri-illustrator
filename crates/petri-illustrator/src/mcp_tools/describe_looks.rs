@@ -45,9 +45,13 @@ pub(super) fn describe_arc_look(net: &Net, arc: &petri_core::Arc, v: &mut Value)
     }
 }
 
-/// Where lines cross in the view shown, up to a number of them; nothing if they do not.
-pub(super) fn describe_all_crossings(net: &Net, arc: impl Fn(usize) -> String, model: &mut Value) {
-    const MOST: usize = 60;
+/// Where lines cross in the view shown, up to `most` of them; nothing if they do not.
+pub(super) fn describe_all_crossings(
+    net: &Net,
+    arc: impl Fn(usize) -> String,
+    most: usize,
+    model: &mut Value,
+) {
     let id = |line: usize, id: LineId| match id {
         LineId::Arc { .. } => arc(line),
         LineId::Link(p) => format!("p{}", p.0),
@@ -59,7 +63,7 @@ pub(super) fn describe_all_crossings(net: &Net, arc: impl Fn(usize) -> String, m
     if all.is_empty() {
         return;
     }
-    let shown: Vec<Value> = (all.iter().take(MOST))
+    let shown: Vec<Value> = (all.iter().take(most))
         .map(|c| {
             json!({
                 "lines": [id(c.lines[0], c.ids[0]), id(c.lines[1], c.ids[1])],
@@ -68,6 +72,12 @@ pub(super) fn describe_all_crossings(net: &Net, arc: impl Fn(usize) -> String, m
         })
         .collect();
     model["lines_cross"] = json!({ "count": all.len(), "at": shown });
+}
+
+/// How crossings without a style of their own are drawn: as chosen for the whole window.
+pub(super) fn describe_usual_crossings(usual: crate::links::UsualCrossings) -> Value {
+    let one = |(style, size): (petri_core::CrossingStyle, f32)| json!({ "style": style.id(), "size": size });
+    json!({ "arcs": one(usual.arcs), "links": one(usual.links) })
 }
 
 /// The crossings in the view shown that have a style of their own.

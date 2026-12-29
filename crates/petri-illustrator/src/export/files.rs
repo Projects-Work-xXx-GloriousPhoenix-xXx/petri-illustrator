@@ -34,6 +34,8 @@ pub(crate) struct Settings {
     pub(crate) link_crossings: Option<CrossingStyle>,
     /// How large the marks of crossings are, of arcs and of links; `None`: as in the window.
     pub(crate) mark_sizes: [Option<f32>; 2],
+    /// Single crossings with a style or a size of their own are drawn as the others too.
+    pub(crate) all_crossings: bool,
     /// The names of the colours of tokens beside their dots, for print without colours.
     pub(crate) colour_names: bool,
     /// Fields bound to a parameter of the model by its name; `None`: as in the window.
@@ -58,6 +60,7 @@ impl Default for Settings {
             crossings: None,
             link_crossings: None,
             mark_sizes: [None; 2],
+            all_crossings: false,
             colour_names: false,
             parameter_names: None,
         }
@@ -65,6 +68,21 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether crossings are drawn in any way but as in the window.
+    pub(crate) fn chooses_crossings(&self) -> bool {
+        self.crossings.is_some()
+            || self.link_crossings.is_some()
+            || self.mark_sizes != [None; 2]
+            || self.all_crossings
+    }
+
+    /// Crossings as in the window again.
+    pub(crate) fn crossings_as_in_window(&mut self) {
+        (self.crossings, self.link_crossings) = (None, None);
+        self.mark_sizes = [None; 2];
+        self.all_crossings = false;
+    }
+
     pub(crate) fn extension(&self) -> &'static str {
         if self.png { "png" } else { "svg" }
     }
@@ -117,6 +135,11 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
         };
     }
     net.move_crossings(&|p| Some(model.resolve(p)), &Some);
+    // So are the styles of its single crossings.
+    net.crossings.retain(|c| c.view == model.view);
+    for crossing in &mut net.crossings {
+        crossing.view = petri_core::View::Objects;
+    }
     let references: Vec<petri_core::PlaceId> = net
         .places
         .iter()

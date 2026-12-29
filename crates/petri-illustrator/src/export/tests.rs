@@ -329,3 +329,36 @@ fn the_number_of_a_dynamic_priority_is_in_the_middle_of_its_circle() {
     assert!(lines[at].contains("text-anchor=\"middle\""));
     assert!((of(lines[at], "x") - of(lines[at - 1], "cx")).abs() < 0.5);
 }
+
+/// The style of a single crossing is of its view: the picture of the net has that of the net.
+#[test]
+fn single_crossings_are_exported_as_chosen_unless_told_otherwise() {
+    use petri_core::{CrossingStyle, View};
+    let mut net = Net::new("crossing");
+    for (y, z) in [(0.0, 100.0), (100.0, 0.0)] {
+        let p = add_place(&mut net, Pos2::new(0.0, y));
+        let t = add_transition(&mut net, Pos2::new(200.0, z));
+        connect(&mut net, p, t, "standard");
+    }
+    let mut lines = [0, 1].map(|i| petri_core::LineId::from(&net.arcs[i]));
+    lines.sort_unstable();
+    let picture = |net: &Net, crossings, all_crossings| {
+        let settings = Settings {
+            crossings: Some(crossings),
+            all_crossings,
+            ..Settings::default()
+        };
+        in_frame(|ctx| App::default().draw_pictures(ctx, net, &settings, None)[0].svg(None))
+    };
+    let hops = picture(&net, CrossingStyle::Hops, false);
+    let plain = picture(&net, CrossingStyle::Plain, false);
+    assert_ne!(hops, plain);
+    net.view = View::Net;
+    net.set_crossing(lines, 0, Some(CrossingStyle::Hops));
+    net.view = View::Objects;
+    assert_eq!(picture(&net, CrossingStyle::Plain, false), hops);
+    assert_eq!(picture(&net, CrossingStyle::Plain, true), plain);
+    // That of another view is not of this one.
+    net.crossings[0].view = View::Objects;
+    assert_eq!(picture(&net, CrossingStyle::Plain, false), plain);
+}
