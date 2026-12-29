@@ -117,11 +117,15 @@ pub(crate) fn compact(n: u64) -> String {
 }
 
 /// Reads a count typed by the user: `250000`, `250 000`, `250,000`, `250k`, `1.5M`, `2Qa`, `2.5e5`.
+/// Nothing at all is none, so a field cleared with Delete holds 0.
 pub(crate) fn parse_count(text: &str) -> Option<f64> {
     let text: String = text
         .chars()
         .filter(|c| !c.is_whitespace() && *c != ',' && *c != '_')
         .collect();
+    if text.is_empty() {
+        return Some(0.0);
+    }
     let number = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     let suffix = &text[number.len()..];
     let factor = if suffix.is_empty() {
@@ -172,6 +176,53 @@ mod tests {
     }
 
     #[test]
+    fn a_field_cleared_with_delete_holds_none() {
+        use eframe::egui;
+        for key in [egui::Key::Delete, egui::Key::Backspace] {
+            let ctx = egui::Context::default();
+            let mut tokens = 25_u64;
+            let mut at = egui::Pos2::ZERO;
+            let mut frame = |events: Vec<egui::Event>| {
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let field = egui::DragValue::new(&mut tokens).custom_parser(parse_count);
+                    at = ui.add(field).rect.center();
+                });
+                out.textures_delta.clear();
+                (tokens, at)
+            };
+            let (_, at) = frame(Vec::new());
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(at)]);
+            frame(vec![button(at, true)]);
+            frame(vec![button(at, false)]);
+            assert_eq!(frame(Vec::new()).0, 25);
+            let press = egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            assert_eq!(frame(vec![press]).0, 0);
+            // A click elsewhere leaves the field, and it stays so.
+            let away = egui::Pos2::new(500.0, 500.0);
+            frame(vec![egui::Event::PointerMoved(away)]);
+            frame(vec![button(away, true)]);
+            frame(vec![button(away, false)]);
+            assert_eq!(frame(Vec::new()).0, 0);
+        }
+    }
+
+    #[test]
     fn parsing_counts() {
         for text in ["250000", "250 000", "250,000", "250k", "2.5e5", "250e3"] {
             assert_eq!(parse_count(text), Some(250_000.0), "{text}");
@@ -183,6 +234,8 @@ mod tests {
             assert_eq!(parse_count(text), Some(2e9), "{text}");
         }
         assert_eq!(parse_count("3Qa"), Some(3e15));
+        assert_eq!(parse_count(""), Some(0.0));
+        assert_eq!(parse_count("k"), None);
         assert_eq!(parse_count("-3"), None);
         assert_eq!(parse_count("abc"), None);
         assert_eq!(parse_count("3Zz"), None);
