@@ -64,6 +64,10 @@ pub(super) fn apply(
                 .ok_or("`condition` is required (null: none)")?;
             net.stop_when = crate::mcp_analysis::stop_condition(v, net, batch)?;
         }
+        "set_token_times" if batch.template => {
+            return Err("times of tokens are of the net, not of a template".to_owned());
+        }
+        "set_token_times" => super::token_times::set(net, batch, op)?,
         "rename_model" => {
             required(op, "name")?.clone_into(&mut net.name);
         }

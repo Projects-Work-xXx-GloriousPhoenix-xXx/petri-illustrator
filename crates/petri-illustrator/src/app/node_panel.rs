@@ -23,6 +23,7 @@ impl App {
                     let result = self.sim.wind(&self.net, &self.registry);
                     self.report(result.map(|()| true));
                 }
+                self.token_times(ui);
                 self.sim.results(ui, &self.net);
             }
         });

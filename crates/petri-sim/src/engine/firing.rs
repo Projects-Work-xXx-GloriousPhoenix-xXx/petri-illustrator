@@ -60,6 +60,7 @@ impl Simulation {
             self.marking.take(self.original(place), tokens)?;
             self.changed(place);
         }
+        let single = self.take_single(&taken);
         self.just_ended = false;
         let rng = &mut self.rng;
         let delay = self.net.transition(t)?.delay.sample(&mut || rng.unit());
@@ -67,7 +68,12 @@ impl Simulation {
         if end <= self.time {
             self.due += 1;
         }
-        self.firings[i].push(Firing { end, taken, all });
+        self.firings[i].push(Firing {
+            end,
+            taken,
+            all,
+            single,
+        });
         self.record(t, EventKind::Start);
         self.interrupt_holders(registry)
     }
@@ -81,9 +87,12 @@ impl Simulation {
             if firing.end <= self.time {
                 self.due -= 1;
             }
+            let made = self.made_by(&firing);
             for k in 0..self.locals[t.0 as usize].outputs.len() {
                 let arc = &self.net.arcs[self.locals[t.0 as usize].outputs[k]];
-                self.put(arc.place, arc.puts(firing.all))?;
+                let (place, count) = (arc.place, arc.puts(firing.all));
+                self.put(place, count)?;
+                self.arrive(place.0 as usize, count, made.clone());
             }
             if self.counting() {
                 self.ends[t.0 as usize] += 1;
@@ -258,6 +267,7 @@ impl Simulation {
                 for (place, tokens) in firing.taken {
                     self.put(place, tokens)?;
                 }
+                self.give_back_single(firing.single);
                 if self.counting() {
                     self.interrupts[i] += 1;
                 }

@@ -107,6 +107,12 @@ impl Net {
                 }
             }
         }
+        let there = |p: PlaceId| (p.0 as usize) < self.places.len();
+        if let Some(time) = (self.token_times.iter())
+            .find(|t| !there(t.from) || !there(t.to) || t.carries.iter().any(|&(p, _)| !there(p)))
+        {
+            return Err(Error::BadTokenTime(time.name.clone()));
+        }
         self.validate_colours(registry)
     }
 

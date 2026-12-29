@@ -21,6 +21,7 @@ mod pictures;
 mod reading;
 mod simulation;
 mod templates;
+mod token_times;
 mod window_view;
 
 #[cfg(test)]

@@ -381,6 +381,19 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             Err(e) => warnings.push(format!("The condition to wind to is skipped: {e}")),
         }
     }
+    if let Some(times) = tool_value(net_node, OURS, "tokenTimes") {
+        match serde_json::from_str::<Vec<petri_core::TokenTime>>(&times) {
+            // Written with the numbers in the ids of the file, too.
+            Ok(times) => {
+                net.token_times = (times.iter())
+                    .filter_map(|time| {
+                        time.moved(&|p| place_ids.get(format!("p{}", p.0).as_str()).copied())
+                    })
+                    .collect();
+            }
+            Err(e) => warnings.push(format!("The times of tokens are skipped: {e}")),
+        }
+    }
     Ok(Imported { net, warnings })
 }
 

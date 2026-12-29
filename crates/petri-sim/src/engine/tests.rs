@@ -4,6 +4,7 @@ mod all_tokens;
 mod choice;
 mod colours;
 mod copies;
+mod token_times;
 
 use super::{EventKind, SimError, Simulation, Sought};
 use petri_core::{

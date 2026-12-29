@@ -99,6 +99,13 @@ pub fn to_pnml(net: &Net) -> String {
         line(3, &format!("<stopWhen>{}</stopWhen>", escape(&json)));
         line(2, "</toolspecific>");
     }
+    if !net.token_times.is_empty()
+        && let Ok(json) = serde_json::to_string(&net.token_times)
+    {
+        line(2, &ours);
+        line(3, &format!("<tokenTimes>{}</tokenTimes>", escape(&json)));
+        line(2, "</toolspecific>");
+    }
     // A page of the nodes outside objects, then one page per object, the page of an object
     // inside the page of the object around it. PetriObjModelPaint numbers objects by `index`,
     // which runs over the pages written.

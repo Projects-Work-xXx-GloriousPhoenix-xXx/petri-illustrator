@@ -115,14 +115,15 @@ impl Net {
             }
         }
         self.stop_when.place_removed(id);
-        self.move_crossings(
-            &|p| match p.cmp(&id) {
-                std::cmp::Ordering::Less => Some(p),
-                std::cmp::Ordering::Equal => None,
-                std::cmp::Ordering::Greater => Some(PlaceId(p.0 - 1)),
-            },
-            &Some,
-        );
+        let moved = |p: PlaceId| match p.cmp(&id) {
+            std::cmp::Ordering::Less => Some(p),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(PlaceId(p.0 - 1)),
+        };
+        self.token_times = (self.token_times.iter())
+            .filter_map(|time| time.moved(&moved))
+            .collect();
+        self.move_crossings(&moved, &Some);
         self.places.remove(id.0 as usize)
     }
 

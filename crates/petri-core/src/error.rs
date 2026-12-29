@@ -17,6 +17,8 @@ pub enum Error {
     /// An output arc puts as many tokens as were taken, but its transition has no arc that takes
     /// all tokens of a place.
     NothingTakenWhole(TransitionId),
+    /// A time of tokens is between places of which one does not exist.
+    BadTokenTime(String),
     /// The transition is not enabled in the given marking.
     NotEnabled(TransitionId),
     /// An arc's weight is not allowed for its kind (zero, or negative where only positive
@@ -68,6 +70,12 @@ impl fmt::Display for Error {
                 "transition {} puts as many tokens as it took, but no arc of it takes all tokens",
                 id.0
             ),
+            Self::BadTokenTime(name) => {
+                write!(
+                    f,
+                    "the time of tokens `{name}` is of a place that is not there"
+                )
+            }
             Self::NotEnabled(id) => write!(f, "transition {} is not enabled", id.0),
             Self::InvalidDelay(id) => write!(f, "transition {} has an invalid delay", id.0),
             Self::NoChannels(id) => write!(f, "transition {} has no channels", id.0),

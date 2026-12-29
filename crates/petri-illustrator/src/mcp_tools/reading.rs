@@ -175,6 +175,9 @@ fn describe(net: &Net, most: usize) -> Value {
         "arcs": arcs,
         "objects": objects,
     });
+    if !net.token_times.is_empty() {
+        model["token_times"] = super::token_times::describe(net);
+    }
     if !net.colours.is_empty() {
         model["token_colours"] = json!(net.colours);
     }

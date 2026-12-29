@@ -36,6 +36,8 @@ pub(crate) struct SimPanel {
     pub(crate) warmup: f64,
     pub(crate) seed: u64,
     run: Option<Simulation>,
+    /// The times of tokens the run collects.
+    measured: Vec<petri_core::TokenTime>,
     trace: Vec<String>,
     /// Why the run stopped, if it did.
     stopped: Option<String>,
@@ -67,6 +69,7 @@ impl Default for SimPanel {
             warmup: 0.0,
             seed: 1,
             run: None,
+            measured: Vec::new(),
             trace: Vec::new(),
             stopped: None,
             running: false,
@@ -124,6 +127,18 @@ impl SimPanel {
         Some(run.marking_in(&|x| if x == o { next } else { chosen(x) }))
     }
 
+    /// The times collected for time `i` of the net, if a run has started.
+    pub(crate) fn times(&self, i: usize) -> Option<&petri_sim::Collected> {
+        self.run.as_ref()?.token_times().get(i).copied()
+    }
+
+    /// Forgets a run that does not collect the times `net` asks for now.
+    pub(crate) fn measure(&mut self, net: &Net) {
+        if self.run.is_some() && self.measured != net.token_times {
+            self.reset();
+        }
+    }
+
     /// How many firings of `t` are in progress, in the copy shown.
     pub(crate) fn firing_count(&self, t: TransitionId) -> usize {
         (self.run.as_ref()).map_or(0, |run| run.firing_count_in(t, &self.chosen()))
@@ -144,6 +159,7 @@ impl SimPanel {
             let mut run = Simulation::new(net, registry, self.seed)?;
             run.set_warmup(self.warmup);
             run.set_trace(true);
+            self.measured.clone_from(&net.token_times);
             self.run = Some(run);
             self.trace.clear();
         }

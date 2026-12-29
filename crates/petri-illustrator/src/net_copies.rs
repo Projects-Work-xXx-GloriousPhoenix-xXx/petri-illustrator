@@ -218,6 +218,9 @@ pub(crate) fn drawn(model: &Net, ends: bool) -> Option<(Net, Origins)> {
         from.transitions[at].single().then(|| transition_id(at))
     };
     net.stop_when = condition(&model.stop_when, &place, &transition).unwrap_or_default();
+    net.token_times = (model.token_times.iter())
+        .filter_map(|time| time.moved(&place))
+        .collect();
     Some((net, from))
 }
 
@@ -370,12 +373,15 @@ impl App {
         };
         crate::templates::derive_all(&mut model);
         let condition = std::mem::take(&mut self.net.stop_when);
+        let times = std::mem::take(&mut self.net.token_times);
         let shown = std::mem::replace(&mut self.net, model);
         self.stash = None;
         self.draw_copies();
         self.net.stop_when.clone_from(&shown.stop_when);
+        self.net.token_times.clone_from(&shown.token_times);
         let undone = self.net != shown;
         self.net.stop_when = condition;
+        self.net.token_times = times;
         self.synced = self.net.clone();
         if undone {
             let net = &self.net;

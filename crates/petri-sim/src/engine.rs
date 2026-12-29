@@ -33,6 +33,7 @@ mod reading;
 mod statistics;
 #[cfg(test)]
 mod tests;
+mod tokens;
 pub use statistics::{
     KindStats, PlaceCopies, PlaceStats, Range, Statistics, TransitionCopies, TransitionStats,
 };
@@ -61,6 +62,8 @@ struct Firing {
     taken: Vec<(PlaceId, u64)>,
     /// How many were taken by the arcs that take all tokens of a place.
     all: u64,
+    /// The tokens themselves, where something is known of each.
+    single: Vec<(PlaceId, Vec<tokens::Row>)>,
 }
 
 /// The arcs of a transition by index, and what is known of it in the current marking.
@@ -97,6 +100,8 @@ pub struct Simulation {
     tokens: Marking,
     /// The marking of the given net: the copies of a place together.
     marking: Marking,
+    /// The tokens one by one, where something is known of each.
+    single: tokens::Tokens,
     total_max: Vec<u64>,
     time: f64,
     phase: Phase,
@@ -130,6 +135,7 @@ impl Simulation {
     /// The net is not valid.
     pub fn new(net: &Net, registry: &ArcKindRegistry, seed: u64) -> Result<Self, SimError> {
         net.validate(registry)?;
+        let single = tokens::Tokens::new(net);
         let Expanded {
             net,
             places,
@@ -170,7 +176,8 @@ impl Simulation {
         for local in &mut locals {
             local.stale = true;
         }
-        Ok(Self {
+        let mut run = Self {
+            single,
             max: marking.as_slice().to_vec(),
             total_max: total.clone(),
             marking: Marking::new(total),
@@ -197,7 +204,9 @@ impl Simulation {
             just_ended: false,
             due: 0,
             starts_now: 0,
-        })
+        };
+        run.queue_tokens();
+        Ok(run)
     }
 
     /// Keep the events of the run (see [`Simulation::take_events`]).

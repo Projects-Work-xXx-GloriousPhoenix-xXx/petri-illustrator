@@ -48,6 +48,9 @@ pub struct Net {
     /// When a run that is wound on stops; empty if there is no such condition.
     #[serde(default, skip_serializing_if = "crate::Group::is_empty")]
     pub stop_when: crate::Group,
+    /// What a timed run collects of single tokens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub token_times: Vec<crate::TokenTime>,
     /// The view the nodes' positions are of.
     #[serde(default, skip_serializing_if = "is_objects")]
     pub view: View,

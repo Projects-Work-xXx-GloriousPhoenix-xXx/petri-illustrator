@@ -11,6 +11,7 @@ mod copies;
 mod error;
 mod net;
 mod symbols;
+mod token_time;
 
 pub use arc_kind::{
     All, ArcKind, ArcKindRegistry, DynamicPriority, Hold, Information, Inhibitor, Standard,
@@ -27,3 +28,4 @@ pub use net::{
     Unfolded, View,
 };
 pub use symbols::{Symbol, SymbolUses, TransitionSymbols};
+pub use token_time::{OnTheWay, TokenTime};
