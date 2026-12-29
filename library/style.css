@@ -154,14 +154,18 @@ a.card-title:focus-visible::after { outline: 2px solid var(--accent); outline-of
 /* A task's marks and title, with its glyph beside them. */
 .named { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
 .named > :first-child { flex: 1; min-width: 0; }
-.card .named > :first-child { display: flex; flex-direction: column; gap: 0.4rem; }
-.glyph { flex: none; width: 72px; height: 72px; overflow: visible; }
+.glyph { flex: none; overflow: visible; }
 .about .glyph { width: 92px; height: 92px; }
+.drawn { display: grid; place-items: center; flex-basis: 40%; }
+.drawn .glyph { width: min(68%, 200px); height: auto; }
+.drawn .glyph path, .drawn .glyph .place { stroke-width: 1.4; }
+.drawn .glyph .place { fill: var(--canvas); }
 .glyph path { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .glyph .place { fill: var(--panel); stroke: var(--accent); stroke-width: 2; }
-/* Tokens go along the lines while the card is pointed at, and twice when a task opens. */
+/* Tokens go along the lines of the cards, and twice when a task opens. */
 .glyph .runner { fill: var(--accent); opacity: 0; offset-rotate: 0deg; }
-.card:hover .runner, .card:focus-within .runner, .glyph:hover .runner, .glyph-shown .runner { animation: run 2.6s linear infinite; }
+.glyph:hover .runner, .glyph-shown .runner { animation: run 2.6s linear infinite; }
+.drawn .glyph .runner { animation: run 4.5s linear infinite; }
 .about .glyph:not(:hover) .runner { animation: run 2.6s linear 2; }
 @keyframes run {
   from { offset-distance: 0%; opacity: 1; }

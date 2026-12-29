@@ -189,15 +189,15 @@ async function showList(section) {
       (!q || (marked.length ? marked.includes(t) : [t.title, markOf(t), t.label, t.condition, ...t.tags, ...t.solutions.map((s) => s.name)].join(" ").toLowerCase().includes(q))));
     list.innerHTML = shown.map((t) => {
       const [first] = t.solutions;
-      const picture = first && mainPicture(first);
+      // The outline of the net; a task without one shows its picture.
+      const glyph = glyphHtml(t.glyph);
+      const picture = !glyph && first && mainPicture(first);
       return `<li><article class="card">
-        <span class="thumb">${picture ? `<img data-picture="${escapeHtml(first.file(picture.file))}" alt="">` : ""}</span>
+        <span class="thumb${glyph ? " drawn" : ""}">${glyph}${picture ? `<img data-picture="${escapeHtml(first.file(picture.file))}" alt="">` : ""}</span>
         <span class="card-text">
-          <span class="named"><span>
-            <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
-            <a class="card-title" href="#/${encodeURIComponent(t.id)}">${escapeHtml(t.title)}</a>
-            ${t.tickets.length ? `<span class="muted">${ticketsText(t)}</span>` : ""}
-          </span>${glyphHtml(t.glyph)}</span>
+          <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
+          <a class="card-title" href="#/${encodeURIComponent(t.id)}">${escapeHtml(t.title)}</a>
+          ${t.tickets.length ? `<span class="muted">${ticketsText(t)}</span>` : ""}
           <span class="excerpt">${escapeHtml(plain(t.condition))}</span>
           <span class="card-foot"><span class="muted">${t.tags.map(escapeHtml).join(" · ")}</span>${heartHtml(t)}</span>
         </span></article></li>`;

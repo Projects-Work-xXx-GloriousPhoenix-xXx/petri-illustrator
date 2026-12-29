@@ -26,7 +26,7 @@ create table if not exists public.library_tasks (
     check (array_to_string(tickets, ',') ~ '^([1-9][0-9]*\.[1-9](,[1-9][0-9]*\.[1-9])*)?$'),
   condition text not null,
   -- [{ name, folder, model, pictures: [{ file, caption, main }], text, simulation,
-  --    answers: [{ question, answer, check }] }]; main: true is on the picture shown in the list
+  --    answers: [{ question, answer, check }] }]; main: true is on the picture shown first
   -- (none: the first). The files lie in the bucket under folder/, and every new set of files
   -- gets a new folder.
   solutions jsonb not null default '[]' check (jsonb_typeof(solutions) = 'array'),

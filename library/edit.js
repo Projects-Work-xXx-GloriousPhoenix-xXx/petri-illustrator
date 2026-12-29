@@ -66,7 +66,7 @@ function solutionForm(old, onAbout) {
   root.className = "solution";
   root.innerHTML = `
     <div class="solution-head"><span class="theme main-mark" data-is="main">★ Основний</span>
-      <button type="button" class="theme" data-do="main" title="Його картинка буде у списку, і він відкриватиметься першим">Зробити основним</button>
+      <button type="button" class="theme" data-do="main" title="Він відкриватиметься першим">Зробити основним</button>
       <button type="button" class="theme danger" data-do="remove">Прибрати розв'язок</button></div>
     <label>Назва розв'язку<input data-field="name" placeholder="Чиста мережа Петрі"></label>
     <label>Файли${old ? " (нові замінять усі теперішні)" : ""}
@@ -107,7 +107,7 @@ function solutionForm(old, onAbout) {
     pictures.innerHTML = list.map((p) => `<div class="picture" data-file="${escapeHtml(p.file)}">
       <label>${escapeHtml(p.file)}<input placeholder="Підпис" value="${escapeHtml(p.caption || "")}"></label>
       <span class="theme main-mark" data-is="main">★ Головна</span>
-      <button type="button" class="theme" data-do="main" title="Її видно у списку, і з неї відкривається розв'язок">Зробити головною</button></div>`).join("");
+      <button type="button" class="theme" data-do="main" title="З неї відкривається розв'язок; у списку вона, якщо в задачі немає значка">Зробити головною</button></div>`).join("");
     markMain();
   };
   pictures.addEventListener("click", (e) => {
