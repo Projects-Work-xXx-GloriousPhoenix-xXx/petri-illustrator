@@ -958,7 +958,8 @@
     "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Passi uguali di colore corrispondono a rapporti uguali dei valori, non a differenze uguali: pochi valori molto grandi non rendono simili gli altri",
     "Step back": "Passo indietro",
     "Take the last firing back": "Annulla l’ultimo scatto",
-    "Undo the last single thing: the run goes on from there as before": "Annulla l’ultimo evento: l’esecuzione prosegue da lì come prima"
+    "Undo the last single thing: the run goes on from there as before": "Annulla l’ultimo evento: l’esecuzione prosegue da lì come prima",
+    "Click: the distribution": "Clic: la distribuzione"
   },
   "kinds": {
     "standard": "normale",

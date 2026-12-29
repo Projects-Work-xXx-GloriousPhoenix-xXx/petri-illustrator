@@ -41,6 +41,10 @@ pub(crate) struct Chart {
     pub(crate) lines: Vec<Line>,
     /// Values over two others: a map, with nothing else in the chart.
     pub(crate) cells: Vec<Cell>,
+    /// Whether a click on a point of it shows the distribution there.
+    pub(crate) picks: bool,
+    /// The point whose distribution is shown.
+    pub(crate) picked: Option<[f64; 2]>,
     /// A value of x to point at.
     pub(crate) mark: Option<f64>,
 }
@@ -401,25 +405,26 @@ impl Chart {
         Some((at, told))
     }
 
-    /// The chart in a window, with the values under the pointer.
-    pub(crate) fn ui(&self, ui: &mut egui::Ui, size: Vec2) {
-        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    /// The chart in a window, with the values under the pointer; the point clicked, if it `picks`.
+    pub(crate) fn ui(&self, ui: &mut egui::Ui, size: Vec2) -> Option<[f64; 2]> {
+        let sense = if self.picks {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(size, sense);
         let visuals = ui.visuals();
         let look = Look::of(visuals.dark_mode, visuals.window_fill);
-        let Some(plot) = self.draw(ui.painter(), rect, &look) else {
-            return;
-        };
-        let Some(pointer) = response.hover_pos().filter(|p| plot.area.contains(*p)) else {
-            return;
-        };
+        let plot = self.draw(ui.painter(), rect, &look)?;
+        self.draw_picked(ui.painter(), &plot, &look);
+        let pointer = response.hover_pos().filter(|p| plot.area.contains(*p))?;
+        let clicked = self.picks && response.clicked();
         if !self.cells.is_empty() {
-            self.cell_told(ui, &response, &plot, pointer, &look);
-            return;
+            let at = self.cell_told(ui, &response, &plot, pointer, &look)?;
+            return clicked.then_some(at);
         }
         let part = f64::from((pointer.x - plot.area.left()) / plot.area.width());
-        let Some((x, told)) = self.told(plot.x[0] + part * (plot.x[1] - plot.x[0])) else {
-            return;
-        };
+        let (x, told) = self.told(plot.x[0] + part * (plot.x[1] - plot.x[0]))?;
         let at = plot.at([x, plot.y[0]]).x;
         let line = [
             Pos2::new(at, plot.area.top()),
@@ -430,7 +435,9 @@ impl Chart {
             for line in told {
                 ui.label(line);
             }
+            self.pick_hint(ui);
         });
+        clicked.then_some([x, 0.0])
     }
 
     /// The chart as a picture for a report: on white, whatever the theme.

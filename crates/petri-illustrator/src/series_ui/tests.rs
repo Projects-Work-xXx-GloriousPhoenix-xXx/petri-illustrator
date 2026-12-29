@@ -272,6 +272,12 @@ fn the_least_is_looked_for_nearer_and_nearer() {
     }
     let chart = results.chart(&app.series.columns, 0, 0).unwrap();
     // Those run again nearer have a cell of each size: the map has no holes.
+    // A click on a cell is of its point.
+    for i in 0..results.points.len() {
+        let at = results.place_of(i, 0).unwrap();
+        assert!(chart.cells.iter().any(|c| c.at == at));
+        assert_eq!(results.point_at(at, 0), Some(i));
+    }
     let areas: usize = results.points.iter().map(|p| p.areas.len()).sum();
     assert!(areas > results.points.len());
     assert_eq!(chart.cells.len(), areas);

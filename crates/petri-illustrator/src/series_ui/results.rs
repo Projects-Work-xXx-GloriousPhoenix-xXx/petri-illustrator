@@ -188,6 +188,24 @@ impl Results {
         })
     }
 
+    /// The number of the point of the chart at these values.
+    pub(super) fn point_at(&self, at: [f64; 2], slice: usize) -> Option<usize> {
+        let several = self.parameters.len() > 1;
+        let slices = self.slices();
+        let rest = slices.get(slice).or(slices.first())?;
+        self.points.iter().position(|p| {
+            let same = p.at[0] == at[0] && (!several || p.at[1] == at[1]);
+            same && p.at.get(2..).unwrap_or_default() == rest
+        })
+    }
+
+    /// Where a point is in the chart, if it is in this one.
+    pub(super) fn place_of(&self, point: usize, slice: usize) -> Option<[f64; 2]> {
+        let values = &self.points.get(point)?.at;
+        let at = [*values.first()?, values.get(1).copied().unwrap_or(0.0)];
+        (self.point_at(at, slice) == Some(point)).then_some(at)
+    }
+
     fn map(&self, column: Quantity, slice: usize) -> Option<Chart> {
         let slices = self.slices();
         let slice = slices.get(slice).or(slices.first())?;

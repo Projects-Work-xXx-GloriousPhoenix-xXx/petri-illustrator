@@ -958,7 +958,8 @@
     "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "相等的颜色间隔对应数值的比而非差：少数极大的值不会使其余的值看起来一样",
     "Step back": "后退一步",
     "Take the last firing back": "撤销上一次触发",
-    "Undo the last single thing: the run goes on from there as before": "撤销上一个事件：运行从该处按原样继续"
+    "Undo the last single thing: the run goes on from there as before": "撤销上一个事件：运行从该处按原样继续",
+    "Click: the distribution": "点击：分布"
   },
   "kinds": {
     "standard": "标准",

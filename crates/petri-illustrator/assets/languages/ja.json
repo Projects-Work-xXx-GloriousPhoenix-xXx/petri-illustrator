@@ -958,7 +958,8 @@
     "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "色の等間隔が値の差ではなく比に対応します。少数の非常に大きな値があっても、他の値の違いが見えます",
     "Step back": "1 つ戻る",
     "Take the last firing back": "最後の発火を取り消します",
-    "Undo the last single thing: the run goes on from there as before": "最後の出来事を 1 つ取り消します。そこからの実行は前と同じです"
+    "Undo the last single thing: the run goes on from there as before": "最後の出来事を 1 つ取り消します。そこからの実行は前と同じです",
+    "Click: the distribution": "クリック：分布"
   },
   "kinds": {
     "standard": "標準",

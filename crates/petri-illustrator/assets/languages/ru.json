@@ -958,7 +958,8 @@
     "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Одинаковые шаги цвета получают одинаковые отношения значений, а не разности: несколько очень больших значений не делают остальные одинаковыми",
     "Step back": "Шаг назад",
     "Take the last firing back": "Отменить последнее срабатывание",
-    "Undo the last single thing: the run goes on from there as before": "Отменить последнее отдельное событие: дальше прогон пойдёт так же"
+    "Undo the last single thing: the run goes on from there as before": "Отменить последнее отдельное событие: дальше прогон пойдёт так же",
+    "Click: the distribution": "Щелчок: распределение"
   },
   "kinds": {
     "standard": "обычная",

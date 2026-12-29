@@ -140,7 +140,7 @@ impl SeriesWindow {
     }
 
     /// The chart, the table and what can be done with them.
-    fn results_ui(&mut self, ui: &mut egui::Ui) -> Asked {
+    fn results_ui(&mut self, ui: &mut egui::Ui, open: Option<&Distribution>) -> Asked {
         let mut asked = Asked::default();
         let Some(results) = &self.results else {
             return asked;
@@ -176,10 +176,21 @@ impl SeriesWindow {
                     });
             });
         }
-        let chart = results.chart(&columns, self.shown, slice);
-        if let Some(chart) = &chart {
+        let column = columns[self.shown];
+        let timed = column.kind.of() == Of::Way;
+        let mut chart = results.chart(&columns, self.shown, slice);
+        if let Some(chart) = &mut chart {
+            chart.picks = timed;
+            chart.picked = (open.filter(|d| timed && d.which == column.of))
+                .and_then(|d| results.place_of(d.series?, slice));
             let height = if chart.cells.is_empty() { 280.0 } else { 340.0 };
-            chart.ui(ui, Vec2::new(ui.available_width().max(420.0), height));
+            let size = Vec2::new(ui.available_width().max(420.0), height);
+            if let Some(point) =
+                (chart.ui(ui, size)).and_then(|clicked| results.point_at(clicked, slice))
+            {
+                let of = Distribution::of_series(point, column.of, column.colour);
+                asked.distribution = Some(of);
+            }
         }
         ui.horizontal_wrapped(|ui| {
             if let Some(chart) = chart.as_ref().filter(|c| !c.cells.is_empty()) {
@@ -190,9 +201,8 @@ impl SeriesWindow {
             {
                 asked.saved = chart.save(ui.ctx(), &results.net.name);
             }
-            let column = columns[self.shown];
             let hint = tr("The histogram of the times of all the runs, and the law that fits");
-            if column.kind.of() == Of::Way
+            if timed
                 && quiet_button(ui, true, tr("Distribution"))
                     .on_hover_text(hint)
                     .clicked()
@@ -344,7 +354,7 @@ impl App {
         if settle {
             self.start_settling();
         }
-        self.series.results_ui(ui)
+        self.series.results_ui(ui, self.distribution.as_ref())
     }
 }
 

@@ -25,6 +25,8 @@ pub(crate) struct Distribution {
     laws: Option<(u64, Vec<Fitted>)>,
     /// The times of the runs of a series together.
     together: Option<Collected>,
+    /// Asked for just now: its window goes over the others.
+    raise: bool,
 }
 
 impl Distribution {
@@ -34,6 +36,7 @@ impl Distribution {
             series: Some(value),
             which,
             kind,
+            raise: true,
             ..Self::default()
         }
     }
@@ -297,7 +300,7 @@ impl App {
         let running = shown.series.is_none() && self.sim.is_running();
         let mut open = true;
         let mut saved = None;
-        egui::Window::new(trf!("Time {name}", name))
+        let window = egui::Window::new(trf!("Time {name}", name))
             .id(egui::Id::unique("token-time-distribution"))
             .open(&mut open)
             .collapsible(false)
@@ -356,6 +359,11 @@ impl App {
                     laws_table(ui, laws, chosen, &mut shown.chosen);
                 }
             });
+        if std::mem::take(&mut shown.raise)
+            && let Some(window) = window
+        {
+            ctx.move_to_top(window.response.layer_id);
+        }
         if let Some(result) = saved {
             self.say_saved(result);
         }

@@ -958,7 +958,8 @@
     "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Gleiche Farbschritte stehen für gleiche Verhältnisse der Werte, nicht für gleiche Differenzen: Wenige sehr große Werte machen die übrigen nicht gleich",
     "Step back": "Schritt zurück",
     "Take the last firing back": "Das letzte Schalten zurücknehmen",
-    "Undo the last single thing: the run goes on from there as before": "Das letzte Einzelereignis zurücknehmen: Der Lauf geht von dort wie zuvor weiter"
+    "Undo the last single thing: the run goes on from there as before": "Das letzte Einzelereignis zurücknehmen: Der Lauf geht von dort wie zuvor weiter",
+    "Click: the distribution": "Klick: die Verteilung"
   },
   "kinds": {
     "standard": "normal",

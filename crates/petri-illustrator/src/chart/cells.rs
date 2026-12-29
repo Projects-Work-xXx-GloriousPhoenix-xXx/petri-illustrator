@@ -1,6 +1,7 @@
 //! A map: a value over two others, as cells of a colour.
 
 use super::{Chart, Colouring, Look, Plot, short, within};
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
 /// A value over the piece of the two others around a point; later cells cover earlier ones.
@@ -120,7 +121,44 @@ impl Chart {
         end
     }
 
-    /// Tells of the cell under the pointer.
+    /// A dashed line around or through the point whose distribution is shown.
+    pub(super) fn draw_picked(&self, painter: &Painter, plot: &Plot, look: &Look) {
+        let Some(at) = self.picked else {
+            return;
+        };
+        let path = if self.cells.is_empty() {
+            let x = plot.at([at[0], plot.y[0]]).x;
+            vec![
+                Pos2::new(x, plot.area.top()),
+                Pos2::new(x, plot.area.bottom()),
+            ]
+        } else {
+            // The finest one there is over the others.
+            let Some(cell) = self.cells.iter().rev().find(|c| c.at == at) else {
+                return;
+            };
+            let r = cell.rect(plot).shrink(2.0);
+            let corners = [r.left_top(), r.right_top(), r.right_bottom()];
+            let path = [&corners[..], &[r.left_bottom(), r.left_top()]].concat();
+            painter.add(egui::Shape::line(
+                path.clone(),
+                Stroke::new(2.0, look.surface),
+            ));
+            path
+        };
+        let line = Stroke::new(2.0, look.ink);
+        painter.extend(egui::Shape::dashed_line(&path, line, 5.0, 4.0));
+    }
+
+    /// What a click does, under the values told.
+    pub(super) fn pick_hint(&self, ui: &mut egui::Ui) {
+        if self.picks {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            ui.label(egui::RichText::new(tr("Click: the distribution")).weak());
+        }
+    }
+
+    /// Tells of the cell under the pointer; the point it is of.
     pub(super) fn cell_told(
         &self,
         ui: &egui::Ui,
@@ -128,11 +166,9 @@ impl Chart {
         plot: &Plot,
         pointer: Pos2,
         look: &Look,
-    ) {
+    ) -> Option<[f64; 2]> {
         let under = |c: &&Cell| c.rect(plot).contains(pointer);
-        let Some(cell) = self.cells.iter().rev().find(under) else {
-            return;
-        };
+        let cell = self.cells.iter().rev().find(under)?;
         let line = Stroke::new(1.5, look.ink);
         ui.painter()
             .rect_stroke(cell.rect(plot), 0.0, line, StrokeKind::Inside);
@@ -142,7 +178,9 @@ impl Chart {
                 ui.label(format!("{name} = {value}"));
             }
             ui.strong(within(cell.value, cell.error));
+            self.pick_hint(ui);
         });
+        Some(cell.at)
     }
 }
 

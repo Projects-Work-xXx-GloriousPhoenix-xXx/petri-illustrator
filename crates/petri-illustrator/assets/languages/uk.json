@@ -958,7 +958,8 @@
     "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Однакові кроки кольору дістають однакові відношення значень, а не різниці: кілька дуже великих значень не роблять решту однаковою",
     "Step back": "Крок назад",
     "Take the last firing back": "Скасувати останнє спрацьовування",
-    "Undo the last single thing: the run goes on from there as before": "Скасувати останню окрему подію: далі прогін піде так само"
+    "Undo the last single thing: the run goes on from there as before": "Скасувати останню окрему подію: далі прогін піде так само",
+    "Click: the distribution": "Клацання: розподіл"
   },
   "kinds": {
     "standard": "звичайна",

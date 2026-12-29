@@ -958,7 +958,8 @@
     "Equal ratios of the values, not equal differences, get equal steps of colour: a few very large values do not make all the others alike": "Stejné kroky barvy odpovídají stejným poměrům hodnot, ne rozdílům: několik velmi velkých hodnot nesjednotí ostatní",
     "Step back": "Krok zpět",
     "Take the last firing back": "Vrátit poslední provedení",
-    "Undo the last single thing: the run goes on from there as before": "Vrátit poslední jednotlivou událost: běh odtud pokračuje stejně"
+    "Undo the last single thing: the run goes on from there as before": "Vrátit poslední jednotlivou událost: běh odtud pokračuje stejně",
+    "Click: the distribution": "Kliknutí: rozdělení"
   },
   "kinds": {
     "standard": "obyčejná",

@@ -46,3 +46,68 @@ fn a_picture_has_the_values_and_their_errors() {
     let (at, told) = chart.told(2.2).expect("a point is near");
     assert_eq!((at, told), (2.0, vec!["n = 2".into(), "2.5 ± 0.2".into()]));
 }
+
+/// Clicks in the middle of `chart`, 400 by 300, after `move_by`; what it says.
+fn click(chart: &Chart, move_by: Vec2) -> Option<[f64; 2]> {
+    let ctx = egui::Context::default();
+    let mut found = None;
+    let mut at = Pos2::ZERO;
+    for step in 0..4 {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        let events = match step {
+            0 => vec![],
+            1 => vec![egui::Event::PointerMoved(at)],
+            2 => vec![button(true)],
+            _ => vec![button(false)],
+        };
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            at = ui.cursor().min + Vec2::new(200.0, 150.0) + move_by;
+            found = found.or(chart.ui(ui, Vec2::new(400.0, 300.0)));
+        });
+        out.textures_delta.clear();
+    }
+    found
+}
+
+#[test]
+fn a_click_tells_the_point_under_it() {
+    let cell = |x: f64, half: f64| Cell {
+        at: [x, 1.0],
+        half: [half, half],
+        value: x,
+        error: 0.0,
+        best: false,
+    };
+    // The small one lies over the edge of the first large one.
+    let mut map = Chart {
+        cells: vec![cell(1.0, 0.5), cell(2.0, 0.5), cell(1.25, 0.125)],
+        picks: true,
+        picked: Some([2.0, 1.0]),
+        ..Chart::default()
+    };
+    assert_eq!(click(&map, Vec2::new(60.0, 0.0)), Some([2.0, 1.0]));
+    assert_eq!(click(&map, Vec2::new(-35.0, 0.0)), Some([1.25, 1.0]));
+    map.picks = false;
+    assert_eq!(click(&map, Vec2::new(60.0, 0.0)), None);
+
+    let lines = Chart {
+        lines: vec![Line {
+            marks: true,
+            points: vec![[1.0, 5.0], [2.0, 6.0], [3.0, 7.0]],
+            ..Line::default()
+        }],
+        picks: true,
+        picked: Some([1.0, 0.0]),
+        ..Chart::default()
+    };
+    assert_eq!(click(&lines, Vec2::new(150.0, 0.0)), Some([3.0, 0.0]));
+}
