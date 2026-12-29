@@ -13,6 +13,7 @@
   --on-accent: #ffffff;
   --error: #b3261e;
   --heart: #c2255c;
+  --scroll: #8b9096;
   /* Pictures are drawn black on white, turned light in the dark theme: their white becomes the
      canvas. One with a background of its own is blended into the canvas. */
   --picture-filter: none;
@@ -36,11 +37,16 @@
   --on-accent: #06182b;
   --error: #ff8a80;
   --heart: #ff7a9c;
+  --scroll: #5c5c5c;
   --picture-filter: invert(0.96) hue-rotate(180deg);
   --picture-blend: screen;
   color-scheme: dark;
 }
-* { box-sizing: border-box; }
+/* Thin and flat scrollbars; Firefox has no more than these two properties for them. The page's own
+   one lies beside the page, so it has a colour under it. */
+* { box-sizing: border-box; scrollbar-width: thin; }
+:root { scrollbar-color: var(--scroll) var(--page); }
+body { scrollbar-color: var(--scroll) transparent; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: var(--page); }
 /* The grid is the sign of a drawing: only under the pictures. */
