@@ -1,6 +1,6 @@
 // The library of solutions: a list of tasks (#) and a page for each (#/<id>, and #/<id>/2 for its
 // second solution).
-// store.js reads the tasks; edit.js has the editor's pages; canvas.js shows the drawings;
+// store.js reads the tasks; glyph.js has their small drawings and the hearts; edit.js has the editor's pages; canvas.js shows the drawings;
 // templates.js has the pages of the templates.
 "use strict";
 
@@ -193,13 +193,16 @@ async function showList(section) {
       return `<li><article class="card">
         <span class="thumb">${picture ? `<img data-picture="${escapeHtml(first.file(picture.file))}" alt="">` : ""}</span>
         <span class="card-text">
-          <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
-          <a class="card-title" href="#/${encodeURIComponent(t.id)}">${escapeHtml(t.title)}</a>
-          ${t.tickets.length ? `<span class="muted">${ticketsText(t)}</span>` : ""}
+          <span class="named"><span>
+            <span class="card-head">${markHtml(t)}<span class="muted">${solutionsText(t)}</span></span>
+            <a class="card-title" href="#/${encodeURIComponent(t.id)}">${escapeHtml(t.title)}</a>
+            ${t.tickets.length ? `<span class="muted">${ticketsText(t)}</span>` : ""}
+          </span>${glyphHtml(t.glyph)}</span>
           <span class="excerpt">${escapeHtml(plain(t.condition))}</span>
-          <span class="muted tags">${t.tags.map(escapeHtml).join(" · ")}</span>
+          <span class="card-foot"><span class="muted">${t.tags.map(escapeHtml).join(" · ")}</span>${heartHtml(t)}</span>
         </span></article></li>`;
     }).join("");
+    showHearts();
     list.querySelectorAll("[data-picture]").forEach((img) => nearWindow.observe(img));
     document.getElementById("empty").hidden = shown.length > 0;
     reset.hidden = !q && !groups.some((g) => g.chosen.size);
@@ -263,15 +266,19 @@ async function showTask(id, chosen) {
     <div class="about">
       <p class="crumbs"><a class="link back" href="${listAddress(section.id, left[section.id].asked)}">${escapeHtml(section.title)}</a>
         ${session.get() ? `<a class="link" href="#/edit/${encodeURIComponent(id)}${chosen && several(t) ? `/${at + 1}` : ""}">Змінити</a>` : ""}</p>
-      ${markHtml(t)}
-      <h1>${escapeHtml(t.title)}</h1>
-      ${t.tickets.length ? `<p class="muted">${ticketsText(t)}</p>` : ""}
-      <p class="muted">${t.tags.map(escapeHtml).join(" · ")}</p>
+      <div class="named"><div>
+        ${markHtml(t)}
+        <h1>${escapeHtml(t.title)}</h1>
+        ${t.tickets.length ? `<p class="muted">${ticketsText(t)}</p>` : ""}
+        <p class="muted">${t.tags.map(escapeHtml).join(" · ")}</p>
+        ${heartHtml(t)}
+      </div>${glyphHtml(t.glyph)}</div>
       ${tabs}
       <section><h2>Умова</h2>${markdown(t.condition)}</section>
     </div>
     ${solution ? `${canvasHtml(t, solution)}<div class="rest">${solutionHtml(solution)}</div>` : ""}`;
   if (solution) startCanvas(t, solution);
+  showHearts();
 }
 
 let page = "";

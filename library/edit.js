@@ -270,6 +270,9 @@ async function showEditor(id, part) {
       <label>Теги, через кому<input name="tags"></label>
       <label>Умова<textarea name="condition" rows="8" required></textarea>
         <small>Markdown: **жирний**, списки з «-», таблиці з «|». Абзаци розділяє порожній рядок.</small></label>
+      <div class="glyph-form"><label>Значок<textarea name="glyph" rows="5" spellcheck="false" placeholder="line 4,22 22,22 38,10&#10;dot 4,22 38,10"></textarea>
+        <small>Силует схеми в квадраті 64 на 64. Кожен рядок – фігура й точки: line – лінія, dot і big – малі та великі позиції, run – шлях маркера (без нього маркери йдуть лініями).</small></label>
+        <span class="glyph-shown" id="glyph-shown"></span></div>
       </div>
       <div id="solutions-form"></div>
       <div class="actions"><button class="button" type="submit">Зберегти</button>
@@ -293,9 +296,12 @@ async function showEditor(id, part) {
     }
     field.id.placeholder = ADDRESSES[field.section.value];
   };
+  const showGlyph = () => { document.getElementById("glyph-shown").innerHTML = glyphHtml(field.glyph.value); };
+  field.glyph.addEventListener("input", showGlyph);
   const fill = (t) => {
-    for (const name of ["title", "label", "level", "number", "condition"]) field[name].value ||= t[name] ?? "";
+    for (const name of ["title", "label", "level", "number", "condition", "glyph"]) field[name].value ||= t[name] ?? "";
     field.tags.value ||= (t.tags || []).join(", ");
+    showGlyph();
   };
   const titleOf = (s) => s.name.value.trim() || (solutions.length > 1 ? `Розв'язок ${solutions.indexOf(s) + 1}` : "Розв'язок");
   // The task and each solution are parts of the form, one shown at a time.
@@ -371,6 +377,13 @@ async function showEditor(id, part) {
     e.preventDefault();
     busy(form, async () => {
       if (!session.get()) throw new Error("Час входу минув. Скопіюйте незбережений текст і увійдіть знову");
+      const glyph = field.glyph.value.trim();
+      try {
+        readGlyph(glyph);
+      } catch (e) {
+        show(null);
+        throw e;
+      }
       const task = {
         id: field.id.value,
         section: field.section.value,
@@ -381,6 +394,8 @@ async function showEditor(id, part) {
         tags: tagsOf(field.tags.value.split(",")),
         tickets: isOf("exam") ? readTickets(field.tickets.value, field.id.value, tasks) : [],
         condition: field.condition.value.trim(),
+        // A database without the column (upgrade-3-glyphs-hearts.sql) saves the rest.
+        ...(glyph || old?.glyph ? { glyph } : {}),
         solutions: solutions.map((s) => {
           try {
             const solution = s.read(titleOf(s));
