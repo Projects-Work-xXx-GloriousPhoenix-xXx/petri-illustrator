@@ -865,7 +865,6 @@
     "The largest difference between the distribution functions": "Der größte Unterschied zwischen den Verteilungsfunktionen",
     "fits": "passt",
     "does not fit": "passt nicht",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Marken, die hintereinander warten, brauchen ähnlich lange; bei sehr vielen kann eine Verteilung daher abgelehnt werden, obwohl die Kurve nahe liegt: Achten Sie auch auf den Abstand.",
     "the one that came first": "die zuerst gekommene",
     "the smallest number": "die kleinste Zahl",
     "the largest number": "die größte Zahl",
@@ -906,8 +905,6 @@
     "Run the net many times, with different values of a parameter if it has one, and compare the results with their errors": "Das Netz viele Male laufen lassen, auch mit verschiedenen Werten eines Parameters, und die Ergebnisse mit ihren Fehlern vergleichen",
     "Series of runs": "Serie von Läufen",
     "Stop": "Anhalten",
-    "{all} runs until {end}, warm-up {warmup}": "{all} Läufe bis {end}, Vorlauf {warmup}",
-    "As in the toolbar, the first seed too": "Wie in der Symbolleiste, auch der erste Startwert",
     "Save the table": "Tabelle speichern",
     "Save the values": "Werte speichern",
     "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± ist die halbe Breite des Intervalls, das den wahren Mittelwert mit 95 % Wahrscheinlichkeit enthält, nach den Unterschieden der Läufe.",
@@ -920,7 +917,12 @@
     "Deviation of the time of tokens": "Abweichung der Zeit der Marken",
     "Shortest time of tokens": "Kürzeste Zeit der Marken",
     "all colours": "alle Farben",
-    "The histogram of the times of all the runs, and the law that fits": "Das Histogramm der Zeiten aller Läufe und die passende Verteilung"
+    "The histogram of the times of all the runs, and the law that fits": "Das Histogramm der Zeiten aller Läufe und die passende Verteilung",
+    "Runs in all: {all}": "Läufe insgesamt: {all}",
+    "Gamma: the mean and the shape, which need not be whole": "Gamma: Mittelwert und Form, die nicht ganzzahlig sein muss",
+    "Lognormal: the mean and the deviation of the logarithm": "Lognormal: Mittelwert und Abweichung des Logarithmus",
+    "Weibull: the scale and the shape": "Weibull: Skala und Form",
+    "A time that is a sum of several delays and waits need not follow any of these laws. With thousands of tokens the test refuses even a curve that is close: look at the distance; one under 0.05 is a small difference.": "Eine Zeit aus mehreren Verzögerungen und Wartezeiten muss keiner dieser Verteilungen folgen. Bei Tausenden Marken verwirft der Test auch eine nahe Kurve: Achten Sie auf den Abstand; unter 0.05 ist der Unterschied klein."
   },
   "kinds": {
     "standard": "normal",

@@ -256,6 +256,7 @@ impl App {
                     .show(ui, |ui| {
                         let series = &mut self.series;
                         series.settings(ui, &self.net);
+                        ui.horizontal(|ui| self.sim.fields(ui));
                         ui.add_space(4.0);
                         series.choose_columns(ui, &mut self.net);
                         ui.separator();
@@ -273,12 +274,9 @@ impl App {
                             ui.horizontal(|ui| {
                                 start = ui.button(tr("Run")).clicked();
                                 ui.weak(trf!(
-                                    "{all} runs until {end}, warm-up {warmup}",
-                                    all = values.len() * series.runs as usize,
-                                    end = self.sim.end,
-                                    warmup = self.sim.warmup
-                                ))
-                                .on_hover_text(tr("As in the toolbar, the first seed too"));
+                                    "Runs in all: {all}",
+                                    all = values.len() * series.runs as usize
+                                ));
                             });
                         }
                         if let Some(problem) = &series.problem {

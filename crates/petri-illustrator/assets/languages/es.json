@@ -865,7 +865,6 @@
     "The largest difference between the distribution functions": "La mayor diferencia entre las funciones de distribución",
     "fits": "se ajusta",
     "does not fit": "no se ajusta",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Las marcas que esperan una tras otra tardan parecido, así que con muchísimas una ley puede rechazarse aunque su curva esté cerca: mira también la distancia.",
     "the one that came first": "la que llegó primero",
     "the smallest number": "el número menor",
     "the largest number": "el número mayor",
@@ -906,8 +905,6 @@
     "Run the net many times, with different values of a parameter if it has one, and compare the results with their errors": "Ejecutar la red muchas veces, con distintos valores de un parámetro si lo hay, y comparar los resultados con sus errores",
     "Series of runs": "Serie de ejecuciones",
     "Stop": "Detener",
-    "{all} runs until {end}, warm-up {warmup}": "{all} ejecuciones hasta {end}, calentamiento {warmup}",
-    "As in the toolbar, the first seed too": "Como en la barra de herramientas, también la primera semilla",
     "Save the table": "Guardar la tabla",
     "Save the values": "Guardar los valores",
     "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± es la mitad del intervalo que contiene la media verdadera con una probabilidad del 95 %, según la diferencia entre las ejecuciones.",
@@ -920,7 +917,12 @@
     "Deviation of the time of tokens": "Desviación del tiempo de las marcas",
     "Shortest time of tokens": "Tiempo mínimo de las marcas",
     "all colours": "todos los colores",
-    "The histogram of the times of all the runs, and the law that fits": "El histograma de los tiempos de todas las ejecuciones y la ley que se ajusta"
+    "The histogram of the times of all the runs, and the law that fits": "El histograma de los tiempos de todas las ejecuciones y la ley que se ajusta",
+    "Runs in all: {all}": "Ejecuciones en total: {all}",
+    "Gamma: the mean and the shape, which need not be whole": "Gamma: la media y la forma, no necesariamente entera",
+    "Lognormal: the mean and the deviation of the logarithm": "Lognormal: la media y la desviación del logaritmo",
+    "Weibull: the scale and the shape": "Weibull: la escala y la forma",
+    "A time that is a sum of several delays and waits need not follow any of these laws. With thousands of tokens the test refuses even a curve that is close: look at the distance; one under 0.05 is a small difference.": "Un tiempo que suma varios retardos y esperas no tiene por qué seguir ninguna de estas leyes. Con miles de marcas la prueba rechaza incluso una curva cercana: mire la distancia; menos de 0.05 es una diferencia pequeña."
   },
   "kinds": {
     "standard": "normal",

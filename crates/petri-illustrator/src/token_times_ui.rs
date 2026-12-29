@@ -9,7 +9,7 @@ use crate::token_colours::{kind_color, kind_name, named};
 use crate::tools_ui::{dropdown, field, paint_cross, quiet_button, quiet_icon, section_heading};
 use eframe::egui::{self, RichText, Vec2};
 use petri_core::{Delay, Net, PlaceId, TokenTime};
-use petri_sim::{Collected, Fitted, Summary, density, histogram};
+use petri_sim::{Collected, Fitted, Law, Summary, density, histogram};
 
 /// The window with the distribution of one of the times.
 #[derive(Debug, Clone, Default)]
@@ -130,7 +130,17 @@ fn summary_text(of: &Summary) -> String {
 }
 
 /// The law with its parameters, as it is written under a transition.
-fn law_text(law: &Delay) -> String {
+fn law_text(law: &Law) -> String {
+    let law = match law {
+        Law::Delay(law) => law,
+        Law::Gamma { mean, shape } => return format!("gamma({}, {})", short(*mean), short(*shape)),
+        Law::Lognormal { mean, deviation } => {
+            return format!("lognorm({}, {})", short(*mean), short(*deviation));
+        }
+        Law::Weibull { scale, shape } => {
+            return format!("weib({}, {})", short(*scale), short(*shape));
+        }
+    };
     match law {
         Delay::Uniform { mean, spread } => format!("unif({}, {})", short(*mean), short(*spread)),
         Delay::Exponential { mean } => format!("exp({})", short(*mean)),
@@ -142,8 +152,18 @@ fn law_text(law: &Delay) -> String {
     }
 }
 
+/// What the parameters of a law are, if it is none of those of a delay.
+fn about_law(law: &Law) -> Option<&'static str> {
+    match law {
+        Law::Delay(_) => None,
+        Law::Gamma { .. } => Some(tr("Gamma: the mean and the shape, which need not be whole")),
+        Law::Lognormal { .. } => Some(tr("Lognormal: the mean and the deviation of the logarithm")),
+        Law::Weibull { .. } => Some(tr("Weibull: the scale and the shape")),
+    }
+}
+
 /// The histogram of `times` with the curve of `law` over it.
-fn chart(times: &Collected, law: Option<&Delay>) -> Chart {
+fn chart(times: &Collected, law: Option<&Law>) -> Chart {
     let of = times.summary();
     let values = times.values();
     #[allow(clippy::cast_precision_loss)]
@@ -386,7 +406,11 @@ fn laws_table(ui: &mut egui::Ui, laws: &[Fitted], now: usize, chosen: &mut Optio
         ui.label("");
         ui.end_row();
         for (i, of) in laws.iter().enumerate() {
-            if ui.selectable_label(i == now, law_text(&of.law)).clicked() {
+            let mut law = ui.selectable_label(i == now, law_text(&of.law));
+            if let Some(about) = about_law(&of.law) {
+                law = law.on_hover_text(about);
+            }
+            if law.clicked() {
                 *chosen = Some(i);
             }
             ui.label(format!("{} ({})", short(of.chi_squared), of.degrees));
@@ -402,8 +426,9 @@ fn laws_table(ui: &mut egui::Ui, laws: &[Fitted], now: usize, chosen: &mut Optio
     });
     ui.label(
         RichText::new(tr(
-            "Tokens that wait one after another take alike times, so with very many of them a \
-             law may be refused though its curve is close: look at the distance too.",
+            "A time that is a sum of several delays and waits need not follow any of these laws. \
+             With thousands of tokens the test refuses even a curve that is close: look at the \
+             distance; one under 0.05 is a small difference.",
         ))
         .weak()
         .small(),
@@ -453,7 +478,7 @@ mod tests {
         let shown = app.distribution.as_ref().expect("the window stays open");
         let (_, laws) = shown.laws.as_ref().expect("the run is over");
         assert!(
-            matches!(laws[0].law, Delay::Erlang { shape: 4, .. }),
+            matches!(laws[0].law, Law::Delay(Delay::Erlang { shape: 4, .. })),
             "{laws:?}"
         );
         let times = app.sim.times(0).unwrap();

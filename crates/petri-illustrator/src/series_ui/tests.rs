@@ -178,8 +178,8 @@ fn the_times_of_all_runs_have_a_distribution_with_its_law() {
         // The time in such a queue is exponential.
         let law = petri_sim::fit(times.values())[0].law.clone();
         let fits = match law {
-            Delay::Exponential { .. } => true,
-            Delay::Erlang { shape, .. } => shape == 1,
+            petri_sim::Law::Delay(Delay::Exponential { .. }) => true,
+            petri_sim::Law::Gamma { shape, .. } => (shape - 1.0).abs() < 0.05,
             _ => false,
         };
         assert!(fits, "{law:?}");

@@ -9,10 +9,31 @@ pub const FEWEST: usize = 50;
 /// The least probability of the test at which a law is said to fit (the usual level of 5 %).
 pub const LEVEL: f64 = 0.05;
 
+/// A law that values may follow.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Law {
+    /// One a delay may have too.
+    Delay(Delay),
+    /// Like the Erlang one, with a shape that need not be whole.
+    Gamma {
+        mean: f64,
+        shape: f64,
+    },
+    /// Its logarithm is normal, with this mean and deviation.
+    Lognormal {
+        mean: f64,
+        deviation: f64,
+    },
+    Weibull {
+        scale: f64,
+        shape: f64,
+    },
+}
+
 /// A law with parameters taken from values, and how far they are from it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fitted {
-    pub law: Delay,
+    pub law: Law,
     /// Pearson's statistic χ² over intervals of equal probability.
     pub chi_squared: f64,
     /// Its degrees of freedom: the intervals without one and without the parameters of the law.
@@ -31,7 +52,9 @@ impl Fitted {
     }
 }
 
-/// The exponential, normal, uniform and Erlang laws for `values`, the one that fits best first.
+/// The exponential, normal, uniform, Erlang, gamma, lognormal and Weibull laws for `values`, the
+/// one that fits best first; of those that fit, the ones a delay may have go before the others,
+/// which have them as special cases.
 /// Empty if there are fewer than [`FEWEST`] of them, or they are all alike.
 #[must_use]
 pub fn fit(values: &[f64]) -> Vec<Fitted> {
@@ -48,6 +71,11 @@ pub fn fit(values: &[f64]) -> Vec<Fitted> {
     if mean <= 0.0 || most - least <= 1e-9 * mean {
         return Vec::new();
     }
+    let positive = if least > 0.0 {
+        laws_of_positive(&sorted, mean).to_vec()
+    } else {
+        Vec::new()
+    };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let shape = (mean * mean / variance).round().clamp(1.0, 1e4) as u32;
     let mut laws = vec![
@@ -73,11 +101,20 @@ pub fn fit(values: &[f64]) -> Vec<Fitted> {
         laws.push((Delay::Erlang { mean, shape }, 2));
     }
     let mut fitted: Vec<Fitted> = (laws.into_iter())
+        .map(|(law, parameters)| (Law::Delay(law), parameters))
+        .chain(positive.into_iter().map(|law| (law, 2)))
         .map(|(law, parameters)| compare(law, parameters, &sorted))
         .collect();
     fitted.sort_by(|a, b| {
         let hopeless = |f: &Fitted| f.probability < 1e-9;
-        if hopeless(a) && hopeless(b) {
+        let rank = |f: &Fitted| match f.law {
+            _ if !f.fits() => 2,
+            Law::Delay(_) => 0,
+            _ => 1,
+        };
+        if rank(a) != rank(b) {
+            rank(a).cmp(&rank(b))
+        } else if hopeless(a) && hopeless(b) {
             a.distance.total_cmp(&b.distance)
         } else {
             b.probability.total_cmp(&a.probability)
@@ -86,7 +123,71 @@ pub fn fit(values: &[f64]) -> Vec<Fitted> {
     fitted
 }
 
-fn compare(law: Delay, parameters: u32, sorted: &[f64]) -> Fitted {
+/// The laws only values above zero may have, by the greatest likelihood.
+fn laws_of_positive(values: &[f64], mean: f64) -> [Law; 3] {
+    #[allow(clippy::cast_precision_loss)]
+    let n = values.len() as f64;
+    let logs: Vec<f64> = values.iter().map(|v| v.ln()).collect();
+    let middle = logs.iter().sum::<f64>() / n;
+    let deviation = (logs.iter().map(|l| (l - middle).powi(2)).sum::<f64>() / n).sqrt();
+    // ln k − ψ(k) falls as k grows; it is to be ln of the mean less the mean of the logarithms.
+    let wanted = (mean.ln() - middle).max(1e-12);
+    let (mut low, mut high) = (1e-3_f64, 1e9_f64);
+    for _ in 0..100 {
+        let k = (low * high).sqrt();
+        if k.ln() - digamma(k) > wanted {
+            low = k;
+        } else {
+            high = k;
+        }
+    }
+    // By Newton's method, from the shape the deviation of the logarithms gives.
+    let mut shape = 1.2825 / deviation;
+    let mut mean_power = 1.0;
+    for _ in 0..50 {
+        let (mut s0, mut s1, mut s2) = (0.0, 0.0, 0.0);
+        for l in &logs {
+            let l = l - middle;
+            let power = (shape * l).exp();
+            s0 += power;
+            s1 += power * l;
+            s2 += power * l * l;
+        }
+        mean_power = s0 / n;
+        let off = s1 / s0 - 1.0 / shape;
+        let slope = s2 / s0 - (s1 / s0).powi(2) + 1.0 / (shape * shape);
+        let next = (shape - off / slope).max(shape / 2.0);
+        let done = (next - shape).abs() < 1e-9 * shape;
+        shape = next;
+        if done {
+            break;
+        }
+    }
+    [
+        Law::Gamma { mean, shape: low },
+        Law::Lognormal {
+            mean: middle,
+            deviation,
+        },
+        Law::Weibull {
+            scale: (middle + mean_power.ln() / shape).exp(),
+            shape,
+        },
+    ]
+}
+
+/// ψ(x), the derivative of ln Γ(x), for x > 0.
+fn digamma(mut x: f64) -> f64 {
+    let mut less = 0.0;
+    while x < 12.0 {
+        less += 1.0 / x;
+        x += 1.0;
+    }
+    let r = 1.0 / (x * x);
+    x.ln() - 0.5 / x - r * (1.0 / 12.0 - r * (1.0 / 120.0 - r / 252.0)) - less
+}
+
+fn compare(law: Law, parameters: u32, sorted: &[f64]) -> Fitted {
     #[allow(clippy::cast_precision_loss)]
     let n = sorted.len() as f64;
     // More intervals for more values, with at least 5 values expected in each.
@@ -118,14 +219,18 @@ fn compare(law: Delay, parameters: u32, sorted: &[f64]) -> Fitted {
 }
 
 /// The probability of a value below `x`, for the laws that are fitted; 0 for the others.
-fn below(law: &Delay, x: f64) -> f64 {
+fn below(law: &Law, x: f64) -> f64 {
+    let normal = |z: f64| 0.5 + gamma_part(0.5, z * z / 2.0) / 2.0 * z.signum();
+    let law = match law {
+        Law::Delay(law) => law,
+        _ if x <= 0.0 => return 0.0,
+        Law::Gamma { mean, shape } => return gamma_part(*shape, shape * x / mean),
+        Law::Lognormal { mean, deviation } => return normal((x.ln() - mean) / deviation),
+        Law::Weibull { scale, shape } => return 1.0 - (-(x / scale).powf(*shape)).exp(),
+    };
     let part = match law {
         Delay::Exponential { mean } => 1.0 - (-x / mean).exp(),
-        Delay::Normal { mean, deviation } => {
-            let z = (x - mean) / deviation;
-            let half = gamma_part(0.5, z * z / 2.0) / 2.0;
-            0.5 + half * z.signum()
-        }
+        Delay::Normal { mean, deviation } => normal((x - mean) / deviation),
         Delay::Uniform { mean, spread } => (x - mean + spread) / (2.0 * spread),
         Delay::Erlang { mean, shape } => {
             let k = f64::from(*shape);
@@ -138,14 +243,28 @@ fn below(law: &Delay, x: f64) -> f64 {
 
 /// The density of the laws that are fitted at `x`; 0 for the others.
 #[must_use]
-pub fn density(law: &Delay, x: f64) -> f64 {
+pub fn density(law: &Law, x: f64) -> f64 {
+    let gamma = |mean: f64, k: f64| {
+        let rate = k / mean;
+        (k * rate.ln() + (k - 1.0) * x.ln() - rate * x - ln_gamma(k)).exp()
+    };
+    let bell = |z: f64| (-z * z / 2.0).exp() / std::f64::consts::TAU.sqrt();
+    let law = match law {
+        Law::Delay(law) => law,
+        _ if x <= 0.0 => return 0.0,
+        Law::Gamma { mean, shape } => return gamma(*mean, *shape),
+        Law::Lognormal { mean, deviation } => {
+            return bell((x.ln() - mean) / deviation) / (deviation * x);
+        }
+        Law::Weibull { scale, shape } => {
+            let part = x / scale;
+            return shape / scale * part.powf(shape - 1.0) * (-part.powf(*shape)).exp();
+        }
+    };
     match law {
         _ if x < 0.0 && !matches!(law, Delay::Normal { .. }) => 0.0,
         Delay::Exponential { mean } => (-x / mean).exp() / mean,
-        Delay::Normal { mean, deviation } => {
-            let z = (x - mean) / deviation;
-            (-z * z / 2.0).exp() / (deviation * std::f64::consts::TAU.sqrt())
-        }
+        Delay::Normal { mean, deviation } => bell((x - mean) / deviation) / deviation,
         Delay::Uniform { mean, spread } => {
             if (x - mean).abs() <= *spread {
                 0.5 / spread
@@ -159,7 +278,7 @@ pub fn density(law: &Delay, x: f64) -> f64 {
             if x <= 0.0 {
                 return if *shape == 1 { rate } else { 0.0 };
             }
-            (k * rate.ln() + (k - 1.0) * x.ln() - rate * x - ln_gamma(k)).exp()
+            gamma(*mean, k)
         }
         Delay::Constant { .. } | Delay::Empirical { .. } => 0.0,
     }
@@ -212,121 +331,4 @@ fn gamma_part(a: f64, x: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::rng::Rng;
-
-    fn sample(law: &Delay, n: usize, seed: u64) -> Vec<f64> {
-        let mut rng = Rng::new(seed);
-        (0..n).map(|_| law.sample(&mut || rng.unit())).collect()
-    }
-
-    #[test]
-    fn the_functions_are_those_of_the_tables() {
-        assert!((ln_gamma(5.0) - 24.0_f64.ln()).abs() < 1e-12);
-        assert!((ln_gamma(0.5) - std::f64::consts::PI.sqrt().ln()).abs() < 1e-10);
-        let normal = Delay::Normal {
-            mean: 0.0,
-            deviation: 1.0,
-        };
-        for (x, p) in [(0.0, 0.5), (1.96, 0.975_002), (-1.0, 0.158_655)] {
-            assert!((below(&normal, x) - p).abs() < 1e-6, "{x}");
-        }
-        // The 95 % points of χ² with 1, 10 and 40 degrees of freedom.
-        for (degrees, x) in [(1.0, 3.841_459), (10.0, 18.307_038), (40.0, 55.758_479)] {
-            assert!((gamma_part(degrees / 2.0, x / 2.0) - 0.95).abs() < 1e-6);
-        }
-        // An Erlang law of two phases: 1 − e^−2x (1 + 2x).
-        let erlang = Delay::Erlang {
-            mean: 1.0,
-            shape: 2,
-        };
-        let exact = 1.0 - (-3.0_f64).exp() * 4.0;
-        assert!((below(&erlang, 1.5) - exact).abs() < 1e-12);
-    }
-
-    #[test]
-    fn densities_add_up_to_one() {
-        for law in [
-            Delay::Exponential { mean: 2.0 },
-            Delay::Normal {
-                mean: 9.0,
-                deviation: 1.5,
-            },
-            Delay::Uniform {
-                mean: 5.0,
-                spread: 2.0,
-            },
-            Delay::Erlang {
-                mean: 4.0,
-                shape: 5,
-            },
-        ] {
-            let sum: f64 = (0..40_000)
-                .map(|i| density(&law, f64::from(i) / 1000.0))
-                .sum();
-            assert!((sum / 1000.0 - 1.0).abs() < 0.001, "{law:?}: {sum}");
-        }
-    }
-
-    #[test]
-    fn the_law_the_values_are_of_is_found_with_its_parameters() {
-        for (law, name) in [
-            (Delay::Exponential { mean: 3.0 }, "exponential"),
-            (
-                Delay::Normal {
-                    mean: 20.0,
-                    deviation: 3.0,
-                },
-                "normal",
-            ),
-            (
-                Delay::Uniform {
-                    mean: 7.0,
-                    spread: 2.0,
-                },
-                "uniform",
-            ),
-            (
-                Delay::Erlang {
-                    mean: 6.0,
-                    shape: 3,
-                },
-                "erlang",
-            ),
-        ] {
-            let found = fit(&sample(&law, 5000, 11));
-            let best = &found[0];
-            assert_eq!(
-                std::mem::discriminant(&best.law),
-                std::mem::discriminant(&law),
-                "{name}: {found:?}"
-            );
-            assert!(best.fits() && !found[1].fits(), "{name}: {found:?}");
-            assert!((best.law.mean() / law.mean() - 1.0).abs() < 0.05);
-            if let Delay::Erlang { shape, .. } = best.law {
-                assert_eq!(shape, 3);
-            }
-        }
-    }
-
-    /// Of a true law the test refuses about one sample of twenty, no more.
-    #[test]
-    fn a_true_law_is_refused_as_seldom_as_the_level_says() {
-        let law = Delay::Exponential { mean: 1.0 };
-        let refused = (0..400)
-            .filter(|&seed| {
-                let found = fit(&sample(&law, 500, seed));
-                let own = |f: &&Fitted| matches!(f.law, Delay::Exponential { .. });
-                !found.iter().find(own).unwrap().fits()
-            })
-            .count();
-        assert!((8..=36).contains(&refused), "{refused} of 400");
-    }
-
-    #[test]
-    fn values_that_say_nothing_get_no_law() {
-        assert!(fit(&[1.0; 100]).is_empty());
-        assert!(fit(&sample(&Delay::Exponential { mean: 1.0 }, FEWEST - 1, 1)).is_empty());
-    }
-}
+mod tests;

@@ -865,7 +865,6 @@
     "The largest difference between the distribution functions": "Le plus grand écart entre les fonctions de répartition",
     "fits": "convient",
     "does not fit": "ne convient pas",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Les jetons qui attendent l’un après l’autre ont des temps voisins ; s’ils sont très nombreux, une loi peut être rejetée alors que sa courbe est proche : regardez aussi la distance.",
     "the one that came first": "celui arrivé en premier",
     "the smallest number": "le plus petit nombre",
     "the largest number": "le plus grand nombre",
@@ -906,8 +905,6 @@
     "Run the net many times, with different values of a parameter if it has one, and compare the results with their errors": "Exécuter le réseau plusieurs fois, avec différentes valeurs d’un paramètre s’il y en a un, et comparer les résultats avec leurs erreurs",
     "Series of runs": "Série d’exécutions",
     "Stop": "Arrêter",
-    "{all} runs until {end}, warm-up {warmup}": "{all} exécutions jusqu’à {end}, mise en régime {warmup}",
-    "As in the toolbar, the first seed too": "Comme dans la barre d’outils, la première graine aussi",
     "Save the table": "Enregistrer le tableau",
     "Save the values": "Enregistrer les valeurs",
     "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± est la moitié de l’intervalle qui contient la vraie moyenne avec une probabilité de 95 %, d’après l’écart entre les exécutions.",
@@ -920,7 +917,12 @@
     "Deviation of the time of tokens": "Écart type du temps des jetons",
     "Shortest time of tokens": "Temps minimal des jetons",
     "all colours": "toutes les couleurs",
-    "The histogram of the times of all the runs, and the law that fits": "L’histogramme des temps de toutes les exécutions et la loi qui convient"
+    "The histogram of the times of all the runs, and the law that fits": "L’histogramme des temps de toutes les exécutions et la loi qui convient",
+    "Runs in all: {all}": "Exécutions en tout : {all}",
+    "Gamma: the mean and the shape, which need not be whole": "Gamma : la moyenne et la forme, pas forcément entière",
+    "Lognormal: the mean and the deviation of the logarithm": "Log-normale : la moyenne et l’écart type du logarithme",
+    "Weibull: the scale and the shape": "Weibull : l’échelle et la forme",
+    "A time that is a sum of several delays and waits need not follow any of these laws. With thousands of tokens the test refuses even a curve that is close: look at the distance; one under 0.05 is a small difference.": "Un temps qui est la somme de plusieurs délais et attentes ne suit pas forcément l’une de ces lois. Avec des milliers de jetons, le test rejette même une courbe proche : regardez la distance ; sous 0.05, l’écart est faible."
   },
   "kinds": {
     "standard": "ordinaire",

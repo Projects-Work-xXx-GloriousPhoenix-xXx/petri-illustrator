@@ -865,7 +865,6 @@
     "The largest difference between the distribution functions": "分布関数の差の最大値",
     "fits": "適合",
     "does not fit": "不適合",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "続けて待つトークンの時間は互いに似ているため、数が非常に多いと曲線が近くても棄却されることがあります。距離も確認してください。",
     "the one that came first": "先に来たもの",
     "the smallest number": "最小の数値",
     "the largest number": "最大の数値",
@@ -906,8 +905,6 @@
     "Run the net many times, with different values of a parameter if it has one, and compare the results with their errors": "ネットを何度も実行し、パラメータの値を変えて結果を誤差とともに比較します",
     "Series of runs": "連続実行",
     "Stop": "停止",
-    "{all} runs until {end}, warm-up {warmup}": "{all} 回、時刻 {end} まで、ウォームアップ {warmup}",
-    "As in the toolbar, the first seed too": "ツールバーの設定どおり（最初のシードも）",
     "Save the table": "表を保存",
     "Save the values": "値を保存",
     "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± は実行間のばらつきから求めた、真の平均を 95 % の確率で含む区間の半幅です。",
@@ -920,7 +917,12 @@
     "Deviation of the time of tokens": "トークンの時間の標準偏差",
     "Shortest time of tokens": "トークンの最短時間",
     "all colours": "すべての色",
-    "The histogram of the times of all the runs, and the law that fits": "全実行の時間のヒストグラムと、当てはまる分布"
+    "The histogram of the times of all the runs, and the law that fits": "全実行の時間のヒストグラムと、当てはまる分布",
+    "Runs in all: {all}": "合計実行回数：{all}",
+    "Gamma: the mean and the shape, which need not be whole": "ガンマ分布：平均と形状（整数でなくてもよい）",
+    "Lognormal: the mean and the deviation of the logarithm": "対数正規分布：対数の平均と標準偏差",
+    "Weibull: the scale and the shape": "ワイブル分布：尺度と形状",
+    "A time that is a sum of several delays and waits need not follow any of these laws. With thousands of tokens the test refuses even a curve that is close: look at the distance; one under 0.05 is a small difference.": "複数の遅延と待ちの合計である時間は、これらの分布に従うとは限りません。トークンが数千になると、近い曲線でも検定で棄却されます。距離を見てください。0.05 未満なら差は小さいです。"
   },
   "kinds": {
     "standard": "標準",

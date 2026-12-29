@@ -45,7 +45,7 @@ impl SimPanel {
     }
 
     /// Until, Warm-up and Seed, as input boxes (see [`crate::tools_ui::number`]).
-    fn fields(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn fields(&mut self, ui: &mut egui::Ui) {
         ui.label(tr("Until"));
         crate::tools_ui::number(
             ui,

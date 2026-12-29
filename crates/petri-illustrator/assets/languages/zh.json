@@ -865,7 +865,6 @@
     "The largest difference between the distribution functions": "分布函数之间的最大差值",
     "fits": "适合",
     "does not fit": "不适合",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "相继等待的托肯时间相近，因此数量很多时，即使曲线接近，分布也可能被拒绝：请同时参考距离。",
     "the one that came first": "最先到达的",
     "the smallest number": "最小数值",
     "the largest number": "最大数值",
@@ -906,8 +905,6 @@
     "Run the net many times, with different values of a parameter if it has one, and compare the results with their errors": "多次运行网，可取参数的不同值，并比较结果及其误差",
     "Series of runs": "系列运行",
     "Stop": "停止",
-    "{all} runs until {end}, warm-up {warmup}": "共 {all} 次运行至 {end}，预热 {warmup}",
-    "As in the toolbar, the first seed too": "与工具栏中的设置相同，首个种子也是",
     "Save the table": "保存表格",
     "Save the values": "保存数值",
     "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± 为以 95 % 概率包含真实均值的区间的半宽，由各次运行之间的差异得出。",
@@ -920,7 +917,12 @@
     "Deviation of the time of tokens": "托肯时间的标准差",
     "Shortest time of tokens": "托肯最短时间",
     "all colours": "所有颜色",
-    "The histogram of the times of all the runs, and the law that fits": "所有运行时间的直方图及拟合的分布"
+    "The histogram of the times of all the runs, and the law that fits": "所有运行时间的直方图及拟合的分布",
+    "Runs in all: {all}": "运行总数：{all}",
+    "Gamma: the mean and the shape, which need not be whole": "伽马分布：均值和形状（不必为整数）",
+    "Lognormal: the mean and the deviation of the logarithm": "对数正态分布：对数的均值和标准差",
+    "Weibull: the scale and the shape": "韦布尔分布：尺度和形状",
+    "A time that is a sum of several delays and waits need not follow any of these laws. With thousands of tokens the test refuses even a curve that is close: look at the distance; one under 0.05 is a small difference.": "由多个延迟和等待相加而成的时间不一定服从这些分布。令牌数以千计时，检验连接近的曲线也会拒绝：请看距离，小于 0.05 即差异很小。"
   },
   "kinds": {
     "standard": "标准",

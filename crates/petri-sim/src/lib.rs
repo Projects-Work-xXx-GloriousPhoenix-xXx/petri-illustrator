@@ -16,7 +16,7 @@ pub use engine::{
     Event, EventKind, KindStats, PlaceCopies, PlaceStats, Range, SimError, Simulation, Sought,
     Statistics, TransitionCopies, TransitionStats,
 };
-pub use fit::{FEWEST, Fitted, LEVEL, density, fit};
+pub use fit::{FEWEST, Fitted, LEVEL, Law, density, fit};
 pub use series::{Estimate, RunOutcome, Series, SeriesError};
 pub use tree::{After, OMEGA, ReachabilityTree, TreeNode};
 

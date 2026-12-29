@@ -865,7 +865,6 @@
     "The largest difference between the distribution functions": "Найбільша різниця між функціями розподілу",
     "fits": "підходить",
     "does not fit": "не підходить",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Маркери, що чекають один за одним, мають схожі часи, тому за дуже великої їх кількості закон може бути відкинуто, хоча крива близька: зважайте й на відстань.",
     "the one that came first": "той, що прийшов першим",
     "the smallest number": "найменше число",
     "the largest number": "найбільше число",
@@ -906,8 +905,6 @@
     "Run the net many times, with different values of a parameter if it has one, and compare the results with their errors": "Виконати мережу багато разів, за потреби з різними значеннями параметра, і порівняти результати з їхніми похибками",
     "Series of runs": "Серія прогонів",
     "Stop": "Зупинити",
-    "{all} runs until {end}, warm-up {warmup}": "Прогонів {all} до {end}, розігрів {warmup}",
-    "As in the toolbar, the first seed too": "Як на панелі інструментів, перше зерно теж",
     "Save the table": "Зберегти таблицю",
     "Save the values": "Зберегти значення",
     "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± – половина інтервалу, що накриває справжнє середнє з імовірністю 95 %, за різницею між прогонами.",
@@ -920,7 +917,12 @@
     "Deviation of the time of tokens": "Відхилення часу маркерів",
     "Shortest time of tokens": "Найменший час маркерів",
     "all colours": "усі кольори",
-    "The histogram of the times of all the runs, and the law that fits": "Гістограма часу за всіма прогонами й закон, що підходить"
+    "The histogram of the times of all the runs, and the law that fits": "Гістограма часу за всіма прогонами й закон, що підходить",
+    "Runs in all: {all}": "Усього прогонів: {all}",
+    "Gamma: the mean and the shape, which need not be whole": "Гамма: середнє та форма, не обов’язково ціла",
+    "Lognormal: the mean and the deviation of the logarithm": "Логнормальний: середнє та відхилення логарифма",
+    "Weibull: the scale and the shape": "Вейбулла: масштаб і форма",
+    "A time that is a sum of several delays and waits need not follow any of these laws. With thousands of tokens the test refuses even a curve that is close: look at the distance; one under 0.05 is a small difference.": "Час, що складається з кількох затримок і очікувань, не зобов’язаний відповідати жодному з цих законів. На тисячах маркерів критерій відхиляє навіть близьку криву: дивіться на відстань; менша за 0.05 – це мала різниця."
   },
   "kinds": {
     "standard": "звичайна",

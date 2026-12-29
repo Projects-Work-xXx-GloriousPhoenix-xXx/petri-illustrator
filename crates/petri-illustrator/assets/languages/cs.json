@@ -865,7 +865,6 @@
     "The largest difference between the distribution functions": "Největší rozdíl mezi distribučními funkcemi",
     "fits": "vyhovuje",
     "does not fit": "nevyhovuje",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Značky, které čekají za sebou, mají podobné časy, takže při velmi mnoha z nich může být rozdělení zamítnuto, i když je křivka blízká: sledujte i vzdálenost.",
     "the one that came first": "ta, která přišla první",
     "the smallest number": "nejmenší číslo",
     "the largest number": "největší číslo",
@@ -906,8 +905,6 @@
     "Run the net many times, with different values of a parameter if it has one, and compare the results with their errors": "Spustit síť mnohokrát, případně s různými hodnotami parametru, a porovnat výsledky s jejich chybami",
     "Series of runs": "Série běhů",
     "Stop": "Zastavit",
-    "{all} runs until {end}, warm-up {warmup}": "Běhů {all} do {end}, zahřívání {warmup}",
-    "As in the toolbar, the first seed too": "Jako na panelu nástrojů, i první semínko",
     "Save the table": "Uložit tabulku",
     "Save the values": "Uložit hodnoty",
     "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± je polovina intervalu, který s pravděpodobností 95 % obsahuje skutečný průměr, podle rozdílů mezi běhy.",
@@ -920,7 +917,12 @@
     "Deviation of the time of tokens": "Odchylka času značek",
     "Shortest time of tokens": "Nejkratší čas značek",
     "all colours": "všechny barvy",
-    "The histogram of the times of all the runs, and the law that fits": "Histogram časů ze všech běhů a odpovídající rozdělení"
+    "The histogram of the times of all the runs, and the law that fits": "Histogram časů ze všech běhů a odpovídající rozdělení",
+    "Runs in all: {all}": "Běhů celkem: {all}",
+    "Gamma: the mean and the shape, which need not be whole": "Gama: průměr a tvar, nemusí být celý",
+    "Lognormal: the mean and the deviation of the logarithm": "Logaritmicko-normální: průměr a odchylka logaritmu",
+    "Weibull: the scale and the shape": "Weibullovo: měřítko a tvar",
+    "A time that is a sum of several delays and waits need not follow any of these laws. With thousands of tokens the test refuses even a curve that is close: look at the distance; one under 0.05 is a small difference.": "Čas složený z několika zpoždění a čekání se nemusí řídit žádným z těchto rozdělení. U tisíců značek test zamítne i blízkou křivku: sledujte vzdálenost; menší než 0.05 je malý rozdíl."
   },
   "kinds": {
     "standard": "obyčejná",

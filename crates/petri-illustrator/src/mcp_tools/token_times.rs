@@ -4,7 +4,7 @@ use super::batch::Batch;
 use super::{place_name, round};
 use crate::diagram::place_id;
 use petri_core::{Net, PlaceId, TokenTime};
-use petri_sim::Collected;
+use petri_sim::{Collected, Law};
 use serde_json::{Value, json};
 
 /// `set_token_times`: what a run measures from now on.
@@ -55,6 +55,22 @@ pub(super) fn describe(net: &Net) -> Value {
     net.token_times.iter().map(of).collect()
 }
 
+/// A law, written as that of a delay is.
+fn law(law: &Law) -> Value {
+    match law {
+        Law::Delay(law) => json!(law),
+        Law::Gamma { mean, shape } => {
+            json!({ "law": "gamma", "mean": round(*mean), "shape": round(*shape) })
+        }
+        Law::Lognormal { mean, deviation } => json!({
+            "law": "lognormal", "log_mean": round(*mean), "log_deviation": round(*deviation),
+        }),
+        Law::Weibull { scale, shape } => {
+            json!({ "law": "weibull", "scale": round(*scale), "shape": round(*shape) })
+        }
+    }
+}
+
 /// What runs measured of each time, all together, with the laws that fit.
 pub(super) fn results(net: &Net, collected: &[Collected]) -> Value {
     let of = |(time, times): (&TokenTime, &Collected)| {
@@ -74,7 +90,7 @@ pub(super) fn results(net: &Net, collected: &[Collected]) -> Value {
         let laws: Vec<Value> = (petri_sim::fit(times.values()).iter())
             .map(|f| {
                 json!({
-                    "law": f.law,
+                    "law": law(&f.law),
                     "chi_squared": round(f.chi_squared),
                     "degrees_of_freedom": f.degrees,
                     "probability": round(f.probability),

@@ -312,6 +312,11 @@ fn only_looking_at_the_views_is_no_change() {
         node.set_position(&mut app.net, at);
         assert!(!app.unsaved(), "{view:?} put back");
     }
+    app.net.token_times = vec![petri_core::TokenTime::new(
+        petri_core::PlaceId(0),
+        petri_core::PlaceId(1),
+    )];
+    assert!(!app.unsaved(), "what is measured is not a change either");
     app.net.places[0].initial_tokens += 1;
     assert!(app.unsaved());
 }

@@ -865,7 +865,6 @@
     "The largest difference between the distribution functions": "Największa różnica między dystrybuantami",
     "fits": "pasuje",
     "does not fit": "nie pasuje",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Znaczniki czekające jeden za drugim mają podobne czasy, więc przy bardzo wielu rozkład może zostać odrzucony, choć krzywa jest bliska: patrz też na odległość.",
     "the one that came first": "ten, który przyszedł pierwszy",
     "the smallest number": "najmniejsza liczba",
     "the largest number": "największa liczba",
@@ -906,8 +905,6 @@
     "Run the net many times, with different values of a parameter if it has one, and compare the results with their errors": "Uruchom sieć wiele razy, także z różnymi wartościami parametru, i porównaj wyniki wraz z błędami",
     "Series of runs": "Seria przebiegów",
     "Stop": "Zatrzymaj",
-    "{all} runs until {end}, warm-up {warmup}": "Przebiegów {all} do {end}, rozgrzewka {warmup}",
-    "As in the toolbar, the first seed too": "Jak na pasku narzędzi, pierwsze ziarno też",
     "Save the table": "Zapisz tabelę",
     "Save the values": "Zapisz wartości",
     "± is half the interval that covers the true mean with a probability of 95 %, by the difference between the runs.": "± to połowa przedziału, który z prawdopodobieństwem 95 % zawiera prawdziwą średnią, według różnic między przebiegami.",
@@ -920,7 +917,12 @@
     "Deviation of the time of tokens": "Odchylenie czasu znaczników",
     "Shortest time of tokens": "Najkrótszy czas znaczników",
     "all colours": "wszystkie kolory",
-    "The histogram of the times of all the runs, and the law that fits": "Histogram czasów ze wszystkich przebiegów i pasujący rozkład"
+    "The histogram of the times of all the runs, and the law that fits": "Histogram czasów ze wszystkich przebiegów i pasujący rozkład",
+    "Runs in all: {all}": "Przebiegów razem: {all}",
+    "Gamma: the mean and the shape, which need not be whole": "Gamma: średnia i kształt, niekoniecznie całkowity",
+    "Lognormal: the mean and the deviation of the logarithm": "Logarytmiczno-normalny: średnia i odchylenie logarytmu",
+    "Weibull: the scale and the shape": "Weibulla: skala i kształt",
+    "A time that is a sum of several delays and waits need not follow any of these laws. With thousands of tokens the test refuses even a curve that is close: look at the distance; one under 0.05 is a small difference.": "Czas będący sumą kilku opóźnień i oczekiwań nie musi podlegać żadnemu z tych rozkładów. Przy tysiącach znaczników test odrzuca nawet bliską krzywą: patrz na odległość; mniejsza niż 0.05 to mała różnica."
   },
   "kinds": {
     "standard": "zwykły",
