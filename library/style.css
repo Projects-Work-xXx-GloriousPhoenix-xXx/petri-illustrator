@@ -12,6 +12,8 @@
   --accent-soft: #e1edf8;
   --on-accent: #ffffff;
   --error: #b3261e;
+  --heart: #c2255c;
+  --scroll: #8b9096;
   /* Pictures are drawn black on white, turned light in the dark theme: their white becomes the
      canvas. One with a background of its own is blended into the canvas. */
   --picture-filter: none;
@@ -34,11 +36,17 @@
   --accent-soft: #16293c;
   --on-accent: #06182b;
   --error: #ff8a80;
+  --heart: #ff7a9c;
+  --scroll: #5c5c5c;
   --picture-filter: invert(0.96) hue-rotate(180deg);
   --picture-blend: screen;
   color-scheme: dark;
 }
-* { box-sizing: border-box; }
+/* Thin and flat scrollbars; Firefox has no more than these two properties for them. The page's own
+   one lies beside the page, so it has a colour under it. */
+* { box-sizing: border-box; scrollbar-width: thin; }
+:root { scrollbar-color: var(--scroll) var(--page); }
+body { scrollbar-color: var(--scroll) transparent; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: var(--page); }
 /* The grid is the sign of a drawing: only under the pictures. */
@@ -139,7 +147,7 @@ a.card-title { color: inherit; text-decoration: none; }
 a.card-title::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
 a.card-title:focus-visible { outline: none; }
 a.card-title:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
-.card .marks { position: relative; z-index: 1; }
+.card .marks, .card .heart { position: relative; z-index: 1; }
 .thumb { position: relative; flex: 0 0 48%; border-right: 1px solid var(--line); }
 .single .card { min-height: 400px; }
 .thumb img { position: absolute; inset: 0; padding: 0.9rem; width: 100%; height: 100%; object-fit: contain; }
@@ -148,7 +156,45 @@ a.card-title:focus-visible::after { outline: 2px solid var(--accent); outline-of
 .card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; padding: 1.1rem 1.25rem; }
 .excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-size: 0.92rem; }
 .single .excerpt { -webkit-line-clamp: 11; max-width: 75ch; }
-.tags { margin-top: auto; padding-top: 0.4rem; }
+.card-foot { display: flex; justify-content: space-between; align-items: end; gap: 0.75rem; min-height: 40px; margin-top: auto; padding-top: 0.4rem; }
+/* A task's marks and title, with its glyph beside them. */
+.named { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.named > :first-child { flex: 1; min-width: 0; }
+.glyph { flex: none; overflow: visible; }
+.about .glyph { width: 92px; height: 92px; }
+/* A card with a drawing is lower, and its text wider, than one with a picture. */
+.card:has(.drawn), .single .card:has(.drawn) { min-height: 0; }
+.card:has(.drawn) .excerpt { -webkit-line-clamp: 3; }
+.card:has(.drawn) .card-foot { min-height: 0; }
+.drawn { display: grid; place-items: center; flex-basis: 168px; }
+.drawn .glyph { width: 112px; height: 112px; }
+.drawn .glyph path, .drawn .glyph .place { stroke-width: 1.7; }
+.drawn .glyph .place { fill: var(--canvas); }
+.glyph path { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.glyph .place { fill: var(--panel); stroke: var(--accent); stroke-width: 2; }
+/* Tokens go along the lines of the cards, and twice when a task opens. */
+.glyph .runner { fill: var(--accent); opacity: 0; offset-rotate: 0deg; }
+.glyph:hover .runner, .glyph-shown .runner { animation: run 2.6s linear infinite; }
+.drawn .glyph .runner { animation: run 4.5s linear infinite; }
+.about .glyph:not(:hover) .runner { animation: run 2.6s linear 2; }
+@keyframes run {
+  from { offset-distance: 0%; opacity: 1; }
+  99% { opacity: 1; }
+  to { offset-distance: 100%; opacity: 0; }
+}
+.heart {
+  display: inline-flex; align-items: center; gap: 0.35rem; flex: none; min-height: 32px; padding: 0 0.5rem;
+  font: inherit; font-size: 0.875rem; font-variant-numeric: tabular-nums; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: pointer;
+}
+.card .heart { margin: 0 -0.5rem -0.4rem 0; }
+.about .heart { margin-left: -0.5rem; }
+.heart span:empty { display: none; }
+.heart path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.heart:hover, .heart[aria-pressed="true"] { color: var(--heart); }
+.heart[aria-pressed="true"] path { fill: currentColor; animation: beat 0.3s ease-out; }
+.heart path { transform-origin: center; }
+@keyframes beat { 50% { transform: scale(1.2); } }
+@media (prefers-reduced-motion: reduce) { .glyph .runner, .heart path { animation: none !important; } }
 .lead { margin: 0.5rem 0 0; color: var(--muted); }
 /* A template's card: nothing opens by a click on it. */
 .still-card { min-height: 240px; }
@@ -164,7 +210,7 @@ h2.card-title { margin: 0; }
 .rest { grid-area: rest; padding: 0 1.75rem 3rem; }
 .about, .rest { background: var(--panel); min-width: 0; overflow-wrap: break-word; }
 .about h1 { margin: 0.4rem 0 0.4rem; }
-.about > .muted { margin: 0 0 0.3rem; }
+.about .named .muted { margin: 0 0 0.3rem; }
 .task section:not(.canvas) { margin-top: 1.75rem; }
 .task p { margin: 0 0 0.8rem; }
 .task ul, .task ol { padding-left: 1.3rem; margin: 0 0 0.8rem; }
@@ -252,6 +298,8 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .form fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; margin: 0; min-width: 0; display: grid; gap: 0.5rem; justify-items: start; }
 .form legend { font-weight: 600; font-size: 0.9rem; }
 .form .row { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.glyph-form { display: grid; grid-template-columns: 1fr auto; gap: 1rem; align-items: center; }
+.glyph-shown .glyph { display: block; width: 120px; height: 120px; }
 .answer { display: grid; gap: 0.5rem; grid-template-columns: 2fr 2fr 2fr auto; width: 100%; }
 .actions { display: flex; gap: 0.5rem; align-items: center; }
 .solution { border: 1px solid var(--line); border-radius: 10px; padding: 1rem; display: grid; gap: 1rem; }
@@ -293,12 +341,16 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
   .editor .parts, .editor > .actions { margin-inline: -1rem; padding-inline: 1rem; }
   .editor .parts { top: 0; }
   .editor > .actions { margin-bottom: -1rem; }
-  .answer, .template-form { grid-template-columns: 1fr; }
+  .answer, .template-form, .glyph-form { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .card, .single .card { flex-direction: column; min-height: 0; }
   .thumb { flex: 0 0 210px; border-right: 0; border-bottom: 1px solid var(--line); }
   .excerpt, .single .excerpt { -webkit-line-clamp: 4; }
+  .card:has(.drawn) { flex-direction: row; }
+  .drawn { flex-basis: 104px; border-right: 1px solid var(--line); border-bottom: 0; }
+  .drawn .glyph { width: 76px; height: 76px; }
+  .card:has(.drawn) .card-text { padding: 0.9rem 1rem; }
 }
 @media (max-width: 480px) {
   .sections .count { display: none; }
