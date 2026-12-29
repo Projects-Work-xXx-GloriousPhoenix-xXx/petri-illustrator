@@ -1,9 +1,10 @@
 {
-  // Two terminals that open with the folder:
+  // Three terminals that open with the folder:
   //   app - runs `just dev` (the editor, restarted on every change)
+  //   site - runs `just library-serve` (the library of solutions at http://127.0.0.1:8000)
   //   git - an empty PowerShell for git and other commands
   // VS Code asks once whether to allow tasks that run on folder open.
-  // To open them by hand: Terminal > Run Task... > app / git.
+  // To open them by hand: Terminal > Run Task... > app / site / git.
   "version": "2.0.0",
   "tasks": [
     {
@@ -11,6 +12,22 @@
       "icon": { "id": "play", "color": "terminal.ansiGreen" },
       "type": "shell",
       "command": "just dev",
+      "isBackground": true,
+      "problemMatcher": [],
+      "runOptions": { "runOn": "folderOpen", "instanceLimit": 1 },
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always",
+        "focus": false,
+        "showReuseMessage": false,
+        "clear": true
+      }
+    },
+    {
+      "label": "site",
+      "icon": { "id": "globe", "color": "terminal.ansiBlue" },
+      "type": "shell",
+      "command": "just library-serve",
       "isBackground": true,
       "problemMatcher": [],
       "runOptions": { "runOn": "folderOpen", "instanceLimit": 1 },
