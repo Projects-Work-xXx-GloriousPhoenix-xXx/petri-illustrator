@@ -156,9 +156,13 @@ a.card-title:focus-visible::after { outline: 2px solid var(--accent); outline-of
 .named > :first-child { flex: 1; min-width: 0; }
 .glyph { flex: none; overflow: visible; }
 .about .glyph { width: 92px; height: 92px; }
-.drawn { display: grid; place-items: center; flex-basis: 40%; }
-.drawn .glyph { width: min(68%, 200px); height: auto; }
-.drawn .glyph path, .drawn .glyph .place { stroke-width: 1.4; }
+/* A card with a drawing is lower, and its text wider, than one with a picture. */
+.card:has(.drawn), .single .card:has(.drawn) { min-height: 0; }
+.card:has(.drawn) .excerpt { -webkit-line-clamp: 3; }
+.card:has(.drawn) .card-foot { min-height: 0; }
+.drawn { display: grid; place-items: center; flex-basis: 168px; }
+.drawn .glyph { width: 112px; height: 112px; }
+.drawn .glyph path, .drawn .glyph .place { stroke-width: 1.7; }
 .drawn .glyph .place { fill: var(--canvas); }
 .glyph path { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .glyph .place { fill: var(--panel); stroke: var(--accent); stroke-width: 2; }
@@ -337,6 +341,10 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
   .card, .single .card { flex-direction: column; min-height: 0; }
   .thumb { flex: 0 0 210px; border-right: 0; border-bottom: 1px solid var(--line); }
   .excerpt, .single .excerpt { -webkit-line-clamp: 4; }
+  .card:has(.drawn) { flex-direction: row; }
+  .drawn { flex-basis: 104px; border-right: 1px solid var(--line); border-bottom: 0; }
+  .drawn .glyph { width: 76px; height: 76px; }
+  .card:has(.drawn) .card-text { padding: 0.9rem 1rem; }
 }
 @media (max-width: 480px) {
   .sections .count { display: none; }
