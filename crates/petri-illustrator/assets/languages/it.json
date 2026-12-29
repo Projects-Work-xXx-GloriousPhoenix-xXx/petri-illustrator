@@ -865,7 +865,25 @@
     "The largest difference between the distribution functions": "La massima differenza tra le funzioni di ripartizione",
     "fits": "si adatta",
     "does not fit": "non si adatta",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "I token che attendono uno dopo l’altro impiegano tempi simili, quindi con moltissimi una legge può essere rifiutata anche se la curva è vicina: guarda anche la distanza."
+    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "I token che attendono uno dopo l’altro impiegano tempi simili, quindi con moltissimi una legge può essere rifiutata anche se la curva è vicina: guarda anche la distanza.",
+    "the one that came first": "quello arrivato per primo",
+    "the smallest number": "il numero più piccolo",
+    "the largest number": "il numero più grande",
+    "Each token has a number of its own: the length of a message, the urgency of an order. It can decide which token is taken first and how long the transition works on it. Its transition may fire whatever the numbers are": "Ogni token ha un proprio numero: la lunghezza di un messaggio, l’urgenza di un ordine. Può decidere quale token è prelevato per primo e quanto la transizione ci lavora. Che la transizione possa scattare non dipende dai numeri",
+    "Numbers": "Numeri",
+    "each token has one": "ogni token ne ha uno",
+    "Taken first": "Prelevato per primo",
+    "The numbers of the tokens at the start, with spaces between them: 5 12 7.5": "I numeri dei token all’inizio, separati da spazi: 5 12 7.5",
+    "At the start": "All’inizio",
+    "Added to the delay for each unit of the number of the token taken: a message of 500 bytes at 0.01 s each takes 5 s more": "Aggiunto al ritardo per ogni unità del numero del token prelevato: un messaggio di 500 byte a 0.01 s l’uno richiede 5 s in più",
+    "Per unit of number": "Per unità del numero",
+    "Number of": "Numero di",
+    "Number": "Numero",
+    "What number the tokens put have: that of the token taken, or a new one. If several tokens are taken and put, each has its own": "Quale numero hanno i token messi: quello del token prelevato o uno nuovo. Se se ne prelevano e mettono diversi, ognuno ha il suo",
+    "of the token from {name}": "del token da {name}",
+    "of the token taken": "del token prelevato",
+    "new, by a law": "nuovo, secondo una legge",
+    "none: 0": "nessuno: 0"
   },
   "kinds": {
     "standard": "normale",
@@ -930,6 +948,8 @@
     ["no colour of tokens named `{}`", "nessun colore di token di nome `{}`"],
     ["the colour of tokens `{}` has an empty or repeated name", "il colore di token `{}` ha un nome vuoto o ripetuto"],
     ["transition {} puts tokens of any colour but takes none of any colour", "la transizione {} deposita token di qualsiasi colore ma non ne preleva di tali"],
-    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "la transizione {} deposita tanti token quanti ne ha prelevati, ma nessuno dei suoi archi preleva tutti i token"]
+    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "la transizione {} deposita tanti token quanti ne ha prelevati, ma nessuno dei suoi archi preleva tutti i token"],
+    ["the numbers of the tokens of place {} must be from 0 on", "i numeri dei token del posto {} devono essere da 0 in su"],
+    ["the time of tokens `{}` is of a place that is not there", "il tempo dei token `{}` riguarda un posto che non esiste"]
   ]
 }

@@ -16,6 +16,7 @@ impl Net {
             name: name.into(),
             initial_tokens,
             coloured: BTreeMap::new(),
+            numbers: None,
             position: [0.0; 2],
             layouts: Layouts::default(),
             label: LabelPosition::Auto,
@@ -43,6 +44,7 @@ impl Net {
             orientation: Orientation::Vertical,
             color: NodeColors::default(),
             delay: Delay::default(),
+            per_unit: None,
             by_colour: BTreeMap::new(),
             channels: None,
             object: None,
@@ -124,6 +126,7 @@ impl Net {
             .filter_map(|time| time.moved(&moved))
             .collect();
         self.move_crossings(&moved, &Some);
+        self.move_number_sources(&moved);
         self.places.remove(id.0 as usize)
     }
 
@@ -204,6 +207,7 @@ impl Net {
             weight,
             kind: kind.to_owned(),
             colours: ArcColours::default(),
+            number: None,
             weight_symbol: None,
             bends: ArcBends::default(),
             color: None,
@@ -220,6 +224,7 @@ impl Net {
             weight,
             kind: "standard".to_owned(),
             colours: ArcColours::default(),
+            number: None,
             weight_symbol: None,
             bends: ArcBends::default(),
             color: None,

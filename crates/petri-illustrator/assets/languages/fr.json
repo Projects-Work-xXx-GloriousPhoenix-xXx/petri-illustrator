@@ -865,7 +865,25 @@
     "The largest difference between the distribution functions": "Le plus grand écart entre les fonctions de répartition",
     "fits": "convient",
     "does not fit": "ne convient pas",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Les jetons qui attendent l’un après l’autre ont des temps voisins ; s’ils sont très nombreux, une loi peut être rejetée alors que sa courbe est proche : regardez aussi la distance."
+    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Les jetons qui attendent l’un après l’autre ont des temps voisins ; s’ils sont très nombreux, une loi peut être rejetée alors que sa courbe est proche : regardez aussi la distance.",
+    "the one that came first": "celui arrivé en premier",
+    "the smallest number": "le plus petit nombre",
+    "the largest number": "le plus grand nombre",
+    "Each token has a number of its own: the length of a message, the urgency of an order. It can decide which token is taken first and how long the transition works on it. Its transition may fire whatever the numbers are": "Chaque jeton a son propre nombre : la longueur d’un message, l’urgence d’une commande. Il peut décider quel jeton est retiré en premier et combien de temps la transition y travaille. Le franchissement possible ne dépend pas des nombres",
+    "Numbers": "Nombres",
+    "each token has one": "chaque jeton en a un",
+    "Taken first": "Retiré en premier",
+    "The numbers of the tokens at the start, with spaces between them: 5 12 7.5": "Les nombres des jetons au départ, séparés par des espaces : 5 12 7.5",
+    "At the start": "Au départ",
+    "Added to the delay for each unit of the number of the token taken: a message of 500 bytes at 0.01 s each takes 5 s more": "Ajouté au délai pour chaque unité du nombre du jeton retiré : un message de 500 octets à 0.01 s chacun prend 5 s de plus",
+    "Per unit of number": "Par unité du nombre",
+    "Number of": "Nombre de",
+    "Number": "Nombre",
+    "What number the tokens put have: that of the token taken, or a new one. If several tokens are taken and put, each has its own": "Le nombre des jetons déposés : celui du jeton retiré ou un nouveau. Si plusieurs jetons sont retirés et déposés, chacun a le sien",
+    "of the token from {name}": "du jeton de {name}",
+    "of the token taken": "du jeton retiré",
+    "new, by a law": "nouveau, selon une loi",
+    "none: 0": "aucun : 0"
   },
   "kinds": {
     "standard": "ordinaire",
@@ -930,6 +948,8 @@
     ["no colour of tokens named `{}`", "aucune couleur de jetons nommée `{}`"],
     ["the colour of tokens `{}` has an empty or repeated name", "la couleur de jetons `{}` a un nom vide ou répété"],
     ["transition {} puts tokens of any colour but takes none of any colour", "la transition {} dépose des jetons de n’importe quelle couleur mais n’en prend aucun de ce genre"],
-    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "la transition {} dépose autant de jetons qu’elle en a retiré, mais aucun de ses arcs ne retire tous les jetons"]
+    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "la transition {} dépose autant de jetons qu’elle en a retiré, mais aucun de ses arcs ne retire tous les jetons"],
+    ["the numbers of the tokens of place {} must be from 0 on", "les nombres des jetons de la place {} doivent être à partir de 0"],
+    ["the time of tokens `{}` is of a place that is not there", "le temps des jetons `{}` concerne une place qui n’existe pas"]
   ]
 }

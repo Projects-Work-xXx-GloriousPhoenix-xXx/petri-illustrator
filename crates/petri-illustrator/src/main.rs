@@ -45,6 +45,7 @@ mod templates;
 mod templates_ui;
 mod theme;
 mod token_colours;
+mod token_numbers;
 mod token_times_ui;
 mod tools_ui;
 mod tree_ui;

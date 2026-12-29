@@ -865,7 +865,25 @@
     "The largest difference between the distribution functions": "Der größte Unterschied zwischen den Verteilungsfunktionen",
     "fits": "passt",
     "does not fit": "passt nicht",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Marken, die hintereinander warten, brauchen ähnlich lange; bei sehr vielen kann eine Verteilung daher abgelehnt werden, obwohl die Kurve nahe liegt: Achten Sie auch auf den Abstand."
+    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Marken, die hintereinander warten, brauchen ähnlich lange; bei sehr vielen kann eine Verteilung daher abgelehnt werden, obwohl die Kurve nahe liegt: Achten Sie auch auf den Abstand.",
+    "the one that came first": "die zuerst gekommene",
+    "the smallest number": "die kleinste Zahl",
+    "the largest number": "die größte Zahl",
+    "Each token has a number of its own: the length of a message, the urgency of an order. It can decide which token is taken first and how long the transition works on it. Its transition may fire whatever the numbers are": "Jede Marke hat eine eigene Zahl: die Länge einer Nachricht, die Dringlichkeit eines Auftrags. Sie kann bestimmen, welche Marke zuerst entnommen wird und wie lange die Transition daran arbeitet. Ob die Transition schalten darf, hängt nicht davon ab",
+    "Numbers": "Zahlen",
+    "each token has one": "jede Marke hat eine",
+    "Taken first": "Zuerst entnommen",
+    "The numbers of the tokens at the start, with spaces between them: 5 12 7.5": "Die Zahlen der Marken am Anfang, durch Leerzeichen getrennt: 5 12 7.5",
+    "At the start": "Am Anfang",
+    "Added to the delay for each unit of the number of the token taken: a message of 500 bytes at 0.01 s each takes 5 s more": "Kommt je Einheit der Zahl der entnommenen Marke zur Verzögerung hinzu: Eine Nachricht von 500 Byte zu je 0.01 s dauert 5 s länger",
+    "Per unit of number": "Je Einheit der Zahl",
+    "Number of": "Zahl aus",
+    "Number": "Zahl",
+    "What number the tokens put have: that of the token taken, or a new one. If several tokens are taken and put, each has its own": "Welche Zahl die abgelegten Marken haben: die der entnommenen oder eine neue. Werden mehrere entnommen und abgelegt, hat jede ihre eigene",
+    "of the token from {name}": "der Marke aus {name}",
+    "of the token taken": "der entnommenen Marke",
+    "new, by a law": "neu, nach einer Verteilung",
+    "none: 0": "keine: 0"
   },
   "kinds": {
     "standard": "normal",
@@ -930,6 +948,8 @@
     ["no colour of tokens named `{}`", "keine Markenfarbe mit dem Namen `{}`"],
     ["the colour of tokens `{}` has an empty or repeated name", "die Markenfarbe `{}` hat einen leeren oder doppelten Namen"],
     ["transition {} puts tokens of any colour but takes none of any colour", "Transition {} gibt Marken beliebiger Farbe aus, entnimmt aber keine solchen"],
-    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "Transition {} legt so viele Marken ab, wie sie entnahm, aber keine ihrer Kanten entnimmt alle Marken"]
+    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "Transition {} legt so viele Marken ab, wie sie entnahm, aber keine ihrer Kanten entnimmt alle Marken"],
+    ["the numbers of the tokens of place {} must be from 0 on", "die Zahlen der Marken der Stelle {} müssen ab 0 sein"],
+    ["the time of tokens `{}` is of a place that is not there", "die Zeit der Marken `{}` betrifft eine Stelle, die es nicht gibt"]
   ]
 }

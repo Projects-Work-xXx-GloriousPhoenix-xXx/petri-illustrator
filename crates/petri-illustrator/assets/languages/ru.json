@@ -865,7 +865,25 @@
     "The largest difference between the distribution functions": "Наибольшая разница между функциями распределения",
     "fits": "подходит",
     "does not fit": "не подходит",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Маркеры, ждущие друг за другом, имеют похожие времена, поэтому при очень большом их числе закон может быть отвергнут, хотя кривая близка: смотрите и на расстояние."
+    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Маркеры, ждущие друг за другом, имеют похожие времена, поэтому при очень большом их числе закон может быть отвергнут, хотя кривая близка: смотрите и на расстояние.",
+    "the one that came first": "тот, что пришёл первым",
+    "the smallest number": "наименьшее число",
+    "the largest number": "наибольшее число",
+    "Each token has a number of its own: the length of a message, the urgency of an order. It can decide which token is taken first and how long the transition works on it. Its transition may fire whatever the numbers are": "У каждого маркера своё число: длина сообщения, срочность заказа. От него может зависеть, какой маркер забирается первым и сколько переход над ним работает. Может ли переход сработать, от чисел не зависит",
+    "Numbers": "Числа",
+    "each token has one": "у каждого маркера своё",
+    "Taken first": "Первым забирается",
+    "The numbers of the tokens at the start, with spaces between them: 5 12 7.5": "Числа маркеров на старте через пробел: 5 12 7.5",
+    "At the start": "На старте",
+    "Added to the delay for each unit of the number of the token taken: a message of 500 bytes at 0.01 s each takes 5 s more": "Добавляется к задержке за каждую единицу числа забранного маркера: сообщение из 500 байт по 0.01 с длится на 5 с дольше",
+    "Per unit of number": "За единицу числа",
+    "Number of": "Число из",
+    "Number": "Число",
+    "What number the tokens put have: that of the token taken, or a new one. If several tokens are taken and put, each has its own": "Какое число у положенных маркеров: забранного маркера или новое. Если забирается и кладётся несколько маркеров, у каждого своё",
+    "of the token from {name}": "маркера из {name}",
+    "of the token taken": "забранного маркера",
+    "new, by a law": "новое, по закону",
+    "none: 0": "нет: 0"
   },
   "kinds": {
     "standard": "обычная",
@@ -930,6 +948,8 @@
     ["no colour of tokens named `{}`", "нет цвета маркеров с именем `{}`"],
     ["the colour of tokens `{}` has an empty or repeated name", "у цвета маркеров `{}` пустое или повторяющееся имя"],
     ["transition {} puts tokens of any colour but takes none of any colour", "переход {} отдаёт маркеры любого цвета, но не забирает ни одного маркера любого цвета"],
-    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "переход {} кладёт столько маркеров, сколько забрал, но ни одна его дуга не забирает все маркеры"]
+    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "переход {} кладёт столько маркеров, сколько забрал, но ни одна его дуга не забирает все маркеры"],
+    ["the numbers of the tokens of place {} must be from 0 on", "числа маркеров позиции {} должны быть от 0"],
+    ["the time of tokens `{}` is of a place that is not there", "время маркеров `{}` – от или до позиции, которой нет"]
   ]
 }

@@ -135,6 +135,7 @@ pub(crate) fn fused(model: &petri_core::Net) -> petri_core::Net {
         };
     }
     net.move_crossings(&|p| Some(model.resolve(p)), &Some);
+    net.move_number_sources(&|p| Some(model.resolve(p)));
     // So are the styles of its single crossings.
     net.crossings.retain(|c| c.view == model.view);
     for crossing in &mut net.crossings {

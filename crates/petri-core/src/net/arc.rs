@@ -166,6 +166,11 @@ pub struct Arc {
     /// Which tokens it is about, if not only plain ones.
     #[serde(default, skip_serializing_if = "ArcColours::is_empty")]
     pub colours: ArcColours,
+    /// Of an output arc to a place whose tokens have numbers: where the number is from; none for
+    /// that of the token taken (see [`Net::number_sources`](crate::Net::number_sources)), or 0
+    /// if that has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<super::numbers::NumberSource>,
     /// The symbol its weight is bound to (see [`Net::apply_symbols`](crate::Net::apply_symbols)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_symbol: Option<String>,

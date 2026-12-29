@@ -262,6 +262,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 place.initial_tokens = from.initial_tokens;
                 place.coloured.clone_from(&from.coloured);
                 place.tokens_symbol.clone_from(&from.tokens_symbol);
+                place.numbers = from.numbers.clone().filter(|_| reference.is_none());
                 place.shared = from.shared;
                 place.label = from.label;
                 place.color = from.color;
@@ -284,6 +285,8 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
                 }
                 transition.delay = from.delay.clone();
                 transition.by_colour.clone_from(&from.by_colour);
+                transition.per_unit.clone_from(&from.per_unit);
+                transition.move_number_source(&|p| place_for(&counterpart, p));
                 transition.channels = from.channels;
                 transition.probability = from.probability;
                 transition.symbols.clone_from(&from.symbols);
@@ -349,6 +352,14 @@ pub(crate) fn rotate(net: &mut Net, object: ObjectId, degrees: f32) -> Removed {
     derive(net, object, center)
 }
 
+/// The place of the instance for place `p` of the template.
+fn place_for(counterpart: &HashMap<Node, Node>, p: PlaceId) -> Option<PlaceId> {
+    match counterpart.get(&Node::Place(p))? {
+        Node::Place(p) => Some(*p),
+        Node::Transition(_) => None,
+    }
+}
+
 /// Makes the arcs of the instance's nodes the template's arcs. Arcs that stay keep their place in
 /// the list.
 fn derive_arcs(
@@ -367,12 +378,14 @@ fn derive_arcs(
             Node::Transition(t) => *t,
             Node::Place(_) => return None,
         };
-        Some(Arc {
+        let mut arc = Arc {
             place,
             transition,
             bends: turned_bends(a, turn),
             ..a.clone()
-        })
+        };
+        arc.move_number_source(&|p| place_for(counterpart, p));
+        Some(arc)
     };
     let mut wanted: Vec<Option<Arc>> = pattern.arcs.iter().map(wanted_from).collect();
     let mut instance: Vec<Node> = mine.to_vec();
@@ -399,6 +412,7 @@ fn derive_arcs(
                 if let Some(w) = w.take() {
                     arc.weight = w.weight;
                     arc.colours = w.colours;
+                    arc.number = w.number;
                     arc.weight_symbol = w.weight_symbol;
                     arc.bends.objects = w.bends.objects;
                     arc.bends.objects_ends = w.bends.objects_ends;

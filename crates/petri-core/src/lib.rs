@@ -23,9 +23,9 @@ pub use error::Error;
 pub use net::{
     Arc, ArcBends, ArcColours, ArcEnds, ArcLook, ColourValues, CopyLook, CrossingLook,
     CrossingStyle, Delay, Direction, LabelPosition, Layouts, LineId, LinkLine, Marking, Net,
-    NodeColors, ObjectId, Orientation, Parameter, ParameterTarget, ParameterValue, PetriObject,
-    Place, PlaceId, PortSpot, Route, Side, Taken, Template, TokenColour, Transition, TransitionId,
-    Unfolded, View,
+    NodeColors, NumberSource, Numbers, ObjectId, Orientation, Parameter, ParameterTarget,
+    ParameterValue, PerUnit, PetriObject, Place, PlaceId, PortSpot, Route, Side, Taken, TakenFirst,
+    Template, TokenColour, Transition, TransitionId, Unfolded, View,
 };
 pub use symbols::{Symbol, SymbolUses, TransitionSymbols};
 pub use token_time::{OnTheWay, TokenTime};

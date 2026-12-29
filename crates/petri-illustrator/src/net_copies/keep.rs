@@ -60,6 +60,8 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
             color: place.color.unlike(own.color),
         };
     }
+    // The place a number is from, whichever of its copies is drawn there.
+    let whole = |p: PlaceId| (from.places.get(p.0 as usize)).map(|o| place_id(o.index));
     for (transition, o) in net.transitions.iter().zip(&from.transitions) {
         let own = &mut kept.transitions[o.index];
         if o.single() {
@@ -68,6 +70,7 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
                 role: own.role,
                 ..transition.clone()
             };
+            own.move_number_source(&whole);
             continue;
         }
         let name = usual_name(&own.name, o.copy);
@@ -88,6 +91,7 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
                 transition: own.transition,
                 ..arc.clone()
             };
+            own.move_number_source(&whole);
             continue;
         }
         let look = ArcLook {

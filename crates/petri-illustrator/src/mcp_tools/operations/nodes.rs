@@ -38,6 +38,7 @@ pub(super) fn add_place(
         place.initial_tokens = tokens(v)?;
     }
     colours::tokens_of(op, &mut place.coloured, &colours::known_in(&own, whole))?;
+    super::super::numbers::place(op, place)?;
     for (_, name) in bindings(op, &["tokens"], known)? {
         place.tokens_symbol = name;
     }
@@ -84,6 +85,7 @@ pub(super) fn add_transition(
     colours::transition(op, transition, &colours::known_in(&own, whole))?;
     bind_transition(transition, bindings(op, &TRANSITION_BINDS, known)?);
     transition.object = object;
+    super::super::numbers::transition(net, batch, op, t.0 as usize)?;
     batch.remember(op, Item::Transition(t.0 as usize))?;
     update_look(net, Item::Transition(t.0 as usize), op)
 }
@@ -166,6 +168,7 @@ pub(super) fn add_arc(
             arc.weight_symbol = name;
         }
     }
+    super::super::numbers::arc(net, batch, op, net.arcs.len() - 1)?;
     let arc = Item::Arc(net.arcs.len() - 1);
     batch.remember(op, arc)?;
     update_look(net, arc, op)

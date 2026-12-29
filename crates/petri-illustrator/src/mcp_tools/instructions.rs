@@ -94,6 +94,14 @@ counts all tokens of the place. The `color` of a node or an arc is only how it i
 nothing to do with tokens. PetriObjModelPaint has no coloured tokens: use them when the task \
 tells kinds apart and the user did not ask for a model for that program.
 
+NUMBERED TOKENS: the tokens of a place may have a number each (`numbers`): the length of a \
+message, the urgency of an order. The place says which is taken first (as they came, the smallest \
+or the largest number); a transition may take longer for a larger number (`per_unit`); an output \
+arc to such a place says where the number of the tokens it puts is from (`number`). If several \
+tokens are taken from the place, the first of them counts. Whether a transition may fire does not \
+depend on numbers, and the token game and the reachability tree do not know them. For a few \
+classes use colours; numbers are for values from a law. PetriObjModelPaint has none of it.
+
 Probability (of a transition, 0 to 1, default 1): among enabled transitions of the same \
 priority, one is chosen at random with these probabilities, as in PetriObjModelPaint (1 is an \
 equal share; others are taken in proportion). For a branch: a place followed by transitions \

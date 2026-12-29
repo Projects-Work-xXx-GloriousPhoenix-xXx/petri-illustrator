@@ -12,6 +12,7 @@ fn arc(place: u32, transition: u32, direction: Direction, kind: &str) -> Arc {
         direction,
         weight: 1,
         kind: kind.to_owned(),
+        number: None,
         weight_symbol: None,
         bends: petri_core::ArcBends::default(),
         color: None,

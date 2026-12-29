@@ -37,7 +37,7 @@ pub(crate) fn call(app: &mut App, tool: &str, args: Value) -> Result<Value, Stri
     })
 }
 
-fn rev(app: &App) -> String {
+pub(crate) fn rev(app: &App) -> String {
     revision(&app.document())
 }
 

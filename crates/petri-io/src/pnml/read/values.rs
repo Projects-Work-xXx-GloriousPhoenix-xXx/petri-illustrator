@@ -124,6 +124,7 @@ pub(super) fn read_arc(
     let colours: petri_core::ArcColours = tool_value(node, OURS, "colours")
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
+    let number = tool_value(node, OURS, "number").and_then(|v| serde_json::from_str(&v).ok());
     let color = color_of(node, "color");
     let order = (tool_value(node, OURS, "order"))
         .and_then(|v| v.trim().parse().ok())
@@ -169,6 +170,7 @@ pub(super) fn read_arc(
                 }
                 arc.weight_symbol = weight_symbol;
                 arc.colours = colours;
+                arc.number = number;
                 arc.bends = bends;
                 arc.color = color;
                 arc.order = order;

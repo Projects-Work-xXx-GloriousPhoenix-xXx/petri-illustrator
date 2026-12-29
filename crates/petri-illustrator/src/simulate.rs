@@ -132,6 +132,28 @@ impl SimPanel {
         self.run.as_ref()?.token_times().get(i).copied()
     }
 
+    /// The tokens of `place` with their numbers in the run (see [`Simulation::numbers_in`]), in
+    /// the copy shown, but of `next` in the one after it.
+    pub(crate) fn numbers(
+        &self,
+        net: &Net,
+        place: petri_core::PlaceId,
+        next: Option<ObjectId>,
+    ) -> Option<Vec<(u64, f64, usize)>> {
+        let chosen = self.chosen();
+        let after = next.map(|o| {
+            (
+                o,
+                self.copy(net, o) % net.objects[o.0 as usize].count.max(1),
+            )
+        });
+        let copy = |x| match after {
+            Some((o, copy)) if o == x => copy,
+            _ => chosen(x),
+        };
+        self.run.as_ref()?.numbers_in(place, &copy)
+    }
+
     /// Forgets a run that does not collect the times `net` asks for now.
     pub(crate) fn measure(&mut self, net: &Net) {
         if self.run.is_some() && self.measured != net.token_times {

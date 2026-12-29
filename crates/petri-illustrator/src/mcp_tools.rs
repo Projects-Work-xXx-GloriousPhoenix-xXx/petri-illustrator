@@ -16,6 +16,7 @@ mod edit;
 mod fields;
 mod instructions;
 mod looks;
+mod numbers;
 mod operations;
 mod pictures;
 mod reading;

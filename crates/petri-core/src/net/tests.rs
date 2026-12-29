@@ -206,6 +206,7 @@ fn rejects_unknown_kind_and_non_standard_output() {
         weight: 1,
         kind: "inhibitor".into(),
         colours: crate::ArcColours::default(),
+        number: None,
         weight_symbol: None,
         bends: ArcBends::default(),
         color: None,

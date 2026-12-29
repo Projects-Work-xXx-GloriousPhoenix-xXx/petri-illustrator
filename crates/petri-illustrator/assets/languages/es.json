@@ -865,7 +865,25 @@
     "The largest difference between the distribution functions": "La mayor diferencia entre las funciones de distribución",
     "fits": "se ajusta",
     "does not fit": "no se ajusta",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Las marcas que esperan una tras otra tardan parecido, así que con muchísimas una ley puede rechazarse aunque su curva esté cerca: mira también la distancia."
+    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Las marcas que esperan una tras otra tardan parecido, así que con muchísimas una ley puede rechazarse aunque su curva esté cerca: mira también la distancia.",
+    "the one that came first": "la que llegó primero",
+    "the smallest number": "el número menor",
+    "the largest number": "el número mayor",
+    "Each token has a number of its own: the length of a message, the urgency of an order. It can decide which token is taken first and how long the transition works on it. Its transition may fire whatever the numbers are": "Cada marca tiene su propio número: la longitud de un mensaje, la urgencia de un pedido. Puede decidir qué marca se retira primero y cuánto trabaja la transición con ella. Que la transición pueda dispararse no depende de los números",
+    "Numbers": "Números",
+    "each token has one": "cada marca tiene uno",
+    "Taken first": "Se retira primero",
+    "The numbers of the tokens at the start, with spaces between them: 5 12 7.5": "Los números de las marcas al inicio, separados por espacios: 5 12 7.5",
+    "At the start": "Al inicio",
+    "Added to the delay for each unit of the number of the token taken: a message of 500 bytes at 0.01 s each takes 5 s more": "Se suma al retardo por cada unidad del número de la marca retirada: un mensaje de 500 bytes a 0.01 s cada uno tarda 5 s más",
+    "Per unit of number": "Por unidad del número",
+    "Number of": "Número de",
+    "Number": "Número",
+    "What number the tokens put have: that of the token taken, or a new one. If several tokens are taken and put, each has its own": "Qué número tienen las marcas puestas: el de la marca retirada o uno nuevo. Si se retiran y ponen varias, cada una tiene el suyo",
+    "of the token from {name}": "de la marca de {name}",
+    "of the token taken": "de la marca retirada",
+    "new, by a law": "nuevo, según una ley",
+    "none: 0": "ninguno: 0"
   },
   "kinds": {
     "standard": "normal",
@@ -930,6 +948,8 @@
     ["no colour of tokens named `{}`", "no hay ningún color de marcas llamado `{}`"],
     ["the colour of tokens `{}` has an empty or repeated name", "el color de marcas `{}` tiene un nombre vacío o repetido"],
     ["transition {} puts tokens of any colour but takes none of any colour", "la transición {} pone marcas de cualquier color pero no retira ninguna así"],
-    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "la transición {} pone tantas marcas como retiró, pero ninguno de sus arcos retira todas las marcas"]
+    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "la transición {} pone tantas marcas como retiró, pero ninguno de sus arcos retira todas las marcas"],
+    ["the numbers of the tokens of place {} must be from 0 on", "los números de las marcas del lugar {} deben ser desde 0"],
+    ["the time of tokens `{}` is of a place that is not there", "el tiempo de las marcas `{}` es de un lugar que no existe"]
   ]
 }

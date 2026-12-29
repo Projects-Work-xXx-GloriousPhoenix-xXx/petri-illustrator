@@ -1,9 +1,9 @@
 //! Single tokens, in the places where something is known of each: when it started on the way that
-//! is measured (see [`petri_core::TokenTime`]).
+//! is measured (see [`petri_core::TokenTime`]), and its number (see [`petri_core::Numbers`]).
 
 use super::{Firing, Simulation};
 use crate::collected::Collected;
-use petri_core::{Net, PlaceId};
+use petri_core::{Net, NumberSource, PlaceId, TakenFirst, TransitionId};
 use std::collections::VecDeque;
 
 /// What is known of a token.
@@ -12,41 +12,55 @@ pub(super) struct Token {
     /// When it started on each way measured; not a number if it is not on it. Empty if none is
     /// measured.
     starts: Vec<f64>,
+    /// Its number; 0 where tokens have none.
+    number: f64,
 }
 
 impl Token {
     fn same(&self, other: &Self) -> bool {
         let bits = |t: &Self| t.starts.iter().map(|s| s.to_bits()).collect::<Vec<_>>();
-        self.starts.len() == other.starts.len() && bits(self) == bits(other)
+        self.number.to_bits() == other.number.to_bits()
+            && self.starts.len() == other.starts.len()
+            && bits(self) == bits(other)
     }
 }
 
 /// The same tokens one after another.
 #[derive(Debug, Clone)]
 pub(super) struct Row {
-    count: u64,
-    token: Token,
+    pub(super) count: u64,
+    pub(super) token: Token,
 }
 
-/// The tokens of a place in the order they are taken: as they came.
+/// The tokens of a place in the order they are taken.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Queue(VecDeque<Row>);
+pub(super) struct Queue {
+    rows: VecDeque<Row>,
+    first: TakenFirst,
+}
 
 impl Queue {
     fn put(&mut self, count: u64, token: Token) {
         if count == 0 {
             return;
         }
-        match self.0.back_mut() {
+        // After all that are taken before it, those with the same number too.
+        let n = token.number;
+        let at = match self.first {
+            TakenFirst::Arrival => self.rows.len(),
+            TakenFirst::Smallest => self.rows.partition_point(|r| r.token.number <= n),
+            TakenFirst::Largest => self.rows.partition_point(|r| r.token.number >= n),
+        };
+        match at.checked_sub(1).and_then(|last| self.rows.get_mut(last)) {
             Some(last) if last.token.same(&token) => last.count = last.count.saturating_add(count),
-            _ => self.0.push_back(Row { count, token }),
+            _ => self.rows.insert(at, Row { count, token }),
         }
     }
 
     fn take(&mut self, mut count: u64) -> Vec<Row> {
         let mut taken = Vec::new();
         while count > 0 {
-            let Some(mut row) = self.0.pop_front() else {
+            let Some(mut row) = self.rows.pop_front() else {
                 break;
             };
             if row.count > count {
@@ -54,7 +68,7 @@ impl Queue {
                     count: row.count - count,
                     token: row.token.clone(),
                 };
-                self.0.push_front(left);
+                self.rows.push_front(left);
                 row.count = count;
             }
             count -= row.count;
@@ -63,10 +77,17 @@ impl Queue {
         taken
     }
 
-    /// Puts tokens that were taken back where they were: before all the others.
+    /// Puts tokens that were taken back where they were: before all the others, or those with the
+    /// same number.
     fn give_back(&mut self, rows: Vec<Row>) {
         for row in rows.into_iter().rev() {
-            self.0.push_front(row);
+            let n = row.token.number;
+            let at = match self.first {
+                TakenFirst::Arrival => 0,
+                TakenFirst::Smallest => self.rows.partition_point(|r| r.token.number < n),
+                TakenFirst::Largest => self.rows.partition_point(|r| r.token.number > n),
+            };
+            self.rows.insert(at, row);
         }
     }
 }
@@ -87,6 +108,8 @@ pub(super) struct Tokens {
     /// For each place of the net written out; `None` where nothing is known of the tokens.
     queues: Vec<Option<Queue>>,
     ways: Vec<Way>,
+    /// Whether some tokens have numbers.
+    numbered: bool,
 }
 
 impl Tokens {
@@ -108,6 +131,7 @@ impl Tokens {
         Self {
             queues: Vec::new(),
             ways: ways.collect(),
+            numbered: given.has_numbers(),
         }
     }
 }
@@ -122,11 +146,30 @@ impl Simulation {
                 let real = !self.colours.is_coloured() || i >= all;
                 let of = self.given_place(i);
                 let known = self.single.ways.iter().any(|w| w.carries[of]);
-                (real && known).then(Queue::default)
+                let numbers = self.net.places[i].numbers.as_ref();
+                (real && (known || numbers.is_some())).then(|| Queue {
+                    first: numbers.map(|n| n.first).unwrap_or_default(),
+                    ..Queue::default()
+                })
             })
             .collect();
+        // How many tokens of the kinds before have got their numbers, for each place.
+        let mut before = vec![0; all];
         for i in 0..self.net.places.len() {
-            let tokens = self.tokens.as_slice()[i];
+            let mut tokens = self.tokens.as_slice()[i];
+            if self.single.queues[i].is_some()
+                && let Some(numbers) = self.net.places[i].numbers.clone()
+            {
+                for &number in numbers.initial.iter().skip(before[i % all]) {
+                    if tokens == 0 {
+                        break;
+                    }
+                    tokens -= 1;
+                    before[i % all] += 1;
+                    let token = self.unknown();
+                    self.arrive(i, 1, Token { number, ..token });
+                }
+            }
             self.arrive(i, tokens, self.unknown());
         }
     }
@@ -140,6 +183,7 @@ impl Simulation {
     fn unknown(&self) -> Token {
         Token {
             starts: vec![f64::NAN; self.single.ways.len()],
+            number: 0.0,
         }
     }
 
@@ -175,9 +219,124 @@ impl Simulation {
         token
     }
 
+    /// The tokens taken whose number counts if that of place `wanted` is chosen (one of the net
+    /// written out by copies): of the first place with numbers if there is none from it.
+    fn counted<'a>(
+        &self,
+        taken: &'a [(PlaceId, Vec<Row>)],
+        wanted: Option<PlaceId>,
+    ) -> Option<&'a [Row]> {
+        let all = self.colours.places();
+        let mut numbered = (taken.iter())
+            .filter(|(p, rows)| self.net.places[p.0 as usize].numbers.is_some() && !rows.is_empty())
+            .peekable();
+        let first = numbered.peek().copied();
+        (numbered.find(|(p, _)| wanted.is_some_and(|w| w.0 as usize == p.0 as usize % all)))
+            .or(first)
+            .map(|(_, rows)| rows.as_slice())
+    }
+
+    /// What the numbers of the tokens a firing of `t` takes add to its delay.
+    pub(super) fn delay_by_number(&self, t: TransitionId, taken: &[(PlaceId, Vec<Row>)]) -> f64 {
+        let Some(per_unit) = &self.net.transitions[t.0 as usize].per_unit else {
+            return 0.0;
+        };
+        let rows = self.counted(taken, per_unit.of);
+        per_unit.factor * rows.and_then(|r| r.first()).map_or(0.0, |r| r.token.number)
+    }
+
+    /// The `count` tokens that arc number `arc` puts at the end of `firing`, which made `made` of
+    /// those it took: each token has the number of the one taken in its turn, and those past the
+    /// last one, its number.
+    pub(super) fn put_by(
+        &mut self,
+        firing: &Firing,
+        arc: usize,
+        mut count: u64,
+        made: &Token,
+    ) -> Vec<Row> {
+        let arc = &self.net.arcs[arc];
+        let of = |number| Token {
+            number,
+            ..made.clone()
+        };
+        let wanted = match &arc.number {
+            _ if self.net.places[arc.place.0 as usize].numbers.is_none() => {
+                return vec![Row {
+                    count,
+                    token: made.clone(),
+                }];
+            }
+            Some(NumberSource::Law(law)) => {
+                let rng = &mut self.rng;
+                return (0..count)
+                    .map(|_| Row {
+                        count: 1,
+                        token: of(law.sample(&mut || rng.unit())),
+                    })
+                    .collect();
+            }
+            Some(NumberSource::Of(place)) => Some(*place),
+            None => None,
+        };
+        let taken = self.counted(&firing.single, wanted).unwrap_or_default();
+        let mut rows = Vec::new();
+        for row in taken {
+            let n = row.count.min(count);
+            count -= n;
+            rows.push(Row {
+                count: n,
+                token: of(row.token.number),
+            });
+        }
+        rows.push(Row {
+            count,
+            token: of(taken.last().map_or(0.0, |r| r.token.number)),
+        });
+        rows
+    }
+
+    /// Whether anything is known of single tokens.
+    pub(super) fn knows_tokens(&self) -> bool {
+        self.single.numbered || !self.single.ways.is_empty()
+    }
+
+    /// The tokens of `place` with their numbers, in the order they are taken, as one copy of each
+    /// object sees it (see [`Simulation::marking_in`]): how many, their number, and their kind (0:
+    /// plain, then the colours of the net). `None` if its tokens have no numbers.
+    #[must_use]
+    pub fn numbers_in(
+        &self,
+        place: PlaceId,
+        chosen: &dyn Fn(petri_core::ObjectId) -> u32,
+    ) -> Option<Vec<(u64, f64, usize)>> {
+        let copy = self.places.within(place.0 as usize, chosen)?;
+        let first = self.net.places[copy].numbers.as_ref()?.first;
+        let kinds: Vec<usize> = if self.colours.is_coloured() {
+            (1..=self.colours.kinds()).collect()
+        } else {
+            vec![0]
+        };
+        let mut all = Vec::new();
+        for block in kinds {
+            let queue = self.single.queues.get(block * self.colours.places() + copy);
+            let rows = queue
+                .and_then(Option::as_ref)
+                .into_iter()
+                .flat_map(|q| &q.rows);
+            all.extend(rows.map(|r| (r.count, r.token.number, block.saturating_sub(1))));
+        }
+        match first {
+            TakenFirst::Arrival => {}
+            TakenFirst::Smallest => all.sort_by(|a, b| a.1.total_cmp(&b.1)),
+            TakenFirst::Largest => all.sort_by(|a, b| b.1.total_cmp(&a.1)),
+        }
+        Some(all)
+    }
+
     /// Notes that `count` such tokens came into place `i` of the net written out.
     pub(super) fn arrive(&mut self, i: usize, count: u64, mut token: Token) {
-        if count == 0 || self.single.ways.is_empty() {
+        if count == 0 || (self.single.ways.is_empty() && !self.single.numbered) {
             return;
         }
         if self.colours.is_coloured() && i < self.colours.places() {

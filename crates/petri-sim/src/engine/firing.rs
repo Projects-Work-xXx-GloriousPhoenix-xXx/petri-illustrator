@@ -64,7 +64,7 @@ impl Simulation {
         self.just_ended = false;
         let rng = &mut self.rng;
         let delay = self.net.transition(t)?.delay.sample(&mut || rng.unit());
-        let end = self.time + delay;
+        let end = self.time + delay + self.delay_by_number(t, &single);
         if end <= self.time {
             self.due += 1;
         }
@@ -92,7 +92,12 @@ impl Simulation {
                 let arc = &self.net.arcs[self.locals[t.0 as usize].outputs[k]];
                 let (place, count) = (arc.place, arc.puts(firing.all));
                 self.put(place, count)?;
-                self.arrive(place.0 as usize, count, made.clone());
+                if self.knows_tokens() {
+                    let arc = self.locals[t.0 as usize].outputs[k];
+                    for row in self.put_by(&firing, arc, count, &made) {
+                        self.arrive(place.0 as usize, row.count, row.token);
+                    }
+                }
             }
             if self.counting() {
                 self.ends[t.0 as usize] += 1;

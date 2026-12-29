@@ -5,6 +5,7 @@ mod editing;
 mod firing;
 mod marking;
 mod node;
+mod numbers;
 mod object;
 mod view;
 
@@ -20,6 +21,7 @@ pub use crossing::{CrossingLook, CrossingStyle, LineId};
 pub use firing::Taken;
 pub use marking::Marking;
 pub use node::{Delay, Place, PlaceId, Transition, TransitionId};
+pub use numbers::{NumberSource, Numbers, PerUnit, TakenFirst};
 pub use object::{ObjectId, Parameter, ParameterTarget, ParameterValue, PetriObject, Template};
 pub use view::{
     CopyLook, LabelPosition, Layouts, LinkLine, NodeColors, Orientation, PortSpot, Route, Side,

@@ -1,8 +1,8 @@
 //! The function that builds an object, written out.
 
 use super::{Writer, belong, listed, object_id};
-use crate::code::colours;
 use crate::code::names::{Names, camel, snake};
+use crate::code::{colours, numbers};
 use crate::diagram::{place_id, transition_id};
 use petri_core::{Arc, Direction, Net, ObjectId, ParameterTarget, PlaceId, TransitionId};
 use std::collections::HashMap;
@@ -125,6 +125,7 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                 "    let {} = net.add_place({:?}, {tokens});",
                 place_names[p], place.name
             );
+            body += &numbers::of_place(place, &place_names[p]);
             if !place.coloured.is_empty() {
                 let name = &place_names[p];
                 let _ = writeln!(
@@ -190,6 +191,15 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                 body += &belong(&[name], &object_names[&o]);
             }
             w.transition(i, name, &mut body);
+            let place_of = |p: PlaceId| {
+                let real = net.resolve(p);
+                place_names.get(&p).or(place_names.get(&real)).cloned()
+            };
+            if let Some(per_unit) = &tr.per_unit {
+                let symbol = tr.symbols.per_unit.as_ref();
+                let factor = w.field(None, symbol, "f64", format!("{:?}", per_unit.factor));
+                body += &numbers::of_transition(tr, name, &factor, &place_of);
+            }
             // Its arcs, in the order of the net.
             for arc in arcs.iter().filter(|a| a.transition == *t) {
                 let place = &place_names[&arc.place];
@@ -205,11 +215,13 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                     }
                 };
                 let puts_all = arc.direction == Direction::Output && arc.is_all();
-                if puts_all || !arc.colours.is_empty() {
+                let number = numbers::of_arc(arc, &place_of);
+                if puts_all || !arc.colours.is_empty() || !number.is_empty() {
                     body += "    if let Some(arc) = net.arcs.last_mut() {\n";
                     if puts_all {
                         let _ = writeln!(body, "        arc.kind = {:?}.to_owned();", arc.kind);
                     }
+                    body += &number;
                     if arc.colours.any {
                         body += "        arc.colours.any = true;\n";
                     }
@@ -230,6 +242,13 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
             .map(|a| format!("{}: {}", a.name, a.kind)),
     );
     let mut used = Vec::new();
+    for name in ["NumberSource", "Numbers", "PerUnit", "TakenFirst"] {
+        if [" ", "("].iter().any(|c| {
+            body.contains(&format!("{c}{name}::")) || body.contains(&format!("{c}{name} {{"))
+        }) {
+            used.push(name);
+        }
+    }
     if body.contains(" Delay::") || body.contains("(Delay::") {
         used.push("Delay");
     }
@@ -298,7 +317,9 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
 
 /// The line that brings in the types of the library.
 fn uses(names: &[&str]) -> String {
-    match names {
+    let mut names = names.to_vec();
+    names.sort_unstable();
+    match names[..] {
         [one] => format!("use petri_core::{one};\n"),
         _ => format!("use petri_core::{{{}}};\n", names.join(", ")),
     }

@@ -18,6 +18,10 @@ impl Net {
             if !transition.delay.is_valid() {
                 return Err(Error::InvalidDelay(TransitionId(index(i))));
             }
+            let factor = transition.per_unit.as_ref().map_or(0.0, |p| p.factor);
+            if !(factor.is_finite() && factor >= 0.0) {
+                return Err(Error::InvalidDelay(TransitionId(index(i))));
+            }
             if transition.channels == Some(0) {
                 return Err(Error::NoChannels(TransitionId(index(i))));
             }
@@ -63,6 +67,10 @@ impl Net {
                     return Err(Error::BadReference(id));
                 }
             }
+            let numbers = place.numbers.iter().flat_map(|n| &n.initial);
+            if numbers.into_iter().any(|n| !(n.is_finite() && *n >= 0.0)) {
+                return Err(Error::BadNumbers(id));
+            }
             if (place.copy_references.iter().flatten()).any(|r| r.0 as usize >= self.places.len()) {
                 return Err(Error::BadReference(id));
             }
@@ -90,6 +98,11 @@ impl Net {
                 if !self.inputs(arc.transition).any(Arc::is_all) {
                     return Err(Error::NothingTakenWhole(arc.transition));
                 }
+            }
+            if let Some(super::NumberSource::Law(law)) = &arc.number
+                && !law.is_valid()
+            {
+                return Err(Error::BadNumbers(arc.place));
             }
             let signed = arc.direction == Direction::Input && kind.signed_weight();
             // With tokens of single colours there may be no plain ones.

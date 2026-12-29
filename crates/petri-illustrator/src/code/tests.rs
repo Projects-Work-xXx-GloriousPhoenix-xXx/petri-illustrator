@@ -10,6 +10,9 @@ use petri_core::{Delay, Net, ObjectId, Parameter, ParameterTarget, Symbol, Templ
 /// The code of [`model`], as it was generated: compiled here, so that it is known to be Rust.
 #[allow(clippy::all, dead_code, unreachable_pub)]
 mod example {
+    pub(super) mod numbers {
+        include!("../code_example_numbers.rs");
+    }
     pub(super) mod colours {
         include!("../code_example_colours.rs");
     }
@@ -226,5 +229,36 @@ fn coloured_tokens_are_in_the_code() {
     );
     if std::env::var_os("UPDATE_CODE_EXAMPLES").is_none() {
         assert_eq!(example::colours::create_shop(), net);
+    }
+}
+
+#[test]
+fn numbers_of_tokens_are_in_the_code() {
+    use petri_core::{NumberSource, Numbers, PerUnit, TakenFirst};
+    let mut net = Net::new("Mail");
+    let queue = net.add_place("Queue", 2);
+    let sent = net.add_place("Sent", 0);
+    let send = net.add_transition("Send", 0);
+    net[queue].numbers = Some(Numbers {
+        first: TakenFirst::Smallest,
+        initial: vec![500.0, 0.5],
+    });
+    net[sent].numbers = Some(Numbers::default());
+    net[send].per_unit = Some(PerUnit {
+        factor: 2.0,
+        of: Some(queue),
+    });
+    net.add_input(queue, send, 1, "standard");
+    net.add_output(send, sent, 1);
+    net.arcs[1].number = Some(NumberSource::Of(queue));
+    net.add_output(send, queue, 1);
+    net.arcs[2].number = Some(NumberSource::Law(Delay::Exponential { mean: 9.0 }));
+    check(
+        "code_example_numbers.rs",
+        &function(&net, None),
+        include_str!("../code_example_numbers.rs"),
+    );
+    if std::env::var_os("UPDATE_CODE_EXAMPLES").is_none() {
+        assert_eq!(example::numbers::create_mail(), net);
     }
 }

@@ -150,13 +150,15 @@ pub(super) fn bind_transition(
             "delay" => &mut t.symbols.delay,
             "priority" => &mut t.symbols.priority,
             "probability" => &mut t.symbols.probability,
+            "per_unit" => &mut t.symbols.per_unit,
             _ => &mut t.symbols.channels,
         };
         *slot = name;
     }
 }
 
-pub(super) const TRANSITION_BINDS: [&str; 4] = ["delay", "priority", "probability", "channels"];
+pub(super) const TRANSITION_BINDS: [&str; 5] =
+    ["delay", "priority", "probability", "channels", "per_unit"];
 
 pub(super) fn tokens(v: &Value) -> Result<u64, String> {
     v.as_u64()

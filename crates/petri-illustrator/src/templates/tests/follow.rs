@@ -118,6 +118,40 @@ fn instances_take_probabilities_and_bindings_of_their_template() {
     }
 }
 
+/// Where a number is from goes along into the template, its instances and copies of nodes.
+#[test]
+fn numbers_of_tokens_go_along_with_the_nodes() {
+    use petri_core::{NumberSource, Numbers, PerUnit};
+    let (mut net, cashier, q1, _) = bank();
+    net[q1].numbers = Some(Numbers::default());
+    let serve = serve_of(&net, cashier);
+    let queue = net.arcs[0].place;
+    net[serve].per_unit = Some(PerUnit {
+        factor: 2.0,
+        of: Some(queue),
+    });
+    let done = net.arcs[1].place;
+    net[done].numbers = Some(Numbers::default());
+    net.arcs[1].number = Some(NumberSource::Of(queue));
+    let copy =
+        diagram::duplicate_object(&mut net, cashier, eframe::egui::Vec2::new(0.0, 300.0)).unwrap();
+    let (index, _) = from_object(&mut net, cashier).unwrap();
+    let second = place_instance(&mut net, index, Pos2::new(300.0, 300.0)).unwrap();
+    derive_all(&mut net);
+    let pattern = &net.templates[index].net;
+    for (net, serve) in [cashier, copy, second]
+        .map(|o| (&net, serve_of(&net, o)))
+        .into_iter()
+        .chain([(pattern, TransitionId(0))])
+    {
+        let from = net.inputs(serve).next().unwrap().place;
+        assert_eq!(net[serve].per_unit.as_ref().unwrap().of, Some(from));
+        let put = net.outputs(serve).next().unwrap();
+        assert_eq!(put.number, Some(NumberSource::Of(from)));
+        assert!(net[put.place].numbers.is_some());
+    }
+}
+
 #[test]
 fn parameters_take_each_instance_value() {
     let (mut net, cashier, ..) = bank();

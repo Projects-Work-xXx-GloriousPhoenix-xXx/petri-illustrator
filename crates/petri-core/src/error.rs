@@ -19,6 +19,8 @@ pub enum Error {
     NothingTakenWhole(TransitionId),
     /// A time of tokens is between places of which one does not exist.
     BadTokenTime(String),
+    /// The numbers the tokens of a place start with, or get by a law, are not numbers from 0.
+    BadNumbers(PlaceId),
     /// The transition is not enabled in the given marking.
     NotEnabled(TransitionId),
     /// An arc's weight is not allowed for its kind (zero, or negative where only positive
@@ -68,6 +70,11 @@ impl fmt::Display for Error {
             Self::NothingTakenWhole(id) => write!(
                 f,
                 "transition {} puts as many tokens as it took, but no arc of it takes all tokens",
+                id.0
+            ),
+            Self::BadNumbers(id) => write!(
+                f,
+                "the numbers of the tokens of place {} must be from 0 on",
                 id.0
             ),
             Self::BadTokenTime(name) => {

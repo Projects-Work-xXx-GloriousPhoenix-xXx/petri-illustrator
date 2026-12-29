@@ -142,6 +142,11 @@ pub(super) fn write_page(
                 .as_ref()
                 .map(|n| format!("<channelsParameter>{}</channelsParameter>", escape(n))),
             full_law,
+            json_extra("perUnit", t.per_unit.is_some(), &t.per_unit),
+            t.symbols
+                .per_unit
+                .as_ref()
+                .map(|n| format!("<perUnitParameter>{}</perUnitParameter>", escape(n))),
             json_extra("byColour", !t.by_colour.is_empty(), &t.by_colour),
         ];
         if extras.iter().any(Option::is_some) {
@@ -223,6 +228,7 @@ pub(super) fn write_page(
         {
             own.push(format!("<bends>{}</bends>", escape(&json)));
         }
+        own.extend(json_extra("number", arc.number.is_some(), &arc.number));
         own.extend(json_extra("colours", !arc.colours.is_empty(), &arc.colours));
         if let Some(color) = arc.color {
             own.push(format!("<color>{color}</color>"));
@@ -285,6 +291,11 @@ fn place_extras(place: &petri_core::Place, line: &mut dyn FnMut(usize, &str), ou
             .map(|v| format!("<copyReferences>{}</copyReferences>", escape(&v))),
         (place.reference.is_some() && place.next_copy)
             .then(|| "<nextCopy>true</nextCopy>".to_owned()),
+        json_extra(
+            "numbers",
+            place.reference.is_none() && place.numbers.is_some(),
+            &place.numbers,
+        ),
         json_extra("coloured", !place.coloured.is_empty(), &place.coloured),
         place.shared.then(|| "<shared>true</shared>".to_owned()),
     ];

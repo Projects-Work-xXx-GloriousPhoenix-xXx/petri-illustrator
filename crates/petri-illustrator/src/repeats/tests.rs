@@ -16,6 +16,7 @@ fn arc(net: &mut Net, p: PlaceId, t: TransitionId, direction: Direction) {
         direction,
         weight: 1,
         kind: "standard".to_owned(),
+        number: None,
         weight_symbol: None,
         bends: petri_core::ArcBends::default(),
         color: None,

@@ -865,7 +865,25 @@
     "The largest difference between the distribution functions": "Найбільша різниця між функціями розподілу",
     "fits": "підходить",
     "does not fit": "не підходить",
-    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Маркери, що чекають один за одним, мають схожі часи, тому за дуже великої їх кількості закон може бути відкинуто, хоча крива близька: зважайте й на відстань."
+    "Tokens that wait one after another take alike times, so with very many of them a law may be refused though its curve is close: look at the distance too.": "Маркери, що чекають один за одним, мають схожі часи, тому за дуже великої їх кількості закон може бути відкинуто, хоча крива близька: зважайте й на відстань.",
+    "the one that came first": "той, що прийшов першим",
+    "the smallest number": "найменше число",
+    "the largest number": "найбільше число",
+    "Each token has a number of its own: the length of a message, the urgency of an order. It can decide which token is taken first and how long the transition works on it. Its transition may fire whatever the numbers are": "Кожен маркер має власне число: довжину повідомлення, терміновість замовлення. Від нього може залежати, який маркер забирається першим і скільки перехід над ним працює. Чи може перехід спрацювати, від чисел не залежить",
+    "Numbers": "Числа",
+    "each token has one": "у кожного маркера своє",
+    "Taken first": "Першим забирається",
+    "The numbers of the tokens at the start, with spaces between them: 5 12 7.5": "Числа маркерів на старті через пробіл: 5 12 7.5",
+    "At the start": "На старті",
+    "Added to the delay for each unit of the number of the token taken: a message of 500 bytes at 0.01 s each takes 5 s more": "Додається до затримки за кожну одиницю числа забраного маркера: повідомлення з 500 байтів по 0.01 с триває на 5 с довше",
+    "Per unit of number": "За одиницю числа",
+    "Number of": "Число з",
+    "Number": "Число",
+    "What number the tokens put have: that of the token taken, or a new one. If several tokens are taken and put, each has its own": "Яке число мають покладені маркери: забраного маркера чи нове. Якщо забирається й кладеться кілька маркерів, у кожного своє",
+    "of the token from {name}": "маркера з {name}",
+    "of the token taken": "забраного маркера",
+    "new, by a law": "нове, за законом",
+    "none: 0": "немає: 0"
   },
   "kinds": {
     "standard": "звичайна",
@@ -930,6 +948,8 @@
     ["no colour of tokens named `{}`", "немає кольору маркерів `{}`"],
     ["the colour of tokens `{}` has an empty or repeated name", "назва кольору маркерів `{}` порожня або повторюється"],
     ["transition {} puts tokens of any colour but takes none of any colour", "перехід {} віддає маркери будь-якого кольору, але не забирає маркерів будь-якого кольору"],
-    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "перехід {} кладе стільки маркерів, скільки забрав, але жодна його дуга не забирає всіх маркерів"]
+    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "перехід {} кладе стільки маркерів, скільки забрав, але жодна його дуга не забирає всіх маркерів"],
+    ["the numbers of the tokens of place {} must be from 0 on", "числа маркерів позиції {} мають бути від 0"],
+    ["the time of tokens `{}` is of a place that is not there", "час маркерів `{}` – від або до позиції, якої немає"]
   ]
 }

@@ -4,6 +4,7 @@ mod all_tokens;
 mod choice;
 mod colours;
 mod copies;
+mod numbers;
 mod token_times;
 
 use super::{EventKind, SimError, Simulation, Sought};

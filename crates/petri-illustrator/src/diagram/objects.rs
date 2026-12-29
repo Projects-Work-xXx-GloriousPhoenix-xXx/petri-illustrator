@@ -270,6 +270,7 @@ pub(crate) fn link_next(net: &mut Net, reference: PlaceId, to: PlaceId) -> bool 
         target.initial_tokens = from.initial_tokens;
         target.tokens_symbol = from.tokens_symbol;
         target.coloured = from.coloured;
+        target.numbers = from.numbers.or(target.numbers.take());
     }
     connect_reference(net, reference, to);
     let place = &mut net.places[reference.0 as usize];
@@ -278,6 +279,7 @@ pub(crate) fn link_next(net: &mut Net, reference: PlaceId, to: PlaceId) -> bool 
     place.initial_tokens = 0;
     place.tokens_symbol = None;
     place.coloured.clear();
+    place.numbers = None;
     place.shared = false;
     true
 }
