@@ -914,7 +914,12 @@
     "Tokens with a number": "Маркери з числом",
     "Measurements and series": "Вимірювання й серії",
     "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "Увімкніть у позиції «Числа», і кожен її маркер матиме своє: довжину повідомлення, терміновість замовлення. Позиція визначає, який забирається першим; перехід може тривати довше для більшого числа («На одиницю числа»); вихідна дуга до такої позиції визначає, звідки береться число: від забраного маркера чи за законом.",
-    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "На панелі моделювання: «Час маркерів» вимірює, скільки маркери йдуть від однієї позиції до іншої, і підбирає закон розподілу; «Серія прогонів» перебирає значення параметра моделі, виконує мережу кілька разів з кожним і показує середні з похибками в таблиці й на графіку, які можна зберегти."
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "На панелі моделювання: «Час маркерів» вимірює, скільки маркери йдуть від однієї позиції до іншої, і підбирає закон розподілу; «Серія прогонів» перебирає значення параметра моделі, виконує мережу кілька разів з кожним і показує середні з похибками в таблиці й на графіку, які можна зберегти.",
+    "Share of time empty": "Частка часу без маркерів",
+    "Interrupted firings": "Перервані спрацювання",
+    "Deviation of the time of tokens": "Відхилення часу маркерів",
+    "Shortest time of tokens": "Найменший час маркерів",
+    "all colours": "усі кольори"
   },
   "kinds": {
     "standard": "звичайна",

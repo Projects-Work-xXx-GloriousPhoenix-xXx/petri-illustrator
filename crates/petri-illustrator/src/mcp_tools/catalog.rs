@@ -198,7 +198,7 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "run_series",
             title: "Series of runs",
-            description: "Compares values of a model parameter (get_model `parameters` of the document; nodes and arcs are bound to it): runs the net `runs` times with each value, on several processors, and returns for each value the places (mean_tokens, max_tokens), transitions (busy, firings) and token_times (mean, most), each as {mean, error, sd}: mean ± error covers the true mean with a probability of 95 %. The seeds are the same for every value. The net itself is not changed. Without `parameter` it runs the net as it is, for its errors. For questions such as how the queue grows with the load, or how many servers are enough. Differences smaller than the errors say nothing: give more runs or a longer time.",
+            description: "Compares values of a model parameter (get_model `parameters` of the document; nodes and arcs are bound to it): runs the net `runs` times with each value, on several processors, and returns for each value the places (mean_tokens, max_tokens, empty: the share of time with no tokens), transitions (busy, firings, interrupted) and token_times (mean, sd, least, most), in a net with coloured tokens also `by_colour`, each as {mean, error, sd}: mean ± error covers the true mean with a probability of 95 %. The seeds are the same for every value. The net itself is not changed. Without `parameter` it runs the net as it is, for its errors. For questions such as how the queue grows with the load, or how many servers are enough. Differences smaller than the errors say nothing: give more runs or a longer time.",
             schema: || {
                 json!({
                     "type": "object",

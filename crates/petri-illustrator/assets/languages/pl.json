@@ -914,7 +914,12 @@
     "Tokens with a number": "Znaczniki z liczbą",
     "Measurements and series": "Pomiary i serie",
     "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "Włącz liczby w miejscu, a każdy jego znacznik będzie miał własną: długość wiadomości, pilność zamówienia. Miejsce określa, który jest zabierany pierwszy; przejście może trwać dłużej dla większej liczby; łuk wyjściowy do takiego miejsca określa, skąd pochodzi liczba: z zabranego znacznika czy z rozkładu.",
-    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "W panelu symulacji: czas znaczników mierzy, jak długo znaczniki idą z jednego miejsca do drugiego, i dopasowuje rozkład; seria przebiegów przechodzi przez wartości parametru modelu, uruchamia sieć kilka razy z każdą i pokazuje średnie z błędami w tabeli i na wykresie, które można zapisać."
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "W panelu symulacji: czas znaczników mierzy, jak długo znaczniki idą z jednego miejsca do drugiego, i dopasowuje rozkład; seria przebiegów przechodzi przez wartości parametru modelu, uruchamia sieć kilka razy z każdą i pokazuje średnie z błędami w tabeli i na wykresie, które można zapisać.",
+    "Share of time empty": "Udział czasu bez znaczników",
+    "Interrupted firings": "Przerwane odpalenia",
+    "Deviation of the time of tokens": "Odchylenie czasu znaczników",
+    "Shortest time of tokens": "Najkrótszy czas znaczników",
+    "all colours": "wszystkie kolory"
   },
   "kinds": {
     "standard": "zwykły",

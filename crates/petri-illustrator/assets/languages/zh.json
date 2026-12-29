@@ -914,7 +914,12 @@
     "Tokens with a number": "带数字的托肯",
     "Measurements and series": "测量与系列运行",
     "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "启用库所的数字后，其中每个托肯都有自己的数：消息长度、订单紧急程度。库所决定先取哪一个；数越大，变迁可以耗时越长；指向该库所的输出弧决定数的来源：所取的托肯，或某一分布。",
-    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "在仿真面板中：托肯时间测量托肯从一个库所到另一个库所所需的时间，并拟合分布；系列运行依次取模型参数的各个值，每个值运行网多次，并以表格和图显示均值及误差，两者均可保存。"
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "在仿真面板中：托肯时间测量托肯从一个库所到另一个库所所需的时间，并拟合分布；系列运行依次取模型参数的各个值，每个值运行网多次，并以表格和图显示均值及误差，两者均可保存。",
+    "Share of time empty": "无托肯时间占比",
+    "Interrupted firings": "被中断的激发",
+    "Deviation of the time of tokens": "托肯时间的标准差",
+    "Shortest time of tokens": "托肯最短时间",
+    "all colours": "所有颜色"
   },
   "kinds": {
     "standard": "标准",

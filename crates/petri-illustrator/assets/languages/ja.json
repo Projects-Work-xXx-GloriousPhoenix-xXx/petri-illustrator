@@ -914,7 +914,12 @@
     "Tokens with a number": "番号付きトークン",
     "Measurements and series": "計測と連続実行",
     "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.": "プレースの番号を有効にすると、各トークンがそれぞれの数を持ちます（メッセージの長さ、注文の緊急度など）。どれを先に取るかはプレースで決めます。数が大きいほどトランジションに時間がかかるようにもできます。そのプレースへの出力アークでは、数の由来（取ったトークン、または分布）を選びます。",
-    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "シミュレーションのパネルで：トークンの時間は、あるプレースから別のプレースまでの所要時間を測り、分布を当てはめます。連続実行は、モデルのパラメータの値を順に変えて各値でネットを数回実行し、平均と誤差を表とグラフで示します（保存できます）。"
+    "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.": "シミュレーションのパネルで：トークンの時間は、あるプレースから別のプレースまでの所要時間を測り、分布を当てはめます。連続実行は、モデルのパラメータの値を順に変えて各値でネットを数回実行し、平均と誤差を表とグラフで示します（保存できます）。",
+    "Share of time empty": "トークンがない時間の割合",
+    "Interrupted firings": "中断された発火",
+    "Deviation of the time of tokens": "トークンの時間の標準偏差",
+    "Shortest time of tokens": "トークンの最短時間",
+    "all colours": "すべての色"
   },
   "kinds": {
     "standard": "標準",

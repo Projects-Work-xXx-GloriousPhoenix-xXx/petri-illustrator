@@ -40,8 +40,8 @@ fn sought(args: &Value) -> Result<Vec<f64>, String> {
 }
 
 /// What the runs say of a quantity: the mean over them, its error and their deviation.
-fn estimate(kind: Kind, of: usize, runs: &[RunOutcome]) -> Value {
-    let e = Quantity { kind, of }.estimate(runs);
+fn estimate(quantity: Quantity, runs: &[RunOutcome]) -> Value {
+    let e = quantity.estimate(runs);
     match e.runs {
         0 => Value::Null,
         1 => json!(round(e.mean)),
@@ -49,42 +49,79 @@ fn estimate(kind: Kind, of: usize, runs: &[RunOutcome]) -> Value {
     }
 }
 
+/// These quantities of one thing, and of the tokens of each colour, where there are colours.
+fn quantities(
+    net: &Net,
+    of: usize,
+    told: &[(&str, Kind)],
+    runs: &[RunOutcome],
+) -> Map<String, Value> {
+    let all = |colour: Option<usize>| -> Map<String, Value> {
+        let of = |&(name, kind): &(&str, Kind)| {
+            (
+                name.to_owned(),
+                estimate(Quantity { kind, of, colour }, runs),
+            )
+        };
+        told.iter().map(of).filter(|(_, v)| !v.is_null()).collect()
+    };
+    let mut row = all(None);
+    if Quantity::new(told[0].1, of).may_be_of_a_colour(net) {
+        let kinds = (0..=net.colours.len()).filter_map(|k| {
+            let row = all(Some(k));
+            let name = crate::mcp_tools::colours::kind_name(net, k).to_owned();
+            (!row.is_empty()).then_some((name, Value::Object(row)))
+        });
+        row.insert("by_colour".into(), Value::Object(kinds.collect()));
+    }
+    row
+}
+
 /// What the runs with one value gave, by the names of the nodes; only of `items`, if any.
 fn row(net: &Net, items: &[String], runs: &[RunOutcome]) -> Map<String, Value> {
     let wanted =
         |id: String, name: &str| items.is_empty() || items.iter().any(|i| *i == id || i == name);
     let mut row = Map::new();
+    let place = [
+        ("mean_tokens", Kind::MeanTokens),
+        ("max_tokens", Kind::MostTokens),
+        ("empty", Kind::Empty),
+    ];
     let places = (0..net.places.len())
         .filter(|&i| net.places[i].reference.is_none())
         .filter(|&i| wanted(format!("p{i}"), &place_name(net, i)))
         .map(|i| {
-            let of = json!({
-                "id": format!("p{i}"),
-                "name": place_name(net, i),
-                "mean_tokens": estimate(Kind::MeanTokens, i, runs),
-                "max_tokens": estimate(Kind::MostTokens, i, runs),
-            });
-            of
+            let mut of = quantities(net, i, &place, runs);
+            of.insert("id".into(), json!(format!("p{i}")));
+            of.insert("name".into(), json!(place_name(net, i)));
+            Value::Object(of)
         });
     row.insert("places".into(), places.collect());
+    let transition = [
+        ("busy", Kind::Busy),
+        ("firings", Kind::Ended),
+        ("interrupted", Kind::Interrupted),
+    ];
     let transitions = (0..net.transitions.len())
         .filter(|&i| wanted(format!("t{i}"), &transition_name(net, i)))
         .map(|i| {
-            json!({
-                "id": format!("t{i}"),
-                "name": transition_name(net, i),
-                "busy": estimate(Kind::Busy, i, runs),
-                "firings": estimate(Kind::Ended, i, runs),
-            })
+            let mut of = quantities(net, i, &transition, runs);
+            of.insert("id".into(), json!(format!("t{i}")));
+            of.insert("name".into(), json!(transition_name(net, i)));
+            Value::Object(of)
         });
     row.insert("transitions".into(), transitions.collect());
     if !net.token_times.is_empty() {
+        let told = [
+            ("mean", Kind::TokenTime),
+            ("sd", Kind::TimeDeviation),
+            ("least", Kind::ShortestTime),
+            ("most", Kind::LongestTime),
+        ];
         let times = net.token_times.iter().enumerate().map(|(i, time)| {
-            json!({
-                "name": net.token_time_name(time),
-                "mean": estimate(Kind::TokenTime, i, runs),
-                "most": estimate(Kind::LongestTime, i, runs),
-            })
+            let mut of = quantities(net, i, &told, runs);
+            of.insert("name".into(), json!(net.token_time_name(time)));
+            Value::Object(of)
         });
         row.insert("token_times".into(), times.collect());
     }

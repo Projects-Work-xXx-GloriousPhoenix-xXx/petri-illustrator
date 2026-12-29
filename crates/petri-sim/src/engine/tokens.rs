@@ -100,6 +100,9 @@ struct Way {
     /// For each place whether its tokens carry their start on.
     carries: Vec<bool>,
     times: Collected,
+    /// The same by the kind of the tokens that came: plain, then each colour. Empty in a net
+    /// without coloured tokens.
+    by_kind: Vec<Collected>,
 }
 
 /// The queues of the places, and what is measured.
@@ -126,6 +129,7 @@ impl Tokens {
                 to: given.resolve(time.to).0 as usize,
                 carries,
                 times: Collected::default(),
+                by_kind: Vec::new(),
             }
         });
         Self {
@@ -140,6 +144,11 @@ impl Simulation {
     /// Makes the queues of the places and puts the first tokens into them.
     pub(super) fn queue_tokens(&mut self) {
         let all = self.colours.places();
+        if self.colours.is_coloured() {
+            for way in &mut self.single.ways {
+                way.by_kind = vec![Collected::default(); self.colours.kinds()];
+            }
+        }
         self.single.queues = (0..self.net.places.len())
             .map(|i| {
                 // In a net with colours the first places are of all kinds of tokens together.
@@ -342,11 +351,16 @@ impl Simulation {
         if self.colours.is_coloured() && i < self.colours.places() {
             return;
         }
+        // The first places are of all kinds together.
+        let kind = (i / self.colours.places()).checked_sub(1);
         let (place, time, counting) = (self.given_place(i), self.time, self.counting());
         for (way, start) in self.single.ways.iter_mut().zip(&mut token.starts) {
             if place == way.to {
                 if counting && !start.is_nan() {
-                    (0..count).for_each(|_| way.times.push(time - *start));
+                    let of_kind = kind.and_then(|k| way.by_kind.get_mut(k));
+                    for times in of_kind.into_iter().chain([&mut way.times]) {
+                        (0..count).for_each(|_| times.push(time - *start));
+                    }
                 }
                 *start = f64::NAN;
             }
@@ -366,5 +380,15 @@ impl Simulation {
     #[must_use]
     pub fn token_times(&self) -> Vec<&Collected> {
         self.single.ways.iter().map(|w| &w.times).collect()
+    }
+
+    /// The same for each kind of tokens: the plain ones, then each colour of the net. Empty in a
+    /// net without coloured tokens.
+    #[must_use]
+    pub fn token_times_by_kind(&self) -> Vec<Vec<&Collected>> {
+        let kinds = self.single.ways.first().map_or(0, |w| w.by_kind.len());
+        (0..kinds)
+            .map(|k| self.single.ways.iter().map(|w| &w.by_kind[k]).collect())
+            .collect()
     }
 }

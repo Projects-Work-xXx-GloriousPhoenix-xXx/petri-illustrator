@@ -127,6 +127,16 @@ impl SimPanel {
         Some(run.marking_in(&|x| if x == o { next } else { chosen(x) }))
     }
 
+    /// The same as [`Self::times`] by the kind of the tokens: the plain ones, then each colour.
+    pub(crate) fn times_by_kind(&self, i: usize) -> Vec<petri_sim::Summary> {
+        let run = self.run.as_ref();
+        (run.map(petri_sim::Simulation::token_times_by_kind)
+            .iter()
+            .flatten())
+        .filter_map(|times| times.get(i).map(|t| t.summary()))
+        .collect()
+    }
+
     /// The times collected for time `i` of the net, if a run has started.
     pub(crate) fn times(&self, i: usize) -> Option<&petri_sim::Collected> {
         self.run.as_ref()?.token_times().get(i).copied()

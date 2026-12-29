@@ -2,7 +2,8 @@
 
 use crate::diagram::{place_id, transition_id};
 use crate::i18n::tr;
-use petri_core::{Net, PlaceId, TransitionId};
+use crate::token_colours::kind_name;
+use petri_core::{Direction, Net, PlaceId, TransitionId};
 use petri_sim::{Estimate, RunOutcome};
 
 /// The kinds of quantities; those of one kind are drawn in one chart.
@@ -10,37 +11,68 @@ use petri_sim::{Estimate, RunOutcome};
 pub(crate) enum Kind {
     MeanTokens,
     MostTokens,
+    Empty,
     Busy,
     Ended,
+    Interrupted,
     TokenTime,
+    TimeDeviation,
+    ShortestTime,
     LongestTime,
 }
 
+/// What a kind of quantities is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Of {
+    Place,
+    Transition,
+    /// A way of tokens, one of [`Net::token_times`].
+    Way,
+}
+
 impl Kind {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::MeanTokens,
         Self::MostTokens,
+        Self::Empty,
+        Self::TokenTime,
+        Self::TimeDeviation,
+        Self::ShortestTime,
+        Self::LongestTime,
         Self::Busy,
         Self::Ended,
-        Self::TokenTime,
-        Self::LongestTime,
+        Self::Interrupted,
     ];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::MeanTokens => tr("Mean tokens"),
             Self::MostTokens => tr("Most tokens"),
+            Self::Empty => tr("Share of time empty"),
             Self::Busy => tr("Mean firings in progress"),
             Self::Ended => tr("Ended firings"),
+            Self::Interrupted => tr("Interrupted firings"),
             Self::TokenTime => tr("Mean time of tokens"),
+            Self::TimeDeviation => tr("Deviation of the time of tokens"),
+            Self::ShortestTime => tr("Shortest time of tokens"),
             Self::LongestTime => tr("Longest time of tokens"),
+        }
+    }
+
+    pub(crate) fn of(self) -> Of {
+        match self {
+            Self::MeanTokens | Self::MostTokens | Self::Empty => Of::Place,
+            Self::Busy | Self::Ended | Self::Interrupted => Of::Transition,
+            Self::TokenTime | Self::TimeDeviation | Self::ShortestTime | Self::LongestTime => {
+                Of::Way
+            }
         }
     }
 
     /// What it may be of, by name.
     pub(crate) fn choices(self, net: &Net) -> Vec<(usize, String)> {
-        let (numbers, short, full): (Vec<usize>, Vec<String>, Vec<String>) = match self {
-            Self::MeanTokens | Self::MostTokens => {
+        let (numbers, short, full): (Vec<usize>, Vec<String>, Vec<String>) = match self.of() {
+            Of::Place => {
                 let places: Vec<usize> = (0..net.places.len())
                     .filter(|&i| net.places[i].reference.is_none())
                     .collect();
@@ -51,7 +83,7 @@ impl Kind {
                 let full = names(&|p| net.qualified_place_name(p));
                 (places, short, full)
             }
-            Self::Busy | Self::Ended => {
+            Of::Transition => {
                 let all = 0..net.transitions.len();
                 let full = |i| net.qualified_transition_name(transition_id(i));
                 (
@@ -60,7 +92,7 @@ impl Kind {
                     all.map(full).collect(),
                 )
             }
-            Self::TokenTime | Self::LongestTime => {
+            Of::Way => {
                 let names: Vec<String> = (net.token_times.iter())
                     .map(|t| net.token_time_name(t))
                     .collect();
@@ -77,32 +109,72 @@ impl Kind {
 pub(crate) struct Quantity {
     pub(crate) kind: Kind,
     pub(crate) of: usize,
+    /// Of the tokens of this kind only: 0 the plain ones, then the colours of the net.
+    pub(crate) colour: Option<usize>,
 }
 
 impl Quantity {
+    /// Of the tokens of all colours.
+    pub(crate) fn new(kind: Kind, of: usize) -> Self {
+        Self {
+            kind,
+            of,
+            colour: None,
+        }
+    }
+
     /// Of a node in the net, or in a way of tokens.
     pub(crate) fn exists(self, net: &Net) -> bool {
-        match self.kind {
-            Kind::MeanTokens | Kind::MostTokens => {
-                (net.places.get(self.of)).is_some_and(|p| p.reference.is_none())
+        let coloured = net.has_coloured_tokens();
+        (self.colour).is_none_or(|k| coloured && k <= net.colours.len())
+            && match self.kind.of() {
+                Of::Place => (net.places.get(self.of)).is_some_and(|p| p.reference.is_none()),
+                Of::Transition => self.of < net.transitions.len(),
+                Of::Way => self.of < net.token_times.len(),
             }
-            Kind::Busy | Kind::Ended => self.of < net.transitions.len(),
-            Kind::TokenTime | Kind::LongestTime => self.of < net.token_times.len(),
-        }
+    }
+
+    /// Whether it may be told by the colour of the tokens; of a transition, only if it takes
+    /// tokens of any colour.
+    pub(crate) fn may_be_of_a_colour(self, net: &Net) -> bool {
+        net.has_coloured_tokens()
+            && (self.kind.of() != Of::Transition
+                || (net.arcs.iter()).any(|a| {
+                    a.transition.0 as usize == self.of
+                        && a.direction == Direction::Input
+                        && a.colours.any
+                }))
     }
 
     /// What it is in a run; not a number if there is nothing to tell.
     #[allow(clippy::cast_precision_loss)]
     fn of_run(self, run: &RunOutcome) -> f64 {
-        let place = || run.statistics.places.get(self.of);
-        let transition = || run.statistics.transitions.get(self.of);
-        let time = || run.times.get(self.of).filter(|t| t.count > 0);
+        let all = &run.statistics;
+        let place = || match self.colour {
+            None => all.places.get(self.of),
+            Some(k) => all.kinds.get(k)?.places.get(self.of),
+        };
+        let transition = || match self.colour {
+            None => all.transitions.get(self.of),
+            Some(k) => all.kinds.get(k)?.transitions.get(self.of)?.as_ref(),
+        };
+        let time = || {
+            let times = match self.colour {
+                None => &run.times,
+                Some(k) => run.times_by_kind.get(k)?,
+            };
+            times.get(self.of).filter(|t| t.count > 0)
+        };
         match self.kind {
             Kind::MeanTokens => place().map(|p| p.mean),
             Kind::MostTokens => place().map(|p| p.max as f64),
+            Kind::Empty => place().map(|p| p.empty),
             Kind::Busy => transition().map(|t| t.busy),
             Kind::Ended => transition().map(|t| t.ends as f64),
+            Kind::Interrupted => transition().map(|t| t.interrupts as f64),
             Kind::TokenTime => time().map(|t| t.mean),
+            Kind::TimeDeviation => time().map(|t| t.deviation),
+            Kind::ShortestTime => time().map(|t| t.least),
             Kind::LongestTime => time().map(|t| t.most),
         }
         .unwrap_or(f64::NAN)
@@ -114,12 +186,16 @@ impl Quantity {
 
     /// What it is of, in the net the runs were of.
     pub(crate) fn name(self, net: &Net) -> String {
-        match self.kind {
-            Kind::MeanTokens | Kind::MostTokens => net.qualified_place_name(PlaceId(id(self.of))),
-            Kind::Busy | Kind::Ended => net.qualified_transition_name(TransitionId(id(self.of))),
-            Kind::TokenTime | Kind::LongestTime => {
+        let name = match self.kind.of() {
+            Of::Place => net.qualified_place_name(PlaceId(id(self.of))),
+            Of::Transition => net.qualified_transition_name(TransitionId(id(self.of))),
+            Of::Way => {
                 (net.token_times.get(self.of)).map_or(String::new(), |t| net.token_time_name(t))
             }
+        };
+        match self.colour {
+            Some(k) => format!("{name}, {}", kind_name(&net.colours, k)),
+            None => name,
         }
     }
 }

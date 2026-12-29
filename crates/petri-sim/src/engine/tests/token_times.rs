@@ -120,6 +120,48 @@ fn coloured_tokens_and_copies_are_followed_too() {
     assert_eq!((of.count, of.least, of.most), (3, 3.5, 3.5));
 }
 
+/// Each colour has its own times, and its own share of the time a place is without it.
+#[test]
+fn times_and_emptiness_are_told_by_colour() {
+    let mut net = Net::new("");
+    let red = TokenColour {
+        name: "red".into(),
+        color: petri_core::Rgb([255, 0, 0]),
+    };
+    net.colours = vec![red];
+    let [first, done] = [2, 0].map(|n| net.add_place("", n));
+    net[first].coloured.insert("red".into(), 1);
+    // One at a time: the plain ones for 1, the red one for 4.
+    put(&mut net, &[first], &[done], after(1.0), 1);
+    net.arcs.iter_mut().for_each(|a| a.colours.any = true);
+    net.transitions[0].by_colour.insert(
+        "red".into(),
+        petri_core::ColourValues {
+            delay: Some(after(4.0)),
+            ..Default::default()
+        },
+    );
+    net.token_times = vec![TokenTime::new(first, done)];
+    let registry = ArcKindRegistry::with_builtins();
+    let mut sim = Simulation::new(&net, &registry, 5).unwrap();
+    sim.run_until(8.0, &registry).unwrap();
+    let kinds = sim.token_times_by_kind();
+    let [plain, red] = [0, 1].map(|k: usize| kinds[k][0].summary());
+    assert_eq!((plain.count, red.count), (2, 1));
+    assert_eq!(sim.token_times()[0].count(), 3);
+    assert!(red.least >= 4.0 && red.most <= 6.0, "{red:?}");
+    let stats = sim.statistics();
+    // The last of all comes at 6; the place `done` waits for its first red one till then at most.
+    assert_eq!(stats.places[done.0 as usize].empty, {
+        let first_end = plain.least.min(red.least);
+        first_end / 8.0
+    });
+    assert_eq!(
+        stats.kinds[1].places[done.0 as usize].empty,
+        red.least / 8.0
+    );
+}
+
 /// Measuring changes nothing in the run.
 #[test]
 fn a_run_is_the_same_whether_measured_or_not() {

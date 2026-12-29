@@ -69,7 +69,7 @@ fn a_parameter_goes_through_its_values() {
         (Kind::MeanTokens, 1),
         (Kind::MeanTokens, 2),
     ]
-    .map(|(kind, of)| Quantity { kind, of })
+    .map(|(kind, of)| Quantity::new(kind, of))
     .to_vec();
     app.start_series();
     frame(&mut app);
@@ -111,4 +111,52 @@ fn a_value_that_does_not_fit_is_told_of() {
     app.start_series();
     finish(&mut app);
     assert_eq!(app.series.results.as_ref().unwrap().outcomes.len(), 1);
+}
+
+#[test]
+fn what_a_net_has_can_be_told_by_colour() {
+    let mut app = app();
+    let net = &mut app.net;
+    let plain = Quantity::new(Kind::MeanTokens, 1);
+    assert!(!plain.may_be_of_a_colour(net));
+    net.colours.push(petri_core::TokenColour {
+        name: "red".into(),
+        color: petri_core::Rgb([255, 0, 0]),
+    });
+    // The red one comes and is served like the others.
+    net.places[1].coloured.insert("red".into(), 1);
+    for arc in &mut net.arcs {
+        arc.colours.any = [arc.place.0, arc.transition.0] == [1, 1] || arc.place.0 == 3;
+    }
+    app.series.runs = 3;
+    app.start_series();
+    finish(&mut app);
+    assert_eq!(app.series.problem, None);
+    let results = app.series.results.as_ref().unwrap();
+    let of = |kind, of, colour| {
+        let quantity = Quantity { kind, of, colour };
+        assert!(quantity.exists(&results.net));
+        quantity.estimate(&results.outcomes[0])
+    };
+    assert_eq!(of(Kind::MostTokens, 3, Some(1)).mean, 1.0);
+    assert_eq!(of(Kind::Ended, 1, Some(1)).mean, 1.0);
+    // Nothing is told of the colours of a transition that takes only plain tokens.
+    assert_eq!(of(Kind::Ended, 0, Some(1)).runs, 0);
+    let [all, plain, red] = [None, Some(0), Some(1)].map(|k| of(Kind::TokenTime, 0, k).mean);
+    assert!(
+        red > 0.0 && (all - plain).abs() < 0.01,
+        "{all} {plain} {red}"
+    );
+    let [least, most] = [Kind::ShortestTime, Kind::LongestTime].map(|k| of(k, 0, None).mean);
+    assert!(least < all && all < most);
+    // The line is empty as often as in the theory, but for the start.
+    let load = 0.2_f64;
+    let empty = of(Kind::Empty, 1, None).mean;
+    assert!((empty - (1.0 - load * load)).abs() < 0.02, "{empty}");
+    let name = Quantity {
+        colour: Some(1),
+        ..Quantity::new(Kind::Empty, 1)
+    }
+    .name(&results.net);
+    assert_eq!(name, "Line, red");
 }

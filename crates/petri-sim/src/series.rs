@@ -27,6 +27,8 @@ pub struct RunOutcome {
     pub statistics: Statistics,
     /// For each of [`Net::token_times`].
     pub times: Vec<Summary>,
+    /// The same for each kind of tokens: plain, then each colour; empty in a net without them.
+    pub times_by_kind: Vec<Vec<Summary>>,
 }
 
 /// Why a series was not finished.
@@ -130,6 +132,9 @@ impl Series {
         Ok(RunOutcome {
             statistics: sim.statistics(),
             times: sim.token_times().iter().map(|t| t.summary()).collect(),
+            times_by_kind: (sim.token_times_by_kind().iter())
+                .map(|times| times.iter().map(|t| t.summary()).collect())
+                .collect(),
         })
     }
 }

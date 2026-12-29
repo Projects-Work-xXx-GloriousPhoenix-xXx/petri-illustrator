@@ -1,16 +1,18 @@
 //! The window of a series of runs: a parameter of the model goes through values, the net runs
 //! several times with each, and the results are shown with their errors in a table and a chart.
 
+mod columns;
 mod job;
 mod measure;
 mod results;
 
 pub(crate) use job::{nets, threads, values};
-pub(crate) use measure::{Kind, Quantity};
+pub(crate) use measure::{Kind, Of, Quantity};
 
 use crate::app::{App, Mode};
 use crate::i18n::{tr, trf};
-use crate::tools_ui::{dropdown, field, number, paint_cross, quiet_button, quiet_icon};
+use crate::tools_ui::{dropdown, field, number, quiet_button};
+use columns::next_quantity;
 use eframe::egui::{self, RichText, Vec2};
 use job::Job;
 use petri_core::Net;
@@ -137,63 +139,6 @@ impl SeriesWindow {
         }
     }
 
-    /// What is told of the runs, as rows to change.
-    fn choose_columns(&mut self, ui: &mut egui::Ui, net: &Net) {
-        self.columns.retain(|c| c.exists(net));
-        let mut remove = None;
-        for (i, column) in self.columns.iter_mut().enumerate() {
-            ui.horizontal(|ui| {
-                field(ui, |ui| {
-                    dropdown(("series-kind", i))
-                        .width(220.0)
-                        .selected_text(column.kind.name())
-                        .show_ui(ui, |ui| {
-                            for kind in Kind::ALL {
-                                let choices = kind.choices(net);
-                                let Some((first, _)) = choices.first() else {
-                                    continue;
-                                };
-                                let now = kind == column.kind;
-                                if ui.selectable_label(now, kind.name()).clicked() && !now {
-                                    let same = choices.iter().any(|(of, _)| *of == column.of);
-                                    let alike = kind.choices(net) == column.kind.choices(net);
-                                    if !(same && alike) {
-                                        column.of = *first;
-                                    }
-                                    column.kind = kind;
-                                }
-                            }
-                        });
-                });
-                let choices = column.kind.choices(net);
-                let name = (choices.iter().find(|(of, _)| *of == column.of))
-                    .map_or("?", |(_, name)| name.as_str());
-                field(ui, |ui| {
-                    dropdown(("series-of", i))
-                        .width(180.0)
-                        .height(360.0)
-                        .selected_text(name)
-                        .show_ui(ui, |ui| {
-                            for (of, name) in &choices {
-                                ui.selectable_value(&mut column.of, *of, name);
-                            }
-                        });
-                });
-                if quiet_icon(ui, paint_cross, tr("Remove")).clicked() {
-                    remove = Some(i);
-                }
-            });
-        }
-        if let Some(i) = remove {
-            self.columns.remove(i);
-        }
-        if quiet_button(ui, true, tr("＋ quantity")).clicked()
-            && let Some(next) = next_quantity(net, &self.columns)
-        {
-            self.columns.push(next);
-        }
-    }
-
     /// Takes the results of the runs that are over.
     fn receive(&mut self) {
         let Some(outcome) = self.job.as_ref().and_then(|(job, _)| job.outcome()) else {
@@ -218,20 +163,6 @@ impl SeriesWindow {
             }
         }
     }
-}
-
-/// What to add to the `columns`: first the times of tokens, then the next of the same kind as the
-/// last one.
-fn next_quantity(net: &Net, columns: &[Quantity]) -> Option<Quantity> {
-    let kinds = match columns.last() {
-        Some(last) => vec![last.kind],
-        None => vec![Kind::TokenTime, Kind::MeanTokens, Kind::Busy],
-    };
-    let mut all = (kinds.iter())
-        .flat_map(|&kind| (kind.choices(net).into_iter()).map(move |(of, _)| Quantity { kind, of }))
-        .peekable();
-    let first = all.peek().copied();
-    all.find(|q| !columns.contains(q)).or(first)
 }
 
 impl App {
@@ -314,7 +245,7 @@ impl App {
                         let series = &mut self.series;
                         series.settings(ui, &self.net);
                         ui.add_space(4.0);
-                        series.choose_columns(ui, &self.net);
+                        series.choose_columns(ui, &mut self.net);
                         ui.separator();
                         let values = series.sought();
                         if let Some((job, _)) = &series.job {

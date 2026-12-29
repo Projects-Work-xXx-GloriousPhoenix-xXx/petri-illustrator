@@ -5,6 +5,7 @@ use crate::app::{App, Mode};
 use crate::chart::{Bar, Chart, Line, short};
 use crate::diagram::place_id;
 use crate::i18n::{tr, trf};
+use crate::token_colours::{kind_color, kind_name, named};
 use crate::tools_ui::{dropdown, field, paint_cross, quiet_button, quiet_icon, section_heading};
 use eframe::egui::{self, RichText, Vec2};
 use petri_core::{Delay, Net, PlaceId, TokenTime};
@@ -22,7 +23,7 @@ pub(crate) struct Distribution {
 }
 
 /// The places to choose from, by name.
-fn places(net: &Net) -> Vec<(PlaceId, String)> {
+pub(crate) fn places(net: &Net) -> Vec<(PlaceId, String)> {
     let places: Vec<PlaceId> = (0..net.places.len())
         .filter(|&i| net.places[i].reference.is_none())
         .map(place_id)
@@ -34,7 +35,12 @@ fn places(net: &Net) -> Vec<(PlaceId, String)> {
     places.into_iter().zip(names).collect()
 }
 
-fn pick(ui: &mut egui::Ui, salt: egui::Id, place: &mut PlaceId, places: &[(PlaceId, String)]) {
+pub(crate) fn pick(
+    ui: &mut egui::Ui,
+    salt: egui::Id,
+    place: &mut PlaceId,
+    places: &[(PlaceId, String)],
+) {
     let name = (places.iter().find(|(p, _)| p == place)).map_or("?", |(_, name)| name);
     field(ui, |ui| {
         ui.set_max_width(96.0);
@@ -54,7 +60,7 @@ fn pick(ui: &mut egui::Ui, salt: egui::Id, place: &mut PlaceId, places: &[(Place
 }
 
 /// The places on the way of `time`, each with whether its tokens carry their start on.
-fn way(ui: &mut egui::Ui, salt: egui::Id, net: &Net, time: &mut TokenTime) {
+pub(crate) fn way(ui: &mut egui::Ui, salt: egui::Id, net: &Net, time: &mut TokenTime) {
     if !net.leads(time) {
         let text = tr("Tokens cannot get from the first place to the second one");
         ui.colored_label(ui.visuals().warn_fg_color, text);
@@ -184,6 +190,20 @@ impl App {
                     ui.weak(tr("No token has come yet"));
                 } else {
                     ui.label(summary_text(&times.summary()));
+                    // By the colour of the tokens, if there are several.
+                    let kinds = self.sim.times_by_kind(i);
+                    let told: Vec<_> = kinds
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| s.count > 0)
+                        .collect();
+                    if told.len() > 1 {
+                        for (k, of) in told {
+                            let colours = &self.net.colours;
+                            named(ui, kind_name(colours, k), kind_color(colours, k));
+                            ui.label(summary_text(of));
+                        }
+                    }
                     if quiet_button(ui, true, tr("Distribution")).clicked() {
                         self.distribution = Some(Distribution {
                             which: i,

@@ -103,6 +103,8 @@ pub struct Simulation {
     /// The tokens one by one, where something is known of each.
     single: tokens::Tokens,
     total_max: Vec<u64>,
+    /// How long each place of `marking` was empty.
+    empty: Vec<f64>,
     time: f64,
     phase: Phase,
     /// Firings in progress, per transition.
@@ -180,6 +182,7 @@ impl Simulation {
             single,
             max: marking.as_slice().to_vec(),
             total_max: total.clone(),
+            empty: vec![0.0; total.len()],
             marking: Marking::new(total),
             tokens: marking,
             places,
