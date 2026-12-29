@@ -189,7 +189,7 @@ async function showList(section) {
       (!q || (marked.length ? marked.includes(t) : [t.title, markOf(t), t.label, t.condition, ...t.tags, ...t.solutions.map((s) => s.name)].join(" ").toLowerCase().includes(q))));
     list.innerHTML = shown.map((t) => {
       const [first] = t.solutions;
-      const picture = first && first.pictures[0];
+      const picture = first && mainPicture(first);
       return `<li><article class="card">
         <span class="thumb">${picture ? `<img data-picture="${escapeHtml(first.file(picture.file))}" alt="">` : ""}</span>
         <span class="card-text">

@@ -81,6 +81,7 @@ function solutionForm(old, onAbout) {
   const answers = root.querySelector(".answers-form");
   const pictures = root.querySelector(".pictures-form");
   let files = null; // the new files, or null to keep the saved ones
+  let main = ""; // the file of the main picture; none of those shown: the first
 
   const addAnswer = (a = {}) => {
     const row = document.createElement("div");
@@ -93,10 +94,27 @@ function solutionForm(old, onAbout) {
   const readAnswers = () => [...answers.children]
     .map((row) => Object.fromEntries([...row.querySelectorAll("input")].map((i) => [i.dataset.key, i.value.trim()])))
     .filter((a) => a.question || a.answer);
-  const showPictures = (list) => {
-    pictures.innerHTML = list.map((p) =>
-      `<label>${escapeHtml(p.file)}<input data-file="${escapeHtml(p.file)}" placeholder="Підпис" value="${escapeHtml(p.caption || "")}"></label>`).join("");
+  const markMain = () => {
+    const rows = [...pictures.children];
+    const chosen = rows.find((row) => row.dataset.file === main) || rows[0];
+    for (const row of rows) {
+      row.querySelector("[data-is=main]").hidden = row !== chosen || rows.length === 1;
+      row.querySelector("[data-do=main]").hidden = row === chosen;
+    }
   };
+  const showPictures = (list) => {
+    pictures.innerHTML = list.map((p) => `<div class="picture" data-file="${escapeHtml(p.file)}">
+      <label>${escapeHtml(p.file)}<input placeholder="Підпис" value="${escapeHtml(p.caption || "")}"></label>
+      <span class="theme main-mark" data-is="main">★ Головна</span>
+      <button type="button" class="theme" data-do="main" title="Її видно у списку, і з неї відкривається розв'язок">Зробити головною</button></div>`).join("");
+    markMain();
+  };
+  pictures.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-do=main]");
+    if (!button) return;
+    main = button.parentElement.dataset.file;
+    markMain();
+  });
   const fill = (s) => {
     for (const key of ["name", "text", "simulation"]) field[key].value ||= s[key] || "";
     if (!readAnswers().length) {
@@ -107,7 +125,10 @@ function solutionForm(old, onAbout) {
   };
 
   fill(old || {});
-  if (old) showPictures(old.pictures);
+  if (old) {
+    main = old.pictures.find((p) => p.main)?.file || "";
+    showPictures(old.pictures);
+  }
   root.querySelector("[data-do=answer]").addEventListener("click", () => addAnswer());
 
   field.files.addEventListener("change", async () => {
@@ -121,6 +142,7 @@ function solutionForm(old, onAbout) {
         fill({ name: t.name, text: t.solution, simulation: t.simulation, answers: t.answers });
         order = (t.pictures || []).map((p) => safeName(p.file));
         captions = Object.fromEntries((t.pictures || []).map((p) => [safeName(p.file), p.caption]));
+        main ||= safeName((t.pictures || []).find((p) => p.main)?.file || "");
         onAbout(t);
       } catch (e) {
         alert(`${about.name}: ${e.message}`);
@@ -151,7 +173,11 @@ function solutionForm(old, onAbout) {
     return {
       name: field.name.value.trim(),
       model: files ? "model.pnml" : old.model,
-      pictures: [...pictures.querySelectorAll("input")].map((i) => ({ file: i.dataset.file, caption: i.value.trim() })),
+      pictures: [...pictures.children].map((row) => ({
+        file: row.dataset.file,
+        caption: row.querySelector("input").value.trim(),
+        ...(row.dataset.file === main ? { main: true } : {}),
+      })),
       text: field.text.value.trim(),
       simulation: field.simulation.value.trim(),
       answers: readAnswers(),

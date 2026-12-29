@@ -62,7 +62,8 @@ const nearWindow = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: "400px" });
 
-// The kind of drawing chosen last: another solution opens with the same.
+// The kind of drawing the visitor chose last: another solution opens with the same. Until they
+// choose, each opens with its main picture.
 let lastDrawing = "";
 
 function canvasHtml(t, s) {
@@ -134,7 +135,6 @@ function startCanvas(t, s) {
     const p = s.pictures[i];
     if (!p) return;
     root.querySelectorAll("[data-drawing]").forEach((b, k) => b.setAttribute("aria-pressed", k === i));
-    lastDrawing = drawingName(p, i);
     fitted = true;
     img.style.visibility = "hidden";
     setPicture(img, s.file(p.file));
@@ -161,8 +161,11 @@ function startCanvas(t, s) {
   root.addEventListener("click", (e) => {
     const button = e.target.closest("button");
     if (!button) return;
-    if (button.dataset.drawing) show(Number(button.dataset.drawing));
-    else ({ full: () => setFull(!full()), fit, in: () => zoom(1.25), out: () => zoom(0.8) })[button.dataset.do]();
+    if (button.dataset.drawing) {
+      const i = Number(button.dataset.drawing);
+      lastDrawing = drawingName(s.pictures[i], i);
+      show(i);
+    } else ({ full: () => setFull(!full()), fit, in: () => zoom(1.25), out: () => zoom(0.8) })[button.dataset.do]();
   });
   stage.addEventListener("dblclick", () => setFull(!full()));
   // Over the page the wheel scrolls it, unless with Ctrl; on the whole screen it zooms.
@@ -216,5 +219,6 @@ function startCanvas(t, s) {
     if (full()) setFull(false);
     leaveCanvas = () => {};
   };
-  show(Math.max(s.pictures.findIndex((p, i) => drawingName(p, i) === lastDrawing), 0));
+  const chosen = s.pictures.findIndex((p, i) => drawingName(p, i) === lastDrawing);
+  show(chosen < 0 ? s.pictures.indexOf(mainPicture(s)) : chosen);
 }
