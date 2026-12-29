@@ -2,16 +2,20 @@
 //! event-driven [`Simulation`] with delays, hold arcs, multi-channel transitions, Petri objects,
 //! statistics and seeded random choice.
 
+mod collected;
 mod copies;
 mod engine;
+mod fit;
 mod rng;
 mod tree;
 
+pub use collected::{Collected, Summary, histogram};
 pub use copies::{WrittenOut, write_out, write_out_ends};
 pub use engine::{
     Event, EventKind, KindStats, PlaceCopies, PlaceStats, Range, SimError, Simulation, Sought,
     Statistics, TransitionCopies, TransitionStats,
 };
+pub use fit::{FEWEST, Fitted, LEVEL, density, fit};
 pub use tree::{After, OMEGA, ReachabilityTree, TreeNode};
 
 use petri_core::{ArcKindRegistry, Error, Marking, Net, TransitionId, Unfolded};
