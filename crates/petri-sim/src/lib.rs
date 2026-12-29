@@ -7,6 +7,7 @@ mod copies;
 mod engine;
 mod fit;
 mod rng;
+mod series;
 mod tree;
 
 pub use collected::{Collected, Summary, histogram};
@@ -16,6 +17,7 @@ pub use engine::{
     Statistics, TransitionCopies, TransitionStats,
 };
 pub use fit::{FEWEST, Fitted, LEVEL, density, fit};
+pub use series::{Estimate, RunOutcome, Series, SeriesError};
 pub use tree::{After, OMEGA, ReachabilityTree, TreeNode};
 
 use petri_core::{ArcKindRegistry, Error, Marking, Net, TransitionId, Unfolded};

@@ -20,6 +20,7 @@ mod numbers;
 mod operations;
 mod pictures;
 mod reading;
+mod series;
 mod simulation;
 mod templates;
 mod token_times;
@@ -74,6 +75,7 @@ fn changes(tool: &str) -> bool {
             | "validate_model"
             | "list_templates"
             | "simulate_model"
+            | "run_series"
             | "reachability_tree"
             | "find_repeats"
             | "object_code"
@@ -135,6 +137,7 @@ impl App {
             "change_library" => self.tool_library(ctx, args),
             "change_view" => self.tool_view(args),
             "simulate_model" => self.tool_simulate(args),
+            "run_series" => self.tool_series(args),
             "reachability_tree" => self.tool_tree(args),
             "find_repeats" => self.tool_find_repeats(args),
             "make_repeats" => self.tool_make_repeats(args),

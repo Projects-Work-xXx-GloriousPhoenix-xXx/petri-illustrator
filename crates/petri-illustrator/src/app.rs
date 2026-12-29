@@ -203,6 +203,8 @@ pub(crate) struct App {
     /// Whether the table of the copies of the selected object is open.
     pub(crate) copies_open: bool,
     pub(crate) sim: crate::simulate::SimPanel,
+    /// The window of a series of runs.
+    pub(crate) series: crate::series_ui::SeriesWindow,
     /// The window with the distribution of a time of tokens, while it is open.
     pub(crate) distribution: Option<crate::token_times_ui::Distribution>,
     /// The reachability tree, while it takes the window.
@@ -306,6 +308,7 @@ impl Default for App {
             copies_open: false,
             sim: crate::simulate::SimPanel::default(),
             distribution: None,
+            series: crate::series_ui::SeriesWindow::default(),
             tree: None,
             view: View::default(),
             drag: None,

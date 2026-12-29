@@ -7,6 +7,7 @@ mod links;
 mod looks;
 mod ring;
 mod scripts;
+mod series;
 mod templates;
 
 use super::pictures::export_files;

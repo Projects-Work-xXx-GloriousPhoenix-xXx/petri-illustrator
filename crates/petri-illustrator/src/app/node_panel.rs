@@ -23,6 +23,8 @@ impl App {
                     let result = self.sim.wind(&self.net, &self.registry);
                     self.report(result.map(|()| true));
                 }
+                self.series_button(ui);
+                ui.separator();
                 self.token_times(ui);
                 self.sim.results(ui, &self.net);
             }

@@ -182,6 +182,7 @@ impl eframe::App for App {
         self.colours_off_window(&ctx);
         self.copies_window(&ctx);
         self.distribution_window(&ctx);
+        self.series_window(&ctx);
         self.export_window(&ctx);
         self.code_window(&ctx);
         self.mcp_window(&ctx);

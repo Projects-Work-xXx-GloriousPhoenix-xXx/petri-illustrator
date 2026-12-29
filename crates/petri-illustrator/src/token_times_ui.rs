@@ -242,9 +242,15 @@ impl App {
                 let chosen = shown.chosen.unwrap_or(0);
                 let chart = chart(times, laws.get(chosen).map(|l| &l.law));
                 chart.ui(ui, Vec2::new(ui.available_width().max(420.0), 300.0));
-                if quiet_button(ui, true, tr("Save the chart")).clicked() {
-                    saved = chart.save(ctx, &name);
-                }
+                ui.horizontal(|ui| {
+                    if quiet_button(ui, true, tr("Save the chart")).clicked() {
+                        saved = chart.save(ctx, &name);
+                    }
+                    if quiet_button(ui, true, tr("Save the values")).clicked() {
+                        let rows: Vec<Vec<f64>> = times.values().iter().map(|v| vec![*v]).collect();
+                        saved = crate::spreadsheet::save(&name, std::slice::from_ref(&name), &rows);
+                    }
+                });
                 ui.separator();
                 if running {
                     ui.weak(tr("The laws are fitted when the run stops"));

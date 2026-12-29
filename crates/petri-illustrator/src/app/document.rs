@@ -151,6 +151,8 @@ impl App {
         crate::templates::derive_all(&mut net);
         self.new_document = None;
         self.repeats = None;
+        self.series = crate::series_ui::SeriesWindow::default();
+        self.distribution = None;
         self.colours_on = false;
         self.colours_off_asked = false;
         self.history = History::new(&net);

@@ -196,6 +196,29 @@ pub(super) fn tools() -> Vec<Tool> {
             },
         },
         Tool {
+            name: "run_series",
+            title: "Series of runs",
+            description: "Compares values of a model parameter (get_model `parameters` of the document; nodes and arcs are bound to it): runs the net `runs` times with each value, on several processors, and returns for each value the places (mean_tokens, max_tokens), transitions (busy, firings) and token_times (mean, most), each as {mean, error, sd}: mean ± error covers the true mean with a probability of 95 %. The seeds are the same for every value. The net itself is not changed. Without `parameter` it runs the net as it is, for its errors. For questions such as how the queue grows with the load, or how many servers are enough. Differences smaller than the errors say nothing: give more runs or a longer time.",
+            schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "parameter": { "type": "string" },
+                        "values": { "type": "array", "items": { "type": "number" }, "description": "Or `from`, `to` and `step`; at most 100 values." },
+                        "from": { "type": "number" },
+                        "to": { "type": "number" },
+                        "step": { "type": "number" },
+                        "time": { "type": "number", "exclusiveMinimum": 0 },
+                        "warmup": { "type": "number", "minimum": 0, "default": 0 },
+                        "seed": { "type": "integer", "minimum": 0, "default": 1 },
+                        "runs": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 10 },
+                        "items": { "type": "array", "items": element(), "description": "Only these places and transitions; all by default." },
+                    },
+                    "required": ["time"],
+                })
+            },
+        },
+        Tool {
             name: "reachability_tree",
             title: "Reachability tree",
             description: "Which markings the net can come to, and by which transitions, level by level from the initial one: for questions a run cannot answer (is there a deadlock, is a place bounded, can a transition ever fire, is a marking reachable). Time, channels and probabilities do not count. Returns whether the tree is `whole` within `most` nodes, the `dead` nodes (nothing can fire), per place its `most_tokens` (ω: any number), per transition whether it `fires`, and the nodes: marking (places with tokens only; with coloured tokens, how many of each colour), the parent and the transition that led there, `same_as` an earlier node (not followed again), `dead`, or `more` (goes on, not shown).",

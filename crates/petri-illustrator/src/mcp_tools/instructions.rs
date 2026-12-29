@@ -136,6 +136,9 @@ For many steps at once (a loop of edits, an edit then a simulation, reading only
 numbers back), use run_script: one Rhai script that calls the tools, one call and one undo \
 step, all or nothing.
 
+To compare values of a model parameter (loads, numbers of servers) with their errors, use \
+run_series.
+
 For \"how long until\" questions simulate_model takes `until`, a condition to stop at (with \
 runs, the mean time to it). For what can happen at all, whatever the times (a deadlock, an \
 unbounded place, a reachable marking), use reachability_tree. A plain net drawn whole becomes \
