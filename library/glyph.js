@@ -57,7 +57,7 @@ function loadHearts() {
 
 // Hidden until the numbers are read.
 const heartHtml = (t) => `<button type="button" class="heart" data-heart="${escapeHtml(t.id)}" hidden>
-  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 20.5 4.2 12.8a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1Z"/></svg><span></span></button>`;
+  <svg viewBox="0 0 24 24" width="1.25rem" height="1.25rem" aria-hidden="true"><path d="M12 20.5 4.2 12.8a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1Z"/></svg><span></span></button>`;
 
 function showHeart(button, count, given) {
   button.querySelector("span").textContent = count || "";

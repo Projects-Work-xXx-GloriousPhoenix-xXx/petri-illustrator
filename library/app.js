@@ -19,7 +19,7 @@ const themeButton = document.getElementById("theme");
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   const title = theme === "dark" ? "Світла тема" : "Темна тема";
-  themeButton.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">${theme === "dark"
+  themeButton.innerHTML = `<svg viewBox="0 0 20 20" width="1.25rem" height="1.25rem" aria-hidden="true">${theme === "dark"
     ? `<circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 1.5v2.6M10 15.9v2.6M1.5 10h2.6M15.9 10h2.6M4 4l1.8 1.8M14.2 14.2 16 16M16 4l-1.8 1.8M5.8 14.2 4 16" stroke="currentColor" stroke-width="1.8"/>`
     : `<path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z" fill="none" stroke="currentColor" stroke-width="1.8"/>`}</svg>`;
   themeButton.title = title;
@@ -145,7 +145,7 @@ async function showList(section) {
     view.innerHTML = `
       <h1>${escapeHtml(section.title)}</h1>
       <div class="nothing">
-        <svg viewBox="0 0 44 24" width="110" height="60" aria-hidden="true"><path d="M20 12h12m-4-3.5 4 3.5-4 3.5M37 3v18" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/></svg>
+        <svg viewBox="0 0 44 24" width="6.875rem" height="3.75rem" aria-hidden="true"><path d="M20 12h12m-4-3.5 4 3.5-4 3.5M37 3v18" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/></svg>
         <p>Тут поки нічого немає.</p>
         ${session.get() ? `<a class="button" href="#/new">Додати задачу</a>` : ""}
       </div>`;
