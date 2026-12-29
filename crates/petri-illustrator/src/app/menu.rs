@@ -312,7 +312,8 @@ impl App {
         });
     }
 
-    pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn toolbar(&mut self, ui: &mut egui::Ui) {
+        let mut in_rows = false;
         ui.horizontal(|ui| {
             self.mode_switch(ui);
             self.view_switch(ui);
@@ -343,42 +344,64 @@ impl App {
                     ui.label(trf!("Fired: {fired}", fired = self.fired));
                 }
                 Mode::Simulate => {
-                    self.sim.settings(ui);
-                    ui.separator();
-                    let running = self.sim.is_running();
-                    if running {
-                        if action_button(ui, true, true, tr("Pause"), paint_pause)
-                            .on_hover_text(tr("Pause the run; Run goes on from here"))
-                            .clicked()
-                        {
-                            self.sim.stop();
+                    let row = ui.available_width();
+                    in_rows = self.sim.bar_width > row;
+                    if !in_rows {
+                        let bar = ui.horizontal(|ui| {
+                            self.sim.settings(ui);
+                            ui.separator();
+                            self.run_buttons(ui);
+                        });
+                        self.sim.bar_width = bar.response.rect.width();
+                        // It has grown out of the window: the next pass puts it in rows.
+                        if self.sim.bar_width > row {
+                            ui.ctx().request_discard("the toolbar needs another row");
                         }
-                    } else if action_button(ui, true, true, tr("Run"), paint_run)
-                        .on_hover_text(tr("Go on to the end time"))
-                        .clicked()
-                    {
-                        let result = self.sim.run(&self.net, &self.registry);
-                        self.report(result.map(|()| true));
-                    }
-                    if action_button(ui, !running, false, tr("Step"), paint_step)
-                        .on_hover_text(tr("Do the next single thing: one firing starts or ends"))
-                        .clicked()
-                    {
-                        match self.sim.step(&self.net, &self.registry) {
-                            Ok(Some(what)) => self.info(format!("t = {what}")),
-                            other => self.report(other.map(|_| false)),
-                        }
-                    }
-                    if action_button(ui, true, false, tr("Reset"), paint_reset)
-                        .on_hover_text(tr("Back to time 0 (with the current seed and settings)"))
-                        .clicked()
-                    {
-                        self.sim.reset();
-                        self.status = None;
+                    } else {
+                        // Where nothing can push them out of the window.
+                        self.run_buttons(ui);
                     }
                 }
             }
         });
+        if in_rows {
+            ui.horizontal(|ui| self.sim.settings(ui));
+        }
+    }
+
+    /// Run or Pause, Step and Reset.
+    fn run_buttons(&mut self, ui: &mut egui::Ui) {
+        let running = self.sim.is_running();
+        if running {
+            if action_button(ui, true, true, tr("Pause"), paint_pause)
+                .on_hover_text(tr("Pause the run; Run goes on from here"))
+                .clicked()
+            {
+                self.sim.stop();
+            }
+        } else if action_button(ui, true, true, tr("Run"), paint_run)
+            .on_hover_text(tr("Go on to the end time"))
+            .clicked()
+        {
+            let result = self.sim.run(&self.net, &self.registry);
+            self.report(result.map(|()| true));
+        }
+        if action_button(ui, !running, false, tr("Step"), paint_step)
+            .on_hover_text(tr("Do the next single thing: one firing starts or ends"))
+            .clicked()
+        {
+            match self.sim.step(&self.net, &self.registry) {
+                Ok(Some(what)) => self.info(format!("t = {what}")),
+                other => self.report(other.map(|_| false)),
+            }
+        }
+        if action_button(ui, true, false, tr("Reset"), paint_reset)
+            .on_hover_text(tr("Back to time 0 (with the current seed and settings)"))
+            .clicked()
+        {
+            self.sim.reset();
+            self.status = None;
+        }
     }
 }
 

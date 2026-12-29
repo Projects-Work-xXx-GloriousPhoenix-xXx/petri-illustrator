@@ -2,7 +2,7 @@
 
 use super::{COLLAPSED_SIZE, FRAME_GRID, FRAME_PADDING, FRAME_TITLE, MOST_SIZE, members, nodes};
 use eframe::egui::{Pos2, Rect, Vec2};
-use petri_core::{Net, ObjectId};
+use petri_core::{LabelPosition, Net, ObjectId, TransitionId};
 use std::collections::HashMap;
 
 /// The outermost collapsed object among `o` and the objects around it. The view of the net has
@@ -76,6 +76,37 @@ pub(crate) fn frames(net: &Net) -> Vec<Frame> {
     frames_with(net, &sizes)
 }
 
+/// The place of the label of a transition with more lines than the padding of a frame has room for:
+/// its name and what is written under it.
+fn long_label(net: &Net, t: TransitionId) -> Option<Rect> {
+    let transition = &net.transitions[t.0 as usize];
+    let of_colours = (transition.by_colour.values())
+        .filter(|own| own.delay.is_some() || own.priority.is_some())
+        .count();
+    let lines = 1
+        + usize::from(transition.delay.mean() != 0.0 || transition.symbols.delay.is_some())
+        + usize::from((transition.probability - 1.0).abs() > 0.0)
+        + of_colours;
+    let priority = transition.priority != 0 || (lines == 2 && super::priority_decides(net, t));
+    let lines = lines + usize::from(priority);
+    if lines < 3 {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let height = 23.0 + 12.5 * (lines - 1) as f32;
+    let bar = super::Node::Transition(t).shape(net).bounds();
+    match transition.label {
+        LabelPosition::East | LabelPosition::West => None,
+        LabelPosition::North | LabelPosition::NorthEast | LabelPosition::NorthWest => Some(
+            Rect::from_min_max(bar.min - Vec2::new(0.0, height), bar.right_top()),
+        ),
+        _ => Some(Rect::from_min_max(
+            bar.left_bottom(),
+            bar.max + Vec2::new(0.0, height),
+        )),
+    }
+}
+
 /// The frames, with boxes of these `sizes`.
 fn frames_with(net: &Net, sizes: &HashMap<ObjectId, Vec2>) -> Vec<Frame> {
     let id = |i: usize| ObjectId(u32::try_from(i).unwrap_or(u32::MAX));
@@ -86,6 +117,15 @@ fn frames_with(net: &Net, sizes: &HashMap<ObjectId, Vec2>) -> Vec<Frame> {
     let mut order: Vec<usize> = (0..net.objects.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(depth[i]));
     let mut made: HashMap<ObjectId, Frame> = HashMap::new();
+    // What the frames need for long labels too; a box is where the nodes are, whatever is written.
+    let mut labels: HashMap<ObjectId, Rect> = HashMap::new();
+    for i in 0..net.transitions.len() {
+        let t = TransitionId(u32::try_from(i).unwrap_or(u32::MAX));
+        if let (Some(o), Some(label)) = (net.transitions[i].object, long_label(net, t)) {
+            let of = labels.entry(o).or_insert(Rect::NOTHING);
+            *of = of.union(label);
+        }
+    }
     for i in order {
         let object = id(i);
         let mut bounds = member_bounds(net, object).unwrap_or(Rect::NOTHING);
@@ -110,7 +150,10 @@ fn frames_with(net: &Net, sizes: &HashMap<ObjectId, Vec2>) -> Vec<Frame> {
             (rect, rect)
         } else {
             // Out to the next lines of the grid.
-            let rect = bounds.expand(FRAME_PADDING);
+            let mut rect = bounds.expand(FRAME_PADDING);
+            if let Some(labels) = labels.get(&object) {
+                rect = rect.union(*labels);
+            }
             let rect = Rect::from_min_max(
                 (rect.min / FRAME_GRID).floor() * FRAME_GRID,
                 (rect.max / FRAME_GRID).ceil() * FRAME_GRID,
