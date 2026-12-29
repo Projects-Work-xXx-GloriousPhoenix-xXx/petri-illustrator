@@ -71,7 +71,8 @@ function solutionForm(old, onAbout) {
     <label>Назва розв'язку<input data-field="name" placeholder="Чиста мережа Петрі"></label>
     <label>Файли${old ? " (нові замінять усі теперішні)" : ""}
       ${fileField(`data-field="files" multiple accept=".pnml,.svg,.png,.json"`, "Вибрати файли")}
-      <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, порожні поля заповняться з нього.</small></label>
+      <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, порожні поля заповняться з нього, а заповнені можна замінити.</small></label>
+    <p class="other-texts" role="status" hidden><span></span><button type="button" class="theme" data-do="replace">Замінити</button></p>
     <div class="pictures-form"></div>
     <label>Як побудована модель<textarea data-field="text" rows="8"></textarea></label>
     <fieldset><legend>Відповіді</legend><div class="answers-form"></div>
@@ -124,6 +125,34 @@ function solutionForm(old, onAbout) {
     if (!answers.children.length) addAnswer();
   };
 
+  // A chosen task.json fills only what is empty; what it has otherwise is offered in its place.
+  const others = root.querySelector(".other-texts");
+  const replace = root.querySelector("[data-do=replace]");
+  let about = null;
+  const same = (a, b) => {
+    const plainText = (text) => (text || "").replace(/\r\n/g, "\n").trim();
+    const list = (answers) => JSON.stringify((answers || []).map((x) => [x.question, x.answer, x.check].map(plainText)));
+    return ["text", "simulation"].every((key) => plainText(a[key]) === plainText(b[key])) && list(a.answers) === list(b.answers);
+  };
+  const say = (text, offered) => {
+    others.querySelector("span").textContent = text;
+    others.hidden = !text;
+    replace.hidden = !offered;
+  };
+  const offer = () => {
+    const now = { text: field.text.value, simulation: field.simulation.value, answers: readAnswers() };
+    if (about && !same(about, now)) say("Тексти й відповіді в task.json інші, ніж тут.", true);
+    else say("");
+  };
+  replace.addEventListener("click", () => {
+    field.text.value = about.text || "";
+    field.simulation.value = about.simulation || "";
+    answers.replaceChildren();
+    (about.answers || []).forEach(addAnswer);
+    if (!answers.children.length) addAnswer();
+    say("Тексти й відповіді взято з task.json.", false);
+  });
+
   fill(old || {});
   if (old) {
     main = old.pictures.find((p) => p.main)?.file || "";
@@ -135,20 +164,23 @@ function solutionForm(old, onAbout) {
     const chosen = [...field.files.files];
     let captions = {};
     let order = Object.keys(CAPTIONS);
-    const about = chosen.find((f) => f.name.toLowerCase().endsWith(".json"));
-    if (about) {
+    const json = chosen.find((f) => f.name.toLowerCase().endsWith(".json"));
+    about = null;
+    if (json) {
       try {
-        const t = JSON.parse(await about.text());
-        fill({ name: t.name, text: t.solution, simulation: t.simulation, answers: t.answers });
+        const t = JSON.parse(await json.text());
+        about = { name: t.name, text: t.solution, simulation: t.simulation, answers: t.answers };
+        fill(about);
         order = (t.pictures || []).map((p) => safeName(p.file));
         captions = Object.fromEntries((t.pictures || []).map((p) => [safeName(p.file), p.caption]));
         main ||= safeName((t.pictures || []).find((p) => p.main)?.file || "");
         onAbout(t);
       } catch (e) {
-        alert(`${about.name}: ${e.message}`);
+        alert(`${json.name}: ${e.message}`);
       }
     }
-    const rest = chosen.filter((f) => f !== about);
+    offer();
+    const rest = chosen.filter((f) => f !== json);
     files = rest.length ? rest.map((f) => {
       const ending = f.name.split(".").pop().toLowerCase();
       return { name: ending === "pnml" ? "model.pnml" : safeName(f.name), type: TYPES[ending], blob: f };
