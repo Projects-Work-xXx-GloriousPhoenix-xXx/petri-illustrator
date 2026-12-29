@@ -326,6 +326,7 @@ impl App {
     pub(crate) fn run_bar(&mut self, ui: &mut egui::Ui) {
         if self.mode == Mode::Play {
             ui.horizontal(|ui| {
+                ui.set_min_height(self.sim.buttons_size.y);
                 ui.label(trf!("Fired: {fired}", fired = self.fired));
                 self.at_the_right(ui, Self::game_buttons);
             });
@@ -339,10 +340,12 @@ impl App {
             return;
         }
         ui.horizontal(|ui| {
+            // All on one level: the buttons are the highest.
+            ui.set_min_height(self.sim.buttons_size.y);
             let fields = ui.scope(|ui| self.sim.settings(ui)).response.rect.width();
             self.at_the_right(ui, Self::run_buttons);
             let between = 4.0 * ui.spacing().item_spacing.x;
-            self.sim.bar_width = fields + between + self.sim.buttons_width;
+            self.sim.bar_width = fields + between + self.sim.buttons_size.x;
         });
         // It has grown out of the window: the next pass puts it in rows.
         if self.sim.bar_width > row {
@@ -350,14 +353,14 @@ impl App {
         }
     }
 
-    /// Buttons at the right end of a row, as wide as they were the last time.
+    /// Buttons at the right end of a row, as large as they were the last time.
     fn at_the_right(&mut self, ui: &mut egui::Ui, buttons: fn(&mut Self, &mut egui::Ui)) {
-        let room = ui.available_width() - self.sim.buttons_width;
+        let room = ui.available_width() - self.sim.buttons_size.x;
         ui.add_space(room.max(0.0));
-        let width = (ui.scope(|ui| buttons(self, ui))).response.rect.width();
-        if (width - self.sim.buttons_width).abs() > 0.5 {
-            self.sim.buttons_width = width;
-            ui.ctx().request_discard("the buttons are of another width");
+        let size = (ui.scope(|ui| buttons(self, ui))).response.rect.size();
+        if (size - self.sim.buttons_size).length() > 0.5 {
+            self.sim.buttons_size = size;
+            ui.ctx().request_discard("the buttons are of another size");
         }
     }
 
