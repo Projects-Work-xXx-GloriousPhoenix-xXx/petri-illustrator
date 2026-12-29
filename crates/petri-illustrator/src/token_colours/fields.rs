@@ -214,6 +214,45 @@ pub(crate) fn choose_of_colour(
     }
 }
 
+/// Tokens of which kind count: all (`None`), the plain ones (0) or those of a colour; a dropdown
+/// with the dot and the name.
+pub(crate) fn choose_kind(
+    ui: &mut egui::Ui,
+    salt: egui::Id,
+    now: &mut Option<usize>,
+    colours: &[TokenColour],
+) {
+    let ink = ui.visuals().text_color();
+    let all: Vec<Rgb> = colours.iter().map(|c| c.color).collect();
+    let paint = |p: &egui::Painter, at, r, kind: Option<usize>| match kind {
+        None => super::drawing::paint_any(p, at, r, &all, ink),
+        Some(k) => paint_dot(p, at, r, super::kind_color(colours, k), ink),
+    };
+    let text = |kind: Option<usize>| {
+        kind.map_or(tr("all colours"), |k| super::kind_name(colours, k))
+            .to_owned()
+    };
+    let shown = crate::tools_ui::field(ui, |ui| {
+        crate::tools_ui::dropdown(salt)
+            .width(120.0)
+            .height(360.0)
+            // Room for the dot, which is painted over it.
+            .selected_text(format!("\u{2003}\u{2002}{}", text(*now)))
+            .show_ui(ui, |ui| {
+                for kind in std::iter::once(None).chain((0..=colours.len()).map(Some)) {
+                    if option_row(ui, kind == *now, &text(kind), |p, at, r| {
+                        paint(p, at, r, kind);
+                    }) {
+                        *now = kind;
+                    }
+                }
+            })
+            .response
+    });
+    let at = shown.rect.left_center() + Vec2::new(14.0, 0.0);
+    paint(ui.painter(), at, 5.0, *now);
+}
+
 /// A row of a list with a dot before the text.
 fn option_row(
     ui: &mut egui::Ui,

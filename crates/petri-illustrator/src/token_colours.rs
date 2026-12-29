@@ -16,7 +16,7 @@ pub(crate) use drawing::{
     Dot, arc_parts, draw_arc_tokens, draw_place_tokens, paint_dot, with_names,
 };
 pub(crate) use fields::{
-    arc_fields, choose_of_colour, dots_label, place_fields, transition_fields,
+    arc_fields, choose_kind, choose_of_colour, dots_label, place_fields, transition_fields,
 };
 pub(crate) use placing::{Beside, Taken};
 

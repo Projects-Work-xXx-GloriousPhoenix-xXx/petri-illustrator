@@ -2,7 +2,6 @@
 
 use super::{Kind, Of, Quantity, SeriesWindow};
 use crate::i18n::tr;
-use crate::token_colours::{kind_color, kind_name, named};
 use crate::token_times_ui::{pick, places, way};
 use crate::tools_ui::{dropdown, field, paint_cross, quiet_button, quiet_icon};
 use eframe::egui;
@@ -137,22 +136,8 @@ fn choose_colour(ui: &mut egui::Ui, i: usize, net: &Net, column: &mut Quantity) 
         column.colour = None;
         return;
     }
-    let text = |k: Option<usize>| k.map_or(tr("all colours"), |k| kind_name(&net.colours, k));
-    field(ui, |ui| {
-        dropdown(("series-colour", i))
-            .width(110.0)
-            .height(360.0)
-            .selected_text(text(column.colour))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut column.colour, None, text(None));
-                for k in 0..=net.colours.len() {
-                    ui.horizontal(|ui| {
-                        named(ui, "", kind_color(&net.colours, k));
-                        ui.selectable_value(&mut column.colour, Some(k), text(Some(k)));
-                    });
-                }
-            });
-    });
+    let salt = egui::Id::unique(("series-colour", i));
+    crate::token_colours::choose_kind(ui, salt, &mut column.colour, &net.colours);
 }
 
 /// What to add to the `columns`: first the times of tokens, then the next of the same kind as the
