@@ -1,54 +1,157 @@
 //! The results of a series: the table, the chart and the file of them.
 
 use super::Quantity;
-use crate::chart::{Chart, Line, short, within};
+use super::job::named;
+use super::search::{Found, Goal, Point};
+use crate::chart::{Cell, Chart, Line, short, within};
 use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
 use petri_core::Net;
-use petri_sim::{Collected, RunOutcome};
+use petri_sim::{Collected, Estimate};
+use std::sync::{Arc, Mutex};
+
+/// The most rows of the table in the window; the file has them all.
+const MOST_ROWS: usize = 100;
+
+/// What is known of a quantity at each of the points.
+type Known = (Quantity, Arc<Vec<Estimate>>);
 
 /// The runs that are over, and the net they were of.
 #[derive(Debug)]
 pub(crate) struct Results {
     pub(crate) net: Net,
-    pub(super) parameter: Option<String>,
-    pub(super) values: Vec<f64>,
-    pub(super) outcomes: Vec<Vec<RunOutcome>>,
+    pub(crate) parameters: Vec<String>,
+    /// In the order of the values.
+    pub(crate) points: Vec<Point>,
+    pub(crate) goal: Option<Goal>,
+    pub(crate) found: Option<Found>,
+    /// Asked every frame.
+    estimates: Mutex<Vec<Known>>,
 }
 
 impl Results {
-    /// The times of way `which` in all the runs with value number `value`, of one kind of tokens
-    /// if it is given.
-    pub(crate) fn times(&self, value: usize, which: usize, kind: Option<usize>) -> Collected {
-        let runs = self.outcomes.get(value).map_or(&[][..], Vec::as_slice);
+    pub(super) fn new(
+        net: Net,
+        parameters: Vec<String>,
+        points: Vec<Point>,
+        goal: Option<Goal>,
+        found: Option<Found>,
+    ) -> Self {
+        Self {
+            net,
+            parameters,
+            points,
+            goal,
+            found,
+            estimates: Mutex::default(),
+        }
+    }
+
+    /// `quantity` at each of the points.
+    pub(crate) fn estimates(&self, quantity: Quantity) -> Arc<Vec<Estimate>> {
+        let count = || {
+            let of = self.points.iter().map(|p| quantity.estimate(&p.runs));
+            Arc::new(of.collect::<Vec<_>>())
+        };
+        let Ok(mut known) = self.estimates.lock() else {
+            return count();
+        };
+        if let Some((_, of)) = known.iter().find(|(q, _)| *q == quantity) {
+            return Arc::clone(of);
+        }
+        let of = count();
+        known.push((quantity, Arc::clone(&of)));
+        of
+    }
+
+    /// The times of way `which` in all the runs of point number `point`, of one kind of tokens if
+    /// it is given.
+    pub(crate) fn times(&self, point: usize, which: usize, kind: Option<usize>) -> Collected {
+        let runs = self.points.get(point).map_or(&[][..], |p| &p.runs);
         let all: Vec<&Collected> = (runs.iter())
             .filter_map(|run| run.collected.get(kind.map_or(0, |k| k + 1))?.get(which))
             .collect();
         Collected::together(all.into_iter())
     }
 
-    /// The choice of a value of the parameter, by its number, if there are several.
-    pub(crate) fn choose_value(&self, ui: &mut egui::Ui, value: &mut usize) {
-        *value = (*value).min(self.values.len().saturating_sub(1));
-        let Some(parameter) = self.parameter.as_ref().filter(|_| self.values.len() > 1) else {
+    /// The choice of a point, by its number, if there are several.
+    pub(crate) fn choose_value(&self, ui: &mut egui::Ui, point: &mut usize) {
+        *point = (*point).min(self.points.len().saturating_sub(1));
+        if self.points.len() < 2 {
             return;
-        };
-        let text = |i: usize| format!("{parameter} = {}", self.values[i]);
+        }
+        let text = |i: usize| named(&self.parameters, &self.points[i].at);
         crate::tools_ui::field(ui, |ui| {
             crate::tools_ui::dropdown("distribution-value")
                 .width(150.0)
                 .height(360.0)
-                .selected_text(text(*value))
+                .selected_text(text(*point))
                 .show_ui(ui, |ui| {
-                    for i in 0..self.values.len() {
-                        ui.selectable_value(value, i, text(i));
+                    for i in 0..self.points.len() {
+                        ui.selectable_value(point, i, text(i));
                     }
                 });
         });
     }
 
-    /// The columns of the kind of column `shown`, over the values of the parameter.
-    pub(super) fn chart(&self, columns: &[Quantity], shown: usize) -> Option<Chart> {
+    /// The best point found, in words.
+    pub(super) fn found_text(&self) -> Option<String> {
+        let (goal, found) = (self.goal?, self.found?);
+        let of = self.estimates(goal.quantity)[found.best];
+        let at = named(&self.parameters, &self.points[found.best].at);
+        let value = within(of.mean, of.error);
+        let mut text = if goal.greatest {
+            trf!("The greatest is {value}, with {at}", value, at)
+        } else {
+            trf!("The least is {value}, with {at}", value, at)
+        };
+        text.push('.');
+        if found.alike > 0 {
+            text.push(' ');
+            text.push_str(&trf!(
+                "Points near it that the runs do not tell from it: {n}.",
+                n = found.alike
+            ));
+        }
+        if found.edge {
+            text.push(' ');
+            text.push_str(tr(
+                "It is at the end of the values: beyond it there may be better ones.",
+            ));
+        }
+        Some(text)
+    }
+
+    /// The choices of the values of the parameters after the second: each is a map of its own.
+    pub(super) fn slices(&self) -> Vec<Vec<f64>> {
+        let mut all: Vec<Vec<f64>> = Vec::new();
+        for point in &self.points {
+            let rest = point.at.get(2..).unwrap_or_default();
+            if all.iter().all(|known| known != rest) {
+                all.push(rest.to_vec());
+            }
+        }
+        all.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        all
+    }
+
+    /// The slice with the best point, else the first.
+    pub(super) fn usual_slice(&self) -> usize {
+        let best = self.found.map(|f| self.points[f.best].at.get(2..));
+        (self.slices().iter())
+            .position(|s| best == Some(Some(s)))
+            .unwrap_or(0)
+    }
+
+    /// The columns of the kind of column `shown` over the values of the parameter; with several
+    /// parameters, a map of the column over the first two.
+    pub(super) fn chart(&self, columns: &[Quantity], shown: usize, slice: usize) -> Option<Chart> {
+        if self.points.len() < 2 {
+            return None;
+        }
+        if self.parameters.len() > 1 {
+            return self.map(*columns.get(shown)?, slice);
+        }
         let kind = columns.get(shown)?.kind;
         let mut same: Vec<Quantity> = Vec::new();
         for column in columns.iter().filter(|c| c.kind == kind) {
@@ -63,10 +166,9 @@ impl Results {
                     marks: true,
                     ..Line::default()
                 };
-                for (&value, runs) in self.values.iter().zip(&self.outcomes) {
-                    let of = column.estimate(runs);
+                for (point, of) in self.points.iter().zip(&*self.estimates(*column)) {
                     if of.runs > 0 {
-                        line.points.push([value, of.mean]);
+                        line.points.push([point.at[0], of.mean]);
                         line.errors.push(of.error);
                     }
                 }
@@ -78,11 +180,70 @@ impl Results {
             _ => kind.name().to_owned(),
         };
         Some(Chart {
-            x_name: self.parameter.clone()?,
+            x_name: self.parameters.first()?.clone(),
             y_name,
             lines,
+            mark: self.found.map(|f| self.points[f.best].at[0]),
             ..Chart::default()
         })
+    }
+
+    fn map(&self, column: Quantity, slice: usize) -> Option<Chart> {
+        let slices = self.slices();
+        let slice = slices.get(slice).or(slices.first())?;
+        let of = self.estimates(column);
+        let mut cells: Vec<(u32, Cell)> = (self.points.iter().zip(&*of).enumerate())
+            .filter(|(_, (p, of))| of.runs > 0 && p.at.get(2..) == Some(slice))
+            .map(|(i, (p, of))| {
+                let half = |k: usize| {
+                    if p.steps[k] > 0.0 {
+                        p.steps[k] / 2.0
+                    } else {
+                        0.5
+                    }
+                };
+                let cell = Cell {
+                    at: [p.at[0], p.at[1]],
+                    half: [half(0), half(1)],
+                    value: of.mean,
+                    error: of.error,
+                    best: self.found.is_some_and(|f| f.best == i),
+                };
+                (p.round, cell)
+            })
+            .collect();
+        // The finer ones over the others.
+        cells.sort_by_key(|(round, _)| *round);
+        let title = format!("{}: {}", column.kind.name(), column.name(&self.net));
+        Some(Chart {
+            x_name: self.parameters[0].clone(),
+            y_name: self.parameters[1].clone(),
+            title,
+            cells: cells.into_iter().map(|(_, cell)| cell).collect(),
+            ..Chart::default()
+        })
+    }
+
+    /// The numbers of the points in the order of the table: the best first, if one was looked for.
+    fn order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.points.len()).collect();
+        if let (Some(goal), Some(found)) = (self.goal, self.found) {
+            let of = self.estimates(goal.quantity);
+            order.sort_by(|&a, &b| {
+                let means = of[a].mean.total_cmp(&of[b].mean);
+                let means = if goal.greatest {
+                    means.reverse()
+                } else {
+                    means
+                };
+                // The best is the one with the most runs, whatever chance gave to the others.
+                (b == found.best)
+                    .cmp(&(a == found.best))
+                    .then((of[a].runs == 0).cmp(&(of[b].runs == 0)))
+                    .then(means)
+            });
+        }
+        order
     }
 
     pub(super) fn table(&self, ui: &mut egui::Ui, columns: &[Quantity], shown: &mut usize) {
@@ -91,68 +252,88 @@ impl Results {
             .show(ui, |ui| {
                 egui::Grid::new("series-table")
                     .striped(true)
-                    .show(ui, |ui| {
-                        let parameter = self.parameter.as_deref().unwrap_or("");
-                        ui.label(RichText::new(parameter).weak());
-                        for (i, column) in columns.iter().enumerate() {
-                            let title =
-                                format!("{}\n{}", column.kind.name(), column.name(&self.net));
-                            let title = RichText::new(title).small();
-                            if ui
-                                .selectable_label(i == *shown, title)
-                                .on_hover_text(tr("Show it in the chart"))
-                                .clicked()
-                            {
-                                *shown = i;
-                            }
-                        }
-                        ui.end_row();
-                        for (value, runs) in self.values.iter().zip(&self.outcomes) {
-                            if self.parameter.is_some() {
-                                ui.label(value.to_string());
-                            } else {
-                                ui.label("");
-                            }
-                            for column in columns {
-                                let of = column.estimate(runs);
-                                let text = match of.runs {
-                                    0 => "–".to_owned(),
-                                    1 => short(of.mean),
-                                    _ => within(of.mean, of.error),
-                                };
-                                ui.label(text).on_hover_text(trf!(
-                                    "{runs} runs: mean {mean}, deviation between them {deviation}",
-                                    runs = of.runs,
-                                    mean = short(of.mean),
-                                    deviation = short(of.deviation)
-                                ));
-                            }
-                            ui.end_row();
-                        }
-                    });
+                    .show(ui, |ui| self.rows(ui, columns, shown));
             });
+        if self.points.len() > MOST_ROWS {
+            ui.weak(trf!(
+                "The first {shown} rows of {all}: the file of the table has them all",
+                shown = MOST_ROWS,
+                all = self.points.len()
+            ));
+        }
+    }
+
+    fn rows(&self, ui: &mut egui::Ui, columns: &[Quantity], shown: &mut usize) {
+        for parameter in &self.parameters {
+            ui.label(RichText::new(parameter).weak());
+        }
+        if self.parameters.is_empty() {
+            ui.label("");
+        }
+        for (i, column) in columns.iter().enumerate() {
+            let title = format!("{}\n{}", column.kind.name(), column.name(&self.net));
+            let title = RichText::new(title).small();
+            if ui
+                .selectable_label(i == *shown, title)
+                .on_hover_text(tr("Show it in the chart"))
+                .clicked()
+            {
+                *shown = i;
+            }
+        }
+        ui.end_row();
+        let of: Vec<_> = columns.iter().map(|c| self.estimates(*c)).collect();
+        for i in self.order().into_iter().take(MOST_ROWS) {
+            let best = self.found.is_some_and(|f| f.best == i);
+            for value in &self.points[i].at {
+                let mut text = RichText::new(value.to_string());
+                if best {
+                    text = text.strong();
+                }
+                ui.label(text);
+            }
+            if self.parameters.is_empty() {
+                ui.label("");
+            }
+            for of in &of {
+                let of = of[i];
+                let mut text = RichText::new(match of.runs {
+                    0 => "–".to_owned(),
+                    1 => short(of.mean),
+                    _ => within(of.mean, of.error),
+                });
+                if best {
+                    text = text.strong();
+                }
+                ui.label(text).on_hover_text(trf!(
+                    "{runs} runs: mean {mean}, deviation between them {deviation}",
+                    runs = of.runs,
+                    mean = short(of.mean),
+                    deviation = short(of.deviation)
+                ));
+            }
+            ui.end_row();
+        }
     }
 
     /// The table as a file for a spreadsheet: of every quantity its mean, error and deviation.
     pub(super) fn save(&self, columns: &[Quantity]) -> Option<Result<std::path::PathBuf, String>> {
-        let mut head = vec![
-            self.parameter.clone().unwrap_or_default(),
-            tr("Runs").into(),
-        ];
+        let mut head = self.parameters.clone();
+        head.push(tr("Runs").into());
         for column in columns {
             let name = format!("{}: {}", column.kind.name(), column.name(&self.net));
             head.push(name.clone());
             head.push(format!("{name}, ± 95 %"));
             head.push(format!("{name}, {}", tr("deviation")));
         }
-        let rows: Vec<Vec<f64>> = (self.values.iter().zip(&self.outcomes))
-            .map(|(&value, runs)| {
-                let mut row = vec![value];
+        let of: Vec<_> = columns.iter().map(|c| self.estimates(*c)).collect();
+        let rows: Vec<Vec<f64>> = (self.points.iter().enumerate())
+            .map(|(i, point)| {
+                let mut row = point.at.clone();
                 #[allow(clippy::cast_precision_loss)]
-                row.push(runs.len() as f64);
-                for column in columns {
-                    let of = column.estimate(runs);
-                    row.extend([of.mean, of.error, of.deviation]);
+                row.push(point.runs.len() as f64);
+                for of in &of {
+                    row.extend([of[i].mean, of[i].error, of[i].deviation]);
                 }
                 row
             })

@@ -8,6 +8,7 @@ mod engine;
 mod fit;
 mod rng;
 mod series;
+mod settling;
 mod tree;
 
 pub use collected::{Collected, Summary, histogram};
@@ -18,6 +19,7 @@ pub use engine::{
 };
 pub use fit::{FEWEST, Fitted, LEVEL, Law, density, fit};
 pub use series::{Estimate, RunOutcome, Series, SeriesError};
+pub use settling::{Settling, settling};
 pub use tree::{After, OMEGA, ReachabilityTree, TreeNode};
 
 use petri_core::{ArcKindRegistry, Error, Marking, Net, TransitionId, Unfolded};

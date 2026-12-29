@@ -204,6 +204,7 @@ fn chart(times: &Collected, law: Option<&Law>) -> Chart {
         bars_name: tr("Collected").to_owned(),
         bars,
         lines: curve.into_iter().collect(),
+        ..Chart::default()
     }
 }
 

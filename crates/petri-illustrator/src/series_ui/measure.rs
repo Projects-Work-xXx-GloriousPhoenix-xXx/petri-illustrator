@@ -148,7 +148,7 @@ impl Quantity {
 
     /// What it is in a run; not a number if there is nothing to tell.
     #[allow(clippy::cast_precision_loss)]
-    fn of_run(self, run: &RunOutcome) -> f64 {
+    pub(super) fn of_run(self, run: &RunOutcome) -> f64 {
         let all = &run.statistics;
         let place = || match self.colour {
             None => all.places.get(self.of),
@@ -178,6 +178,28 @@ impl Quantity {
             Kind::LongestTime => time().map(|t| t.most),
         }
         .unwrap_or(f64::NAN)
+    }
+
+    /// What a run has come to by now, as a sum and the weight it is divided by for the mean: the
+    /// time, or for times of tokens, how many there were. Of the kinds that settle.
+    #[allow(clippy::cast_precision_loss)]
+    pub(super) fn come_to(self, run: &RunOutcome) -> [f64; 2] {
+        let mean = self.of_run(run);
+        let time = run.statistics.period;
+        match self.kind {
+            Kind::Ended | Kind::Interrupted => [mean, time],
+            Kind::MeanTokens | Kind::MostTokens | Kind::Empty | Kind::Busy => [mean * time, time],
+            Kind::TokenTime | Kind::TimeDeviation | Kind::ShortestTime | Kind::LongestTime => {
+                let times = match self.colour {
+                    None => Some(&run.times),
+                    Some(k) => run.times_by_kind.get(k),
+                };
+                match times.and_then(|t| t.get(self.of)).filter(|t| t.count > 0) {
+                    Some(t) => [t.mean * t.count as f64, t.count as f64],
+                    None => [0.0, 0.0],
+                }
+            }
+        }
     }
 
     pub(crate) fn estimate(self, runs: &[RunOutcome]) -> Estimate {

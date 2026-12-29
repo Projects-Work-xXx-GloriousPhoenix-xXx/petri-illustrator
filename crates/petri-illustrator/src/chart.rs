@@ -1,5 +1,9 @@
 //! Charts of results: bars and lines with their errors, in a window and as a picture.
 
+mod cells;
+
+pub(crate) use cells::Cell;
+
 use crate::export::Picture;
 use crate::i18n::tr;
 use eframe::egui;
@@ -27,10 +31,16 @@ pub(crate) struct Line {
 pub(crate) struct Chart {
     pub(crate) x_name: String,
     pub(crate) y_name: String,
+    /// What it is of, if `y_name` does not say it.
+    pub(crate) title: String,
     /// What the bars are, for the legend.
     pub(crate) bars_name: String,
     pub(crate) bars: Vec<Bar>,
     pub(crate) lines: Vec<Line>,
+    /// Values over two others: a map, with nothing else in the chart.
+    pub(crate) cells: Vec<Cell>,
+    /// A value of x to point at.
+    pub(crate) mark: Option<f64>,
 }
 
 /// The colours a chart is drawn in.
@@ -39,6 +49,8 @@ struct Look {
     ink: Color32,
     weak: Color32,
     grid: Color32,
+    /// Of a map, from the least value to the greatest: one hue.
+    ramp: [Color32; 3],
     surface: Color32,
     /// Of the bars or the first line, and then of the others: told apart with poor colour vision
     /// too.
@@ -56,6 +68,7 @@ impl Look {
                 ink: rgb(0x00ef_efef),
                 weak: rgb(0x009c_9c9c),
                 grid: rgb(0x003a_3a3a),
+                ramp: [0x0014_304f, 0x002a_78c8, 0x00c4_e0ff].map(rgb),
                 surface,
                 series: [0x0033_8ced, 0x00e7_6624, 0x0000_a888, 0x00d2_8e05].map(rgb),
             }
@@ -64,6 +77,7 @@ impl Look {
                 ink: rgb(0x0019_1919),
                 weak: rgb(0x0066_6666),
                 grid: rgb(0x00e2_e2e2),
+                ramp: [0x00dc_ebfb, 0x0042_8fde, 0x000a_3568].map(rgb),
                 surface,
                 series: [0x0025_7de0, 0x00f4_7230, 0x0000_b894, 0x00f2_a600].map(rgb),
             }
@@ -174,6 +188,12 @@ impl Chart {
             wider(&mut y, 0.0);
             wider(&mut y, bar.height);
         }
+        for cell in &self.cells {
+            for (range, k) in [(&mut x, 0), (&mut y, 1)] {
+                wider(range, cell.at[k] - cell.half[k]);
+                wider(range, cell.at[k] + cell.half[k]);
+            }
+        }
         for line in &self.lines {
             for (i, &[px, py]) in line.points.iter().enumerate() {
                 let error = line.errors.get(i).copied().unwrap_or(0.0);
@@ -201,14 +221,23 @@ impl Chart {
             painter.text(at, align, text, font.clone(), ink)
         };
         let legend = self.legend();
-        let top = rect.top() + if legend.is_empty() { 22.0 } else { 40.0 };
+        let top = rect.top()
+            + if legend.is_empty() && self.cells.is_empty() {
+                22.0
+            } else {
+                40.0
+            };
         let (rows, columns) = (
             f64::from((rect.bottom() - top) / 45.0),
             f64::from(rect.width() / 80.0),
         );
-        let y = rounded(y, rows);
+        let y = if self.cells.is_empty() {
+            rounded(y, rows)
+        } else {
+            y
+        };
         // Bars go from edge to edge; a line does not start on the axis.
-        let x = if self.bars.is_empty() {
+        let x = if self.bars.is_empty() && self.cells.is_empty() {
             let edge = (x[1] - x[0]) * 0.03;
             rounded([x[0] - edge, x[1] + edge], 1e3)
         } else {
@@ -261,7 +290,19 @@ impl Chart {
                 look.weak,
             );
         }
-        write(rect.left_top(), Align2::LEFT_TOP, &self.y_name, look.ink);
+        if self.cells.is_empty() {
+            write(rect.left_top(), Align2::LEFT_TOP, &self.y_name, look.ink);
+        } else {
+            write(rect.left_top(), Align2::LEFT_TOP, &self.title, look.ink);
+            let scale = self.draw_scale(painter, rect.left_top() + Vec2::new(0.0, 26.0), look);
+            // What the values of the other axis are, over it.
+            write(
+                Pos2::new(scale + 24.0, rect.top() + 26.0),
+                Align2::LEFT_CENTER,
+                &format!("↑ {}", self.y_name),
+                look.ink,
+            );
+        }
         let below = Pos2::new(area.center().x, rect.bottom());
         write(below, Align2::CENTER_BOTTOM, &self.x_name, look.ink);
         let mut left = rect.left();
@@ -278,7 +319,18 @@ impl Chart {
             .right();
             left += 16.0;
         }
+        self.draw_cells(painter, &plot, look);
         self.draw_series(painter, &plot, look);
+        if let Some(mark) = self.mark.filter(|m| (x[0]..=x[1]).contains(m)) {
+            let at = plot.at([mark, y[0]]).x;
+            let line = [Pos2::new(at, area.top()), Pos2::new(at, area.bottom())];
+            painter.extend(Shape::dashed_line(
+                &line,
+                Stroke::new(1.3, look.ink),
+                5.0,
+                4.0,
+            ));
+        }
         Some(plot)
     }
 
@@ -359,6 +411,10 @@ impl Chart {
         let Some(pointer) = response.hover_pos().filter(|p| plot.area.contains(*p)) else {
             return;
         };
+        if !self.cells.is_empty() {
+            self.cell_told(ui, &response, &plot, pointer, &look);
+            return;
+        }
         let part = f64::from((pointer.x - plot.area.left()) / plot.area.width());
         let Some((x, told)) = self.told(plot.x[0] + part * (plot.x[1] - plot.x[0])) else {
             return;
@@ -417,51 +473,4 @@ impl Chart {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn marks_are_round_and_ranges_end_at_them() {
-        assert_eq!(steps([0.0, 10.0], 5.0), (0.0, 2.0));
-        assert_eq!(steps([3.0, 97.0], 5.0), (20.0, 20.0));
-        assert_eq!(rounded([0.0, 9.3], 5.0), [0.0, 10.0]);
-        let [a, b] = rounded([4.0, 4.0], 5.0);
-        assert!(a < 4.0 && 4.0 < b, "one value has room around it");
-        let texts = [0.0, 1234.6, 12.5, 0.012_345, -3.0, 1e-7].map(short);
-        assert_eq!(texts, ["0", "1235", "12.5", "0.01235", "-3", "1.00e-7"]);
-    }
-
-    #[test]
-    fn an_error_says_how_many_digits_are_true() {
-        assert_eq!(within(8.623, 1.846), "8.6 ± 1.8");
-        assert_eq!(within(0.252_61, 0.004_463), "0.2526 ± 0.0045");
-        assert_eq!(within(1204.4, 37.2), "1204 ± 37");
-        assert_eq!(within(5.0, 0.0), "5");
-    }
-
-    #[test]
-    fn a_picture_has_the_values_and_their_errors() {
-        let chart = Chart {
-            x_name: "n".into(),
-            y_name: "Queue".into(),
-            lines: vec![Line {
-                points: vec![[1.0, 4.0], [2.0, 2.5], [3.0, 2.0]],
-                errors: vec![0.5, 0.2, 0.0],
-                marks: true,
-                ..Line::default()
-            }],
-            ..Chart::default()
-        };
-        let ctx = egui::Context::default();
-        let mut svg = String::new();
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let picture = chart.picture(ui.ctx(), "c").expect("something is drawn");
-            svg = picture.svg(Some(Color32::WHITE));
-        });
-        out.textures_delta.clear();
-        assert_eq!(svg.matches("<circle").count(), 3);
-        assert!(svg.contains(">Queue<") && svg.contains(">2.5<"), "{svg}");
-        let (at, told) = chart.told(2.2).expect("a point is near");
-        assert_eq!((at, told), (2.0, vec!["n = 2".into(), "2.5 ± 0.2".into()]));
-    }
-}
+mod tests;

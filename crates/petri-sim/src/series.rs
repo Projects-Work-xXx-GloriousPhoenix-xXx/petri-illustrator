@@ -58,11 +58,52 @@ impl Series {
         done: &AtomicUsize,
         stopped: &(dyn Fn() -> bool + Sync),
     ) -> Result<Vec<Vec<RunOutcome>>, SeriesError> {
+        self.spread(threads, done, stopped, &|net, run, give_up| {
+            self.one(net, run, registry, give_up)
+        })
+    }
+
+    /// Runs it all without a warm-up and follows it from 0 to the end in `parts` equal parts:
+    /// after each, `tell` says what there is of the run up to then. Returns that of each part of
+    /// each run of each net; the outcomes have no times themselves, only what they come to.
+    ///
+    /// # Errors
+    /// See [`SeriesError`].
+    pub fn follow<T: Send>(
+        &self,
+        parts: u32,
+        registry: &ArcKindRegistry,
+        threads: usize,
+        done: &AtomicUsize,
+        stopped: &(dyn Fn() -> bool + Sync),
+        tell: &(dyn Fn(&RunOutcome) -> T + Sync),
+    ) -> Result<Vec<Vec<Vec<T>>>, SeriesError> {
+        self.spread(threads, done, stopped, &|net, run, give_up| {
+            let mut sim = self.start(net, run, registry)?;
+            let mut left = self.most_steps;
+            (1..=parts)
+                .map(|part| {
+                    let end = self.end * f64::from(part) / f64::from(parts);
+                    self.go_on(&mut sim, net, end, registry, give_up, &mut left)?;
+                    Ok(tell(&outcome(&sim, Vec::new())))
+                })
+                .collect()
+        })
+    }
+
+    /// Does `one` for every run of every net.
+    fn spread<T: Send>(
+        &self,
+        threads: usize,
+        done: &AtomicUsize,
+        stopped: &(dyn Fn() -> bool + Sync),
+        one: &OneRun<'_, T>,
+    ) -> Result<Vec<Vec<T>>, SeriesError> {
         let runs = self.runs as usize;
         let all = self.nets.len() * runs;
         let next = AtomicUsize::new(0);
         let failed = AtomicBool::new(false);
-        let outcomes: Mutex<Vec<Option<RunOutcome>>> = Mutex::new(vec![None; all]);
+        let outcomes: Mutex<Vec<Option<T>>> = Mutex::new((0..all).map(|_| None).collect());
         let error: Mutex<Option<(usize, SeriesError)>> = Mutex::new(None);
         let give_up = || failed.load(Ordering::Relaxed) || stopped();
         let work = || {
@@ -72,7 +113,7 @@ impl Series {
                     return;
                 }
                 let (net, run) = (k / runs, k % runs);
-                match self.one(net, run as u64, registry, &give_up) {
+                match one(net, run as u64, &give_up) {
                     Ok(outcome) => {
                         if let Ok(mut outcomes) = outcomes.lock() {
                             outcomes[k] = Some(outcome);
@@ -101,7 +142,7 @@ impl Series {
         if let Some((_, error)) = error.into_inner().ok().flatten() {
             return Err(error);
         }
-        let outcomes: Option<Vec<RunOutcome>> =
+        let outcomes: Option<Vec<T>> =
             (outcomes.into_inner().ok()).and_then(|o| o.into_iter().collect());
         let mut outcomes = outcomes.ok_or(SeriesError::Stopped)?.into_iter();
         Ok((self.nets.iter())
@@ -119,7 +160,41 @@ impl Series {
             1
         };
         let lists = self.nets.len() * self.runs as usize * kinds * net.token_times.len();
-        (ALL / lists.max(1)).clamp(50, 100_000)
+        (ALL / lists.max(1)).clamp(10, 100_000)
+    }
+
+    fn start(
+        &self,
+        net: usize,
+        run: u64,
+        registry: &ArcKindRegistry,
+    ) -> Result<Simulation, SeriesError> {
+        let seed = self.seed.wrapping_add(run);
+        Simulation::new(&self.nets[net], registry, seed).map_err(|e| SeriesError::Run(net, e))
+    }
+
+    /// Runs `sim`, of net number `net`, to `end`, with the steps `left`.
+    fn go_on(
+        &self,
+        sim: &mut Simulation,
+        net: usize,
+        end: f64,
+        registry: &ArcKindRegistry,
+        give_up: &dyn Fn() -> bool,
+        left: &mut u64,
+    ) -> Result<(), SeriesError> {
+        const AT_ONCE: u64 = 20_000;
+        let failed = |e| SeriesError::Run(net, e);
+        while !(sim.run_until_bounded(end, registry, AT_ONCE.min(*left))).map_err(failed)? {
+            *left = left.saturating_sub(AT_ONCE);
+            if *left == 0 {
+                return Err(SeriesError::TooLong(net));
+            }
+            if give_up() {
+                return Err(SeriesError::Stopped);
+            }
+        }
+        Ok(())
     }
 
     fn one(
@@ -129,21 +204,10 @@ impl Series {
         registry: &ArcKindRegistry,
         give_up: &dyn Fn() -> bool,
     ) -> Result<RunOutcome, SeriesError> {
-        const AT_ONCE: u64 = 20_000;
-        let failed = |e| SeriesError::Run(net, e);
-        let seed = self.seed.wrapping_add(run);
-        let mut sim = Simulation::new(&self.nets[net], registry, seed).map_err(failed)?;
+        let mut sim = self.start(net, run, registry)?;
         sim.set_warmup(self.warmup);
         let mut left = self.most_steps;
-        while !(sim.run_until_bounded(self.end, registry, AT_ONCE.min(left))).map_err(failed)? {
-            left = left.saturating_sub(AT_ONCE);
-            if left == 0 {
-                return Err(SeriesError::TooLong(net));
-            }
-            if give_up() {
-                return Err(SeriesError::Stopped);
-            }
-        }
+        self.go_on(&mut sim, net, self.end, registry, give_up, &mut left)?;
         let most = self.kept_by_a_run(net);
         let thinned = |times: Vec<&Collected>| {
             let thin = |t: &Collected| {
@@ -153,17 +217,25 @@ impl Series {
             };
             times.into_iter().map(thin).collect()
         };
-        Ok(RunOutcome {
-            collected: std::iter::once(sim.token_times())
-                .chain(sim.token_times_by_kind())
-                .map(thinned)
-                .collect(),
-            statistics: sim.statistics(),
-            times: sim.token_times().iter().map(|t| t.summary()).collect(),
-            times_by_kind: (sim.token_times_by_kind().iter())
-                .map(|times| times.iter().map(|t| t.summary()).collect())
-                .collect(),
-        })
+        let collected = std::iter::once(sim.token_times())
+            .chain(sim.token_times_by_kind())
+            .map(thinned)
+            .collect();
+        Ok(outcome(&sim, collected))
+    }
+}
+
+/// Does one run of a net, by its number and that of the run, and may ask whether to give up.
+type OneRun<'a, T> = dyn Fn(usize, u64, &dyn Fn() -> bool) -> Result<T, SeriesError> + Sync + 'a;
+
+fn outcome(sim: &Simulation, collected: Vec<Vec<Collected>>) -> RunOutcome {
+    RunOutcome {
+        collected,
+        statistics: sim.statistics(),
+        times: sim.token_times().iter().map(|t| t.summary()).collect(),
+        times_by_kind: (sim.token_times_by_kind().iter())
+            .map(|times| times.iter().map(|t| t.summary()).collect())
+            .collect(),
     }
 }
 
@@ -295,6 +367,25 @@ mod tests {
         nets[1].transitions[0].delay = Delay::Constant { value: 0.0 };
         let wrong = series(nets).run(&registry, 2, &done, &|| false);
         assert!(matches!(wrong, Err(SeriesError::Run(1, _))), "{wrong:?}");
+    }
+
+    #[test]
+    fn a_run_is_followed_part_by_part() {
+        let registry = ArcKindRegistry::with_builtins();
+        let mut series = series(vec![queue(0.5)]);
+        series.warmup = 0.0;
+        let done = AtomicUsize::new(0);
+        let whole = series.run(&registry, 3, &done, &|| false).unwrap();
+        let tell = |run: &RunOutcome| (run.statistics.period, run.times[0], run.statistics.clone());
+        let parts = (series.follow(8, &registry, 3, &done, &|| false, &tell)).unwrap();
+        assert_eq!((parts.len(), parts[0].len()), (1, 12));
+        for (parts, whole) in parts[0].iter().zip(&whole[0]) {
+            let ends: Vec<f64> = parts.iter().map(|p| p.0).collect();
+            assert_eq!(ends[..2], [500.0, 1000.0]);
+            // Stopping on the way changes nothing.
+            assert_eq!(parts[7].1, whole.times[0]);
+            assert_eq!(parts[7].2.transitions, whole.statistics.transitions);
+        }
     }
 
     #[test]

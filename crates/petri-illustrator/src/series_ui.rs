@@ -1,42 +1,46 @@
-//! The window of a series of runs: a parameter of the model goes through values, the net runs
+//! The window of a series of runs: parameters of the model go through values, the net runs
 //! several times with each, and the results are shown with their errors in a table and a chart.
 
 mod columns;
 mod job;
 mod measure;
 mod results;
+mod search;
+mod settings;
+mod settling;
 
-pub(crate) use job::{nets, threads, values};
+pub(crate) use job::{named, threads};
 pub(crate) use measure::{Kind, Of, Quantity};
+pub(crate) use results::Results;
+pub(crate) use search::{Axis, Failed, Goal, MOST_AXES, Progress, Search, values};
 
 use crate::app::{App, Mode};
 use crate::i18n::{tr, trf};
 use crate::token_times_ui::Distribution;
-use crate::tools_ui::{dropdown, field, number, quiet_button};
+use crate::tools_ui::{dropdown, field, quiet_button};
 use columns::next_quantity;
 use eframe::egui::{self, RichText, Vec2};
 use job::Job;
-use petri_core::Net;
-use petri_sim::{Series, SeriesError};
-pub(crate) use results::Results;
-
-/// The most values of the parameter.
-const MOST_VALUES: usize = 200;
+use search::{MOST_POINTS, MOST_RUNS};
+use settings::Wanted;
+use settling::Settled;
 
 /// The settings of a series and its results.
 #[derive(Debug)]
 pub(crate) struct SeriesWindow {
     pub(crate) open: bool,
-    parameter: Option<String>,
-    from: f64,
-    to: f64,
-    step: f64,
+    axes: Vec<Axis>,
     runs: u32,
     columns: Vec<Quantity>,
+    wanted: Wanted,
     /// Which of the columns the chart is of.
     shown: usize,
-    job: Option<(Job, Results)>,
+    /// Which map, with three parameters; the one with the best point if none is chosen.
+    slice: Option<usize>,
+    job: Option<Job<Results>>,
     results: Option<Results>,
+    settling: Option<Job<Settled>>,
+    settled: Option<Settled>,
     problem: Option<String>,
 }
 
@@ -44,100 +48,41 @@ impl Default for SeriesWindow {
     fn default() -> Self {
         Self {
             open: false,
-            parameter: None,
-            from: 1.0,
-            to: 2.0,
-            step: 0.25,
+            axes: Vec::new(),
             runs: 10,
             columns: Vec::new(),
+            wanted: Wanted::default(),
             shown: 0,
+            slice: None,
             job: None,
             results: None,
+            settling: None,
+            settled: None,
             problem: None,
         }
     }
 }
 
+/// What the user asked for in the results.
+#[derive(Default)]
+struct Asked {
+    saved: Option<Result<std::path::PathBuf, String>>,
+    distribution: Option<Distribution>,
+}
+
 impl SeriesWindow {
-    /// Chooses the parameter to change, from its value now to twice that.
-    fn choose(&mut self, net: &Net, name: &str) {
-        self.parameter = Some(name.to_owned());
-        let value = net.symbol(name).map_or(0.0, |s| s.value);
-        let size = if value == 0.0 { 1.0 } else { value };
-        (self.from, self.to) = (value, value + size);
-        self.step = size / 5.0;
-        // Of whole numbers, such as machines, whole steps.
-        if value.fract() == 0.0 && value != 0.0 {
-            self.step = self.step.abs().ceil();
-        }
+    fn goal(&self) -> Option<Goal> {
+        let quantity = *self.columns.get(self.wanted.column)?;
+        (!self.axes.is_empty()).then_some(Goal {
+            quantity,
+            greatest: self.wanted.greatest?,
+            rounds: self.wanted.rounds,
+            runs: self.wanted.runs,
+        })
     }
 
-    fn settings(&mut self, ui: &mut egui::Ui, net: &Net) {
-        ui.horizontal(|ui| {
-            ui.label(tr("Parameter")).on_hover_text(tr(
-                "A parameter of the model that nodes and arcs are bound to. Without one the net \
-                 runs as it is",
-            ));
-            let name = self.parameter.as_deref().unwrap_or(tr("none")).to_owned();
-            let mut chosen = None;
-            field(ui, |ui| {
-                dropdown("series-parameter")
-                    .selected_text(name)
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(self.parameter.is_none(), tr("none"))
-                            .clicked()
-                        {
-                            self.parameter = None;
-                        }
-                        for symbol in &net.symbols {
-                            let now = self.parameter.as_ref() == Some(&symbol.name);
-                            if ui.selectable_label(now, &symbol.name).clicked() {
-                                chosen = Some(symbol.name.clone());
-                            }
-                        }
-                    });
-            });
-            if let Some(name) = chosen {
-                self.choose(net, &name);
-            }
-            if self.parameter.is_some() {
-                for (label, value) in [
-                    (tr("from"), &mut self.from),
-                    (tr("to"), &mut self.to),
-                    (tr("step"), &mut self.step),
-                ] {
-                    ui.label(label);
-                    number(ui, egui::DragValue::new(value).speed(0.05).max_decimals(6));
-                }
-            }
-        });
-        if net.symbols.is_empty() {
-            ui.weak(tr(
-                "To compare values, add a parameter of the model in Edit mode and bind a delay, \
-                 tokens or another field to it.",
-            ));
-        }
-        ui.horizontal(|ui| {
-            ui.label(tr("Runs of each")).on_hover_text(tr(
-                "Each with a seed of its own, the same ones for every value. More runs, smaller \
-                 errors: four times as many halve them",
-            ));
-            number(
-                ui,
-                egui::DragValue::new(&mut self.runs)
-                    .speed(0.1)
-                    .range(1..=1000),
-            );
-        });
-    }
-
-    fn sought(&self) -> Vec<f64> {
-        if self.parameter.is_some() {
-            values(self.from, self.to, self.step, MOST_VALUES)
-        } else {
-            vec![0.0]
-        }
+    fn names(&self) -> Vec<String> {
+        self.axes.iter().map(|a| a.name.clone()).collect()
     }
 
     /// The results shown.
@@ -145,64 +90,160 @@ impl SeriesWindow {
         self.results.as_ref()
     }
 
-    /// Takes the results of the runs that are over; whether there are new ones.
+    /// Takes what is ready; whether there are new results.
     fn receive(&mut self) -> bool {
-        let Some(outcome) = self.job.as_ref().and_then(|(job, _)| job.outcome()) else {
-            return false;
-        };
-        let Some((_, mut results)) = self.job.take() else {
-            return false;
-        };
-        let problem = |i: usize, e: &dyn std::fmt::Display| {
-            let value = results.values.get(i).copied().unwrap_or(0.0);
-            job::problem(results.parameter.as_deref(), value, &e)
-        };
-        match outcome {
-            Ok(outcomes) => {
-                results.outcomes = outcomes;
-                self.results = Some(results);
-                return true;
-            }
-            Err(SeriesError::Stopped) => {}
-            Err(SeriesError::Run(i, e)) => self.problem = Some(problem(i, &e)),
-            Err(SeriesError::TooLong(i)) => {
-                self.problem = Some(problem(i, &tr("the run takes too many steps")));
+        if let Some(outcome) = self.settling.as_ref().and_then(Job::outcome) {
+            self.settling = None;
+            match outcome {
+                Ok(settled) => self.settled = Some(settled),
+                Err(e) => self.problem = job::problem(&self.names(), &e),
             }
         }
-        false
+        let Some(outcome) = self.job.as_ref().and_then(Job::outcome) else {
+            return false;
+        };
+        self.job = None;
+        match outcome {
+            Ok(results) => {
+                self.results = Some(results);
+                self.slice = None;
+                true
+            }
+            Err(e) => {
+                self.problem = job::problem(&self.names(), &e);
+                false
+            }
+        }
+    }
+
+    /// How far the runs are, with a button to stop them; whether there are any.
+    fn progress(&mut self, ui: &mut egui::Ui) -> bool {
+        let (part, round) = match (&self.job, &self.settling) {
+            (Some(job), _) => job.part(),
+            (None, Some(job)) => job.part(),
+            (None, None) => return false,
+        };
+        ui.horizontal(|ui| {
+            if ui.button(tr("Stop")).clicked() {
+                (self.job, self.settling) = (None, None);
+            }
+            if round > 0 {
+                ui.label(trf!(
+                    "Look nearer {round} of {all}",
+                    round,
+                    all = self.wanted.rounds
+                ));
+            }
+            ui.add(egui::ProgressBar::new(part).show_percentage());
+        });
+        true
+    }
+
+    /// The chart, the table and what can be done with them.
+    fn results_ui(&mut self, ui: &mut egui::Ui) -> Asked {
+        let mut asked = Asked::default();
+        let Some(results) = &self.results else {
+            return asked;
+        };
+        let columns: Vec<Quantity> = (self.columns.iter().copied())
+            .filter(|c| c.exists(&results.net))
+            .collect();
+        if columns.is_empty() {
+            return asked;
+        }
+        self.shown = self.shown.min(columns.len() - 1);
+        if let Some(found) = results.found_text() {
+            ui.strong(found);
+        }
+        let slices = results.slices();
+        let mut slice = self.slice.unwrap_or_else(|| results.usual_slice());
+        if slices.len() > 1 {
+            let name = |i: usize| {
+                slices.get(i).map_or_else(String::new, |rest| {
+                    named(results.parameters.get(2..).unwrap_or_default(), rest)
+                })
+            };
+            field(ui, |ui| {
+                dropdown("series-slice")
+                    .height(360.0)
+                    .selected_text(name(slice))
+                    .show_ui(ui, |ui| {
+                        for i in 0..slices.len() {
+                            if ui.selectable_value(&mut slice, i, name(i)).clicked() {
+                                self.slice = Some(i);
+                            }
+                        }
+                    });
+            });
+        }
+        let chart = results.chart(&columns, self.shown, slice);
+        if let Some(chart) = &chart {
+            let height = if chart.cells.is_empty() { 280.0 } else { 340.0 };
+            chart.ui(ui, Vec2::new(ui.available_width().max(420.0), height));
+        }
+        ui.horizontal(|ui| {
+            if let Some(chart) = &chart
+                && quiet_button(ui, true, tr("Save the chart")).clicked()
+            {
+                asked.saved = chart.save(ui.ctx(), &results.net.name);
+            }
+            let column = columns[self.shown];
+            let hint = tr("The histogram of the times of all the runs, and the law that fits");
+            if column.kind.of() == Of::Way
+                && quiet_button(ui, true, tr("Distribution"))
+                    .on_hover_text(hint)
+                    .clicked()
+            {
+                let point = results.found.map_or(0, |f| f.best);
+                let of = Distribution::of_series(point, column.of, column.colour);
+                asked.distribution = Some(of);
+            }
+            if quiet_button(ui, true, tr("Save the table")).clicked() {
+                asked.saved = results.save(&columns);
+            }
+        });
+        results.table(ui, &columns, &mut self.shown);
+        let about = tr(
+            "± is half the interval that covers the true mean with a probability of 95 %, by the \
+             difference between the runs.",
+        );
+        ui.label(RichText::new(about).weak().small());
+        asked
     }
 }
 
 impl App {
     /// Starts the runs that the window asks for.
     fn start_series(&mut self) {
-        let net = self.document();
-        let values = self.series.sought();
-        let parameter = self.series.parameter.clone();
-        self.series.problem = None;
-        let name = parameter.clone().unwrap_or_default();
-        match nets(&net, &name, &values, &self.registry) {
-            Err((value, e)) => {
-                self.series.problem = Some(job::problem(parameter.as_deref(), value, &e));
-            }
-            Ok(nets) => {
-                let series = Series {
-                    nets,
-                    runs: self.series.runs,
-                    seed: self.sim.seed,
-                    end: self.sim.end,
-                    warmup: self.sim.warmup,
-                    most_steps: u64::MAX,
-                };
-                let results = Results {
-                    net,
-                    parameter,
-                    values,
-                    outcomes: Vec::new(),
-                };
-                self.series.job = Some((Job::start(series), results));
-            }
+        let series = &mut self.series;
+        series.problem = None;
+        let points = series.grid_size();
+        if points > MOST_POINTS || points * series.runs as usize > MOST_RUNS {
+            series.problem = Some(trf!(
+                "Too many runs: at most {points} choices of the values and {runs} runs in all",
+                points = MOST_POINTS,
+                runs = MOST_RUNS
+            ));
+            return;
         }
+        let search = Search {
+            names: self.series.names(),
+            values: self.series.axes.iter().map(Axis::values).collect(),
+            goal: self.series.goal(),
+            runs: self.series.runs,
+            seed: self.sim.seed,
+            end: self.sim.end,
+            warmup: self.sim.warmup,
+            most_steps: u64::MAX,
+            net: self.document(),
+        };
+        if let Err(e) = search.check(&self.registry) {
+            self.series.problem = job::problem(&search.names, &e);
+            return;
+        }
+        self.series.job = Some(Job::start(move |registry, progress, stopped| {
+            search.run(registry, progress, stopped)
+        }));
     }
 
     /// The button that opens the window, in the panel of the Simulation mode.
@@ -227,19 +268,18 @@ impl App {
         if self.series.receive()
             && let Some(shown) = self.distribution.as_mut().filter(|d| d.series.is_some())
         {
+            // The points are others now.
+            shown.series = Some(0);
             shown.forget();
         }
         if !self.series.open || self.mode != Mode::Simulate {
             return;
         }
-        if self.series.job.is_some() {
+        if self.series.job.is_some() || self.series.settling.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if (self.series.parameter.as_ref()).is_some_and(|name| self.net.symbol(name).is_none()) {
-            self.series.parameter = None;
-        }
         let mut open = true;
-        let (mut start, mut saved, mut distribution) = (false, None, None);
+        let mut asked = Asked::default();
         egui::Window::new(tr("Series of runs"))
             .id(egui::Id::unique("series-of-runs"))
             .open(&mut open)
@@ -253,91 +293,55 @@ impl App {
                     .max_height(most)
                     .min_scrolled_height(most)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        let series = &mut self.series;
-                        series.settings(ui, &self.net);
-                        ui.horizontal(|ui| self.sim.fields(ui));
-                        ui.add_space(4.0);
-                        series.choose_columns(ui, &mut self.net);
-                        ui.separator();
-                        let values = series.sought();
-                        if let Some((job, _)) = &series.job {
-                            let mut stop = false;
-                            ui.horizontal(|ui| {
-                                stop = ui.button(tr("Stop")).clicked();
-                                ui.add(egui::ProgressBar::new(job.part()).show_percentage());
-                            });
-                            if stop {
-                                series.job = None;
-                            }
-                        } else {
-                            ui.horizontal(|ui| {
-                                start = ui.button(tr("Run")).clicked();
-                                ui.weak(trf!(
-                                    "Runs in all: {all}",
-                                    all = values.len() * series.runs as usize
-                                ));
-                            });
-                        }
-                        if let Some(problem) = &series.problem {
-                            ui.colored_label(ui.visuals().error_fg_color, problem);
-                        }
-                        let Some(results) = &series.results else {
-                            return;
-                        };
-                        let columns: Vec<Quantity> = (series.columns.iter().copied())
-                            .filter(|c| c.exists(&results.net))
-                            .collect();
-                        if columns.is_empty() {
-                            return;
-                        }
-                        series.shown = series.shown.min(columns.len() - 1);
-                        let chart = (results.chart(&columns, series.shown))
-                            .filter(|_| results.values.len() > 1);
-                        if let Some(chart) = &chart {
-                            chart.ui(ui, Vec2::new(ui.available_width().max(420.0), 280.0));
-                        }
-                        ui.horizontal(|ui| {
-                            if let Some(chart) = &chart
-                                && quiet_button(ui, true, tr("Save the chart")).clicked()
-                            {
-                                saved = chart.save(ctx, &results.net.name);
-                            }
-                            let column = columns[series.shown];
-                            if column.kind.of() == Of::Way
-                        && quiet_button(ui, true, tr("Distribution"))
-                            .on_hover_text(tr(
-                                "The histogram of the times of all the runs, and the law that fits",
-                            ))
-                            .clicked()
-                    {
-                        distribution = Some(Distribution::of_series(0, column.of, column.colour));
-                    }
-                            if quiet_button(ui, true, tr("Save the table")).clicked() {
-                                saved = results.save(&columns);
-                            }
-                        });
-                        results.table(ui, &columns, &mut series.shown);
-                        ui.label(
-                    RichText::new(tr(
-                        "± is half the interval that covers the true mean with a probability of \
-                         95 %, by the difference between the runs.",
-                    ))
-                    .weak()
-                    .small(),
-                );
-                    });
+                    .show(ui, |ui| asked = self.series_contents(ui));
             });
-        if distribution.is_some() {
-            self.distribution = distribution;
+        if asked.distribution.is_some() {
+            self.distribution = asked.distribution;
+        }
+        if let Some(result) = asked.saved {
+            self.say_saved(result);
+        }
+        self.series.open = open;
+    }
+
+    fn series_contents(&mut self, ui: &mut egui::Ui) -> Asked {
+        self.series.settings(ui, &self.net);
+        let mut settle = false;
+        let busy = self.series.job.is_some() || self.series.settling.is_some();
+        ui.horizontal_wrapped(|ui| {
+            self.sim.fields(ui);
+            let can = !busy && !self.series.columns.is_empty();
+            settle = quiet_button(ui, can, tr("Find the warm-up"))
+                .on_hover_text(tr(
+                    "Follows the quantities below from the start, in many runs, and finds from \
+                     when on they no longer depend on it",
+                ))
+                .clicked();
+        });
+        ui.add_space(4.0);
+        self.series.choose_columns(ui, &mut self.net);
+        self.series.choose_wanted(ui, &self.net);
+        ui.separator();
+        let mut start = false;
+        if !self.series.progress(ui) {
+            ui.horizontal(|ui| {
+                start = ui.button(tr("Run")).clicked();
+                ui.weak(self.series.runs_text());
+            });
+        }
+        if let Some(problem) = &self.series.problem {
+            ui.colored_label(ui.visuals().error_fg_color, problem);
+        }
+        if let Some(warmup) = self.series.settled_ui(ui) {
+            self.sim.warmup = warmup;
         }
         if start {
             self.start_series();
         }
-        if let Some(result) = saved {
-            self.say_saved(result);
+        if settle {
+            self.start_settling();
         }
-        self.series.open = open;
+        self.series.results_ui(ui)
     }
 }
 

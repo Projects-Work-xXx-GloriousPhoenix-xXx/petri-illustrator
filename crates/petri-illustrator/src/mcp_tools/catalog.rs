@@ -198,7 +198,7 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "run_series",
             title: "Series of runs",
-            description: "Compares values of a model parameter (get_model `parameters` of the document; nodes and arcs are bound to it): runs the net `runs` times with each value, on several processors, and returns for each value the places (mean_tokens, max_tokens, empty: the share of time with no tokens), transitions (busy, firings, interrupted) and token_times (mean, sd, least, most), in a net with coloured tokens also `by_colour`, each as {mean, error, sd}: mean ± error covers the true mean with a probability of 95 %. The seeds are the same for every value. The net itself is not changed. Without `parameter` it runs the net as it is, for its errors. For questions such as how the queue grows with the load, or how many servers are enough. Differences smaller than the errors say nothing: give more runs or a longer time.",
+            description: "Compares values of a model parameter (get_model `parameters` of the document; nodes and arcs are bound to it): runs the net `runs` times with each value, on several processors, and returns for each value the places (mean_tokens, max_tokens, empty: the share of time with no tokens), transitions (busy, firings, interrupted) and token_times (mean, sd, least, most), in a net with coloured tokens also `by_colour`, each as {mean, error, sd}: mean ± error covers the true mean with a probability of 95 %. The seeds are the same for every value. The net itself is not changed. Up to 3 `parameters` go through every combination of their values. With `find` it looks for the values with which a quantity is the least or the greatest: after the grid it runs around the best points again, with steps half as long (`rounds` times; parameters that count something keep whole values) and more runs; `found` tells the best values, how many points near them the runs do not tell from it (`not_told_from_it`), and whether it is `at_the_end_of_the_values`, where the true one may lie beyond them. Without a parameter it runs the net as it is, for its errors. For questions such as how the queue grows with the load, or how many servers are enough. Differences smaller than the errors say nothing: give more runs or a longer time.",
             schema: || {
                 json!({
                     "type": "object",
@@ -208,6 +208,34 @@ pub(super) fn tools() -> Vec<Tool> {
                         "from": { "type": "number" },
                         "to": { "type": "number" },
                         "step": { "type": "number" },
+                        "parameters": {
+                            "type": "array",
+                            "maxItems": 3,
+                            "description": "Several, in place of `parameter`; at most 100 combinations of their values.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": { "type": "string" },
+                                    "values": { "type": "array", "items": { "type": "number" } },
+                                    "from": { "type": "number" },
+                                    "to": { "type": "number" },
+                                    "step": { "type": "number" },
+                                },
+                                "required": ["name"],
+                            },
+                        },
+                        "find": {
+                            "type": "object",
+                            "properties": {
+                                "extreme": { "type": "string", "enum": ["least", "greatest"] },
+                                "quantity": { "type": "string", "enum": ["mean_tokens", "max_tokens", "empty", "busy", "firings", "interrupted", "time", "time_sd", "time_least", "time_most"], "description": "The first three of a place, then of a transition, the times of a token time of the net." },
+                                "of": { "type": "string", "description": "The id or name of the place or transition, or the name of the token time (none if there is only one)." },
+                                "colour": { "type": "string" },
+                                "rounds": { "type": "integer", "minimum": 0, "maximum": 8, "default": 2 },
+                                "runs": { "type": "integer", "minimum": 2, "maximum": 1000, "default": 40, "description": "Of each point near the best ones." },
+                            },
+                            "required": ["extreme", "quantity"],
+                        },
                         "time": { "type": "number", "exclusiveMinimum": 0 },
                         "warmup": { "type": "number", "minimum": 0, "default": 0 },
                         "seed": { "type": "integer", "minimum": 0, "default": 1 },
