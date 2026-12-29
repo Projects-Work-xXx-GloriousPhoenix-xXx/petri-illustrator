@@ -342,3 +342,24 @@ fn an_invalid_delay_is_refused() {
         Err(SimError::Net(Error::InvalidDelay(_)))
     ));
 }
+
+/// Also if the last thing before it is the end of a firing after which nothing starts.
+#[test]
+fn a_run_stops_at_the_time_asked_for() {
+    let registry = ArcKindRegistry::with_builtins();
+    let mut net = Net::new("");
+    let p = net.add_place("", 2);
+    let done = net.add_place("", 0);
+    for value in [2.0, 9.0] {
+        let t = net.add_transition("", 0);
+        net.transitions[t.0 as usize].delay = Delay::Constant { value };
+        net.transitions[t.0 as usize].channels = Some(1);
+        net.add_input(p, t, 1, "standard");
+        net.add_output(t, done, 1);
+    }
+    let mut sim = Simulation::new(&net, &registry, 1).unwrap();
+    for end in [2.0, 3.0, 5.0] {
+        sim.run_until(end, &registry).unwrap();
+        assert_eq!(sim.time().to_bits(), end.to_bits());
+    }
+}

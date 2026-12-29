@@ -259,6 +259,7 @@ impl Simulation {
         max_steps: u64,
     ) -> Result<bool, SimError> {
         for _ in 0..max_steps {
+            self.ended_all();
             if self.phase == Phase::Starting
                 && self.candidates(registry)?.is_empty()
                 && self.next_time().is_none_or(|n| n > end)
@@ -310,6 +311,7 @@ impl Simulation {
             return Ok(Sought::Found);
         }
         for _ in 0..max_steps {
+            self.ended_all();
             if self.phase == Phase::Starting && self.candidates(registry)?.is_empty() {
                 // Nothing more happens before `next`.
                 let next = self.next_time().unwrap_or(f64::INFINITY);
@@ -332,6 +334,14 @@ impl Simulation {
             }
         }
         Ok(Sought::More)
+    }
+
+    /// Goes on to starting firings if all those due now have ended: a step would do so only while
+    /// moving the clock on, past the end of a run that is asked for.
+    fn ended_all(&mut self) {
+        if self.phase == Phase::Ending && self.due == 0 {
+            self.phase = Phase::Starting;
+        }
     }
 
     /// Does the next single thing: starts one firing, or ends one, moving the clock on when
