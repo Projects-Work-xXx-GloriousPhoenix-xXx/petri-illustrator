@@ -180,7 +180,34 @@ pub struct Arc {
     pub order: i32,
 }
 
+/// The kind of an arc of a net written out by colours that takes from the place of all colours
+/// together as many tokens as the arc before it took from the place of one.
+pub(super) const SAME: &str = "as the one before";
+
 impl Arc {
+    /// Whether it takes tokens when its transition fires, and not only reads the place.
+    #[must_use]
+    pub fn takes_tokens(&self) -> bool {
+        self.direction == Direction::Input && (self.kind == "standard" || self.is_all())
+    }
+
+    /// Whether it takes all tokens of its place, or puts as many as were taken so.
+    #[must_use]
+    pub fn is_all(&self) -> bool {
+        self.kind == crate::All::ID
+    }
+
+    /// How many tokens an output arc puts, if `all` tokens were taken by the arcs that take all.
+    #[must_use]
+    pub fn puts(&self, all: u64) -> u64 {
+        let weight = u64::try_from(self.weight).unwrap_or(0);
+        if self.is_all() {
+            weight.saturating_mul(all)
+        } else {
+            weight
+        }
+    }
+
     /// Its weight: that of the plain tokens or of those of any colour, or if it is about tokens of
     /// one colour only, theirs.
     pub fn only_weight(&mut self) -> &mut i64 {

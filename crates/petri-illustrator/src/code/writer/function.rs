@@ -204,8 +204,12 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                         writeln!(body, "    net.add_output({name}, {place}, {weight});")
                     }
                 };
-                if !arc.colours.is_empty() {
+                let puts_all = arc.direction == Direction::Output && arc.is_all();
+                if puts_all || !arc.colours.is_empty() {
                     body += "    if let Some(arc) = net.arcs.last_mut() {\n";
+                    if puts_all {
+                        let _ = writeln!(body, "        arc.kind = {:?}.to_owned();", arc.kind);
+                    }
                     if arc.colours.any {
                         body += "        arc.colours.any = true;\n";
                     }

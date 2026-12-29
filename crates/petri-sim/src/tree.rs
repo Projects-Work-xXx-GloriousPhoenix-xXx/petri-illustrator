@@ -5,7 +5,7 @@
 //! asked for (see [`ReachabilityTree::open`]), since it may have no end.
 //!
 //! - A marking that is in the tree already is not followed again: its node says which one it is.
-//! - Without inhibitor arcs and priorities, a place that can get any number of tokens gets
+//! - Without inhibitor arcs, arcs of all tokens and priorities, a place that can get any number of tokens gets
 //!   [`OMEGA`] of them (Karp and Miller), and the tree is finite. With them that rule does not
 //!   hold, so the markings are written out one by one.
 //! - The copies of a counted object are alike unless they have values or links of their own: markings that differ only in which copy is which
@@ -313,7 +313,7 @@ impl ReachabilityTree {
             return Ok(());
         }
         let mut once: HashMap<usize, u64> = HashMap::new();
-        for (place, n) in self.net.take(self.inputs(t), &mut left.clone(), r)? {
+        for (place, n) in self.net.take(self.inputs(t), &mut left.clone(), r)?.tokens {
             *once.entry(place.0 as usize).or_default() += n;
         }
         let without = |times: u64| {
@@ -345,9 +345,9 @@ impl ReachabilityTree {
     fn fire(&self, t: usize, tokens: &[u64], r: &ArcKindRegistry) -> Result<Vec<u64>, Error> {
         let plenty = |&n: &u64| if n == OMEGA { PLENTY } else { n };
         let mut marking = Marking::new(tokens.iter().map(plenty).collect());
-        self.net.take(self.inputs(t), &mut marking, r)?;
+        let taken = self.net.take(self.inputs(t), &mut marking, r)?;
         let outputs = self.arcs[t].1.iter().map(|&i| &self.net.arcs[i]);
-        self.net.put(outputs, &mut marking)?;
+        self.net.put(outputs, &mut marking, taken.all)?;
         let after = marking.as_slice().iter().zip(tokens);
         Ok(after
             .map(|(&n, &before)| if before == OMEGA { OMEGA } else { n })

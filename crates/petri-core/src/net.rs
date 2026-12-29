@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 pub use arc::{Arc, ArcBends, ArcEnds, ArcLook, Direction};
 pub use colours::{ArcColours, ColourValues, TokenColour, Unfolded};
 pub use crossing::{CrossingLook, CrossingStyle, LineId};
+pub use firing::Taken;
 pub use marking::Marking;
 pub use node::{Delay, Place, PlaceId, Transition, TransitionId};
 pub use object::{ObjectId, Parameter, ParameterTarget, ParameterValue, PetriObject, Template};
@@ -340,13 +341,15 @@ impl Net {
             .ok_or(Error::UnknownTransition(id))
     }
 
-    fn inputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
+    /// The input arcs of `t`, in the order of the net.
+    pub fn inputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
         self.arcs
             .iter()
             .filter(move |a| a.transition == t && a.direction == Direction::Input)
     }
 
-    fn outputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
+    /// The output arcs of `t`, in the order of the net.
+    pub fn outputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
         self.arcs
             .iter()
             .filter(move |a| a.transition == t && a.direction == Direction::Output)

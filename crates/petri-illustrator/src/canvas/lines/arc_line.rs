@@ -6,7 +6,7 @@ use crate::geometry;
 use crate::links::Hopped;
 use eframe::egui;
 use eframe::egui::{Align2, Color32, FontId, Pos2, Shape, Stroke, Vec2};
-use petri_core::{Arc, Direction};
+use petri_core::{All, Arc};
 
 /// The arcs of `line` over the lines it crosses, solid on a dashed line too; `points` are its
 /// points on the screen.
@@ -30,10 +30,7 @@ pub(super) fn draw_arc(
     stroke: Stroke,
     palette: &Palette,
 ) {
-    let kind = match arc.direction {
-        Direction::Input => arc.kind.as_str(),
-        Direction::Output => "standard",
-    };
+    let kind = arc.kind.as_str();
     let points: Vec<Pos2> = line.points.iter().map(|&p| tf.to_screen(p)).collect();
     draw_hops(painter, line, &points, stroke);
     let dir = path.end_direction;
@@ -91,7 +88,7 @@ pub(super) fn circle_radius(weight: i64) -> f32 {
 ///
 /// standard – solid, filled arrowhead; inhibitor – solid, small open circle;
 /// information – dashed, filled arrowhead; hold – dashed, two open chevrons;
-/// dynamic-priority – dash-dot, open arrowhead, the signed weight in a circle in the middle
+/// all – solid, two filled arrowheads; dynamic-priority – dash-dot, open arrowhead, the signed weight in a circle in the middle
 /// (`+` and `−` for ±1).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_arc_line(
@@ -112,9 +109,11 @@ pub(crate) fn draw_arc_line(
     let head = 10.0 * scale;
     let wing = 4.5 * scale;
     let base = tip - dir * head;
-    let filled_head = |painter: &egui::Painter| {
+    // A filled one.
+    let filled_head = |painter: &egui::Painter, at: Pos2| {
+        let back = at - dir * head;
         painter.add(Shape::convex_polygon(
-            vec![tip, base + normal * wing, base - normal * wing],
+            vec![at, back + normal * wing, back - normal * wing],
             stroke.color,
             Stroke::NONE,
         ));
@@ -147,12 +146,18 @@ pub(crate) fn draw_arc_line(
         "information" => {
             set_end(&mut points, base);
             dashed(painter, &points);
-            filled_head(painter);
+            filled_head(painter, tip);
         }
         "hold" => {
             dashed(painter, &points);
             chevron(painter, tip);
             chevron(painter, tip - dir * 6.0 * scale);
+        }
+        All::ID => {
+            set_end(&mut points, base - dir * head * 0.8);
+            painter.line(points, stroke);
+            filled_head(painter, tip);
+            filled_head(painter, tip - dir * head * 0.8);
         }
         "dynamic-priority" => {
             painter.extend(Shape::dashed_line_with_offset(
@@ -187,7 +192,7 @@ pub(crate) fn draw_arc_line(
         other => {
             set_end(&mut points, base);
             painter.line(points, stroke);
-            filled_head(painter);
+            filled_head(painter, tip);
             return other == "standard";
         }
     }

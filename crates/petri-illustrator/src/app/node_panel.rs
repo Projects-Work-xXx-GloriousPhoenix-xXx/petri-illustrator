@@ -291,6 +291,7 @@ impl App {
                     .to_owned();
                 let kinds: Vec<&'static str> = self.registry.ids().collect();
                 let names = self.symbol_names();
+                let may_put_all = diagram::may_put_all(&self.net, self.net.arcs[index].transition);
                 let signed = self.net.arcs[index].direction == Direction::Input
                     && self
                         .registry
@@ -379,18 +380,29 @@ impl App {
                             });
                         }
                         Direction::Output => {
-                            ui.add_enabled_ui(false, |ui| {
+                            ui.add_enabled_ui(may_put_all || arc.is_all(), |ui| {
                                 crate::tools_ui::field(ui, |ui| {
                                     crate::tools_ui::dropdown("selected-arc-kind")
-                                        .selected_text(crate::i18n::kind("standard"))
-                                        .show_ui(ui, |_| {});
+                                        .selected_text(crate::i18n::kind(&arc.kind))
+                                        .show_ui(ui, |ui| {
+                                            for kind in ["standard", petri_core::All::ID] {
+                                                if arc_kind_option(ui, arc.kind == kind, kind) {
+                                                    kind.clone_into(&mut arc.kind);
+                                                }
+                                            }
+                                        });
                                 });
                             })
                             .response
+                            .on_hover_text(tr(
+                                "An output arc puts tokens, so it is standard, or of all tokens \
+                                 if its transition takes all tokens of a place: then it puts as \
+                                 many as were taken, times its weight.",
+                            ))
                             .on_disabled_hover_text(tr(
-                                "An output arc (transition → place) only puts tokens, so it is \
-                                 always standard. Inhibitor and dynamic-priority arcs read a \
-                                 place before firing: reverse the arc to choose its kind.",
+                                "An output arc puts tokens, so it is standard, or of all tokens \
+                                 if its transition takes all tokens of a place: then it puts as \
+                                 many as were taken, times its weight.",
                             ));
                         }
                     }

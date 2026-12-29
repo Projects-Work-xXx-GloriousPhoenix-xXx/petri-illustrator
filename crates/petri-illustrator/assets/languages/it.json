@@ -302,7 +302,6 @@
     "Adds weight × tokens to the transition's priority; negative lowers it. Zero is skipped.": "Aggiunge peso × token alla priorità della transizione; negativo la abbassa. Lo zero si salta.",
     "Tokens needed (and, for a standard arc, taken).": "Token necessari (e, per un arco normale, prelevati).",
     "Kind": "Tipo",
-    "An output arc (transition → place) only puts tokens, so it is always standard. Inhibitor and dynamic-priority arcs read a place before firing: reverse the arc to choose its kind.": "Un arco in uscita (transizione → posto) deposita soltanto token, quindi è sempre normale. Gli archi inibitori e di priorità dinamica leggono un posto prima dello scatto: inverti l’arco per sceglierne il tipo.",
     "Reverse arc": "Inverti arco",
     "Turn place → transition into transition → place and back (R)": "Trasforma posto → transizione in transizione → posto e viceversa (R)",
     "Delete arc": "Elimina arco",
@@ -481,7 +480,6 @@
     "This end is the reference place itself: drag the other end of the line.": "Questo estremo è il posto di riferimento stesso: trascina l’altro estremo della linea.",
     "The line now goes to {name}.": "La linea ora va a {name}.",
     "A folded object's port links to places. Unfold the object to draw arcs.": "La porta di un oggetto compresso si lega ai posti. Espandi l’oggetto per disegnare archi.",
-    "Output arcs are always standard, so a standard arc was drawn.": "Gli archi in uscita sono sempre normali, quindi è stato disegnato un arco normale.",
     "The arc was there already: its weight is now {weight}.": "L’arco c’era già: il suo peso ora è {weight}.",
     "An arc joins a place and a transition.": "Un arco unisce un posto e una transizione.",
     "The input is connected to {name}.": "L’ingresso è collegato a {name}.",
@@ -768,7 +766,7 @@
     "Places, transitions, arcs": "Posti, transizioni, archi",
     "Pick a tool on the rail left of the canvas (or press its key) and click on empty space. An arc goes from a place to a transition or back. The selected item's properties are in the panel on the right: name, tokens, delay, priority, probability, channels, weight.": "Scegli uno strumento sulla barra a sinistra del disegno (o premi il suo tasto) e fai clic nel vuoto. Un arco va da un posto a una transizione o viceversa. Le proprietà dell’elemento selezionato sono nel pannello a destra: nome, token, ritardo, priorità, probabilità, canali, peso.",
     "Arc kinds": "Tipi di arco",
-    "Standard arcs take tokens; information arcs only read a place. The special kinds: inhibitor (fires only below the weight), hold (interrupts a firing when the place drops), dynamic priority (adds weight × tokens to the priority). Choose the kind in the Arc tool's corner or by holding A. Output arcs are always standard.": "Gli archi normali prelevano token; quelli informativi leggono soltanto un posto. I tipi speciali: inibitore (scatta solo sotto il peso), di mantenimento (interrompe uno scatto quando il posto scende sotto di esso), di priorità dinamica (aggiunge peso × token alla priorità). Scegli il tipo nell’angolo dello strumento Arco o tenendo premuto A. Gli archi in uscita sono sempre normali.",
+    "Standard arcs take tokens; information arcs only read a place. The special kinds: inhibitor (fires only below the weight), hold (interrupts a firing when the place drops), dynamic priority (adds weight × tokens to the priority). Choose the kind in the Arc tool's corner or by holding A. An arc of all tokens takes every token of its place; an output arc of that kind puts as many as were taken. Other output arcs are standard.": "Gli archi normali prelevano token; quelli informativi leggono soltanto un posto. I tipi speciali: inibitore (scatta solo sotto il peso), di mantenimento (interrompe uno scatto quando il posto scende sotto di esso), di priorità dinamica (aggiunge peso × token alla priorità). Scegli il tipo nell’angolo dello strumento Arco o tenendo premuto A. Un arco «tutti i token» preleva tutto ciò che è nel posto; un arco in uscita di questo tipo ne deposita altrettanti. Gli altri archi in uscita sono normali.",
     "Petri objects": "Oggetti di Petri",
     "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object. Many equal objects, say 200 cameras, are one object with that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with its own tokens and delays, sharing the places outside it. Copies may differ in parameters of a template and in the places they are connected to: Differences between copies in the panel is a table with a row for each. A place of the object marked Shared is one for all the copies, not one in each. A net drawn whole becomes objects by its repeats: select one part, Find repeats, and choose which of the same parts to make; they become instances of one template.": "Seleziona una rete finita (ogni transizione preleva e deposita token, ogni posto ha un arco) e premi Ctrl+G. Gli oggetti condividono solo posti: Usa in aggiunge un posto di riferimento, tratteggiato, che rappresenta un posto di un altro oggetto, e così fa una linea (strumento Arco) disegnata da un posto di un oggetto a un posto di un altro; dagli un nome proprio per chiamarlo diversamente nel suo oggetto. Molti oggetti uguali, per esempio 200 telecamere, sono un solo oggetto con quel Numero nel suo pannello: è disegnato con ×200, e un’esecuzione ne ha 200 copie, ciascuna con i propri token e ritardi, che condividono i posti esterni. Le copie possono differire nei parametri di un template e nei posti a cui sono collegate: Differenze tra le copie nel pannello è una tabella con una riga per ciascuna. Un posto dell’oggetto segnato come Condiviso è uno solo per tutte le copie, non uno in ciascuna. Una rete disegnata per intero diventa oggetti tramite le sue ripetizioni: seleziona una parte, Trova ripetizioni, e scegli quali delle parti uguali creare; diventano istanze di uno stesso template.",
     "The Templates panel makes a template of an object; its instances follow it, and parameters marked Per instance take values of each instance. The Library keeps templates for every net.": "Il pannello Template fa di un oggetto un template; le sue istanze lo seguono, e i parametri segnati Per istanza prendono i valori di ciascuna. La Libreria tiene template per ogni rete.",
@@ -836,14 +834,17 @@
     "For a colour without values of its own, and for plain tokens, those above hold.": "Per un colore senza valori propri e per i token semplici valgono quelli sopra.",
     "Fired {name} with tokens: {colour}.": "È scattata {name} con i token: {colour}.",
     "Language": "Lingua",
-    "This computer has no font with the characters of this language": "Questo computer non ha un carattere con i segni di questa lingua"
+    "This computer has no font with the characters of this language": "Questo computer non ha un carattere con i segni di questa lingua",
+    "An output arc is standard, or of all tokens if its transition takes all tokens of a place, so a standard arc was drawn.": "Un arco in uscita è normale, o «tutti i token» se la sua transizione preleva tutti i token di un posto, quindi è stato disegnato un arco normale.",
+    "An output arc puts tokens, so it is standard, or of all tokens if its transition takes all tokens of a place: then it puts as many as were taken, times its weight.": "Un arco in uscita deposita token, quindi è normale, o «tutti i token» se la sua transizione preleva tutti i token di un posto: allora ne deposita quanti ne sono stati prelevati, per il suo peso."
   },
   "kinds": {
     "standard": "normale",
     "information": "informativo",
     "inhibitor": "inibitore",
     "hold": "mantenimento",
-    "dynamic-priority": "priorità dinamica"
+    "dynamic-priority": "priorità dinamica",
+    "all": "tutti i token"
   },
   "problems": [
     ["not a file of a template library", "non è un file di libreria di template"],
@@ -855,7 +856,7 @@
     ["unknown place {}", "posto sconosciuto {}"],
     ["unknown transition {}", "transizione sconosciuta {}"],
     ["unknown arc kind `{}`", "tipo di arco sconosciuto `{}`"],
-    ["output arcs must be standard, found `{}`", "gli archi in uscita devono essere normali, trovato `{}`"],
+    ["output arcs must be standard or of all tokens, found `{}`", "gli archi in uscita devono essere normali o «tutti i token», trovato `{}`"],
     ["transition {} is not enabled", "la transizione {} non è abilitata"],
     ["transition {} has an invalid delay", "la transizione {} ha un ritardo non valido"],
     ["transition {} has no channels", "la transizione {} non ha canali"],
@@ -899,6 +900,7 @@
     ["port {} is taken ({}); another Petri Illustrator window may be serving", "la porta {} è occupata ({}); forse la usa un’altra finestra di Petri Illustrator"],
     ["no colour of tokens named `{}`", "nessun colore di token di nome `{}`"],
     ["the colour of tokens `{}` has an empty or repeated name", "il colore di token `{}` ha un nome vuoto o ripetuto"],
-    ["transition {} puts tokens of any colour but takes none of any colour", "la transizione {} deposita token di qualsiasi colore ma non ne preleva di tali"]
+    ["transition {} puts tokens of any colour but takes none of any colour", "la transizione {} deposita token di qualsiasi colore ma non ne preleva di tali"],
+    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "la transizione {} deposita tanti token quanti ne ha prelevati, ma nessuno dei suoi archi preleva tutti i token"]
   ]
 }

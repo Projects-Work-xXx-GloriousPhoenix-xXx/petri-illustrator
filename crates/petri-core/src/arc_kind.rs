@@ -27,7 +27,7 @@ pub trait ArcKind: fmt::Debug + Send + Sync {
         false
     }
 
-    /// Whether more tokens never forbid a firing that fewer allow. If all arcs of a net are so, it
+    /// Whether more tokens never forbid a firing that fewer allow, nor are lost by it. If all arcs of a net are so, it
     /// can be told which of its places have no bounds.
     fn monotone(&self) -> bool {
         true
@@ -140,6 +140,35 @@ impl ArcKind for Hold {
     }
 }
 
+/// An arc of all tokens: the transition may fire while the place holds at least `weight` tokens, and
+/// takes every one of them. An output arc of this kind puts as many as were taken, times its weight.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct All;
+
+impl All {
+    /// Its id, which output arcs may have too.
+    pub const ID: &'static str = "all";
+}
+
+impl ArcKind for All {
+    fn id(&self) -> &'static str {
+        Self::ID
+    }
+
+    fn enables(&self, weight: i64, tokens: u64) -> bool {
+        tokens >= count(weight)
+    }
+
+    fn consumes(&self, _weight: i64, tokens: u64) -> u64 {
+        tokens
+    }
+
+    // More tokens never forbid a firing, but they do not stay after it either.
+    fn monotone(&self) -> bool {
+        false
+    }
+}
+
 /// Arc kinds known to a model, in the order they were registered.
 #[derive(Debug, Default)]
 pub struct ArcKindRegistry {
@@ -162,6 +191,7 @@ impl ArcKindRegistry {
         registry.register(Information);
         registry.register(Hold);
         registry.register(DynamicPriority);
+        registry.register(All);
         registry
     }
 
@@ -200,7 +230,8 @@ mod tests {
                 "inhibitor",
                 "information",
                 "hold",
-                "dynamic-priority"
+                "dynamic-priority",
+                "all"
             ]
         );
     }

@@ -1,11 +1,11 @@
 //! Whether a net may run, and the firing of its transitions.
 
-use super::arc::{Arc, Direction};
+use super::arc::{Arc, Direction, SAME};
 use super::marking::Marking;
 use super::node::{PlaceId, TransitionId};
 use super::object::{ObjectId, ParameterValue};
 use super::{Net, index};
-use crate::{ArcKindRegistry, Element, Error};
+use crate::{ArcKind, ArcKindRegistry, Element, Error};
 
 impl Net {
     /// Checks that every arc points at existing nodes and names a registered kind, and that
@@ -84,7 +84,12 @@ impl Net {
                 return Err(Error::UnknownArcKind(arc.kind.clone()));
             };
             if arc.direction == Direction::Output && arc.kind != "standard" {
-                return Err(Error::NonStandardOutputArc(arc.kind.clone()));
+                if !arc.is_all() {
+                    return Err(Error::NonStandardOutputArc(arc.kind.clone()));
+                }
+                if !self.inputs(arc.transition).any(Arc::is_all) {
+                    return Err(Error::NothingTakenWhole(arc.transition));
+                }
             }
             let signed = arc.direction == Direction::Input && kind.signed_weight();
             // With tokens of single colours there may be no plain ones.
@@ -230,8 +235,8 @@ impl Net {
         if !self.is_enabled(t, marking, registry)? {
             return Err(Error::NotEnabled(t));
         }
-        self.take(self.inputs(t), marking, registry)?;
-        self.put(self.outputs(t), marking)
+        let taken = self.take(self.inputs(t), marking, registry)?;
+        self.put(self.outputs(t), marking, taken.all)
     }
 
     /// The first half of a timed firing: takes the tokens of the input arcs of a transition that
@@ -245,22 +250,33 @@ impl Net {
         inputs: impl Iterator<Item = &'a Arc>,
         marking: &mut Marking,
         registry: &ArcKindRegistry,
-    ) -> Result<Vec<(PlaceId, u64)>, Error> {
-        let mut taken = Vec::new();
+    ) -> Result<Taken, Error> {
+        let mut taken = Taken::default();
+        let mut before = 0;
         for arc in inputs {
             let kind = kind_of(registry, arc)?;
             let place = self.resolve(arc.place);
             let slot = marking.slot(place)?;
-            let n = kind.consumes(arc.weight, *slot).min(*slot);
+            let n = if arc.kind == SAME {
+                before
+            } else {
+                kind.consumes(arc.weight, *slot)
+            }
+            .min(*slot);
+            before = n;
+            if arc.is_all() {
+                taken.all = taken.all.saturating_add(n);
+            }
             if n > 0 {
                 *slot -= n;
-                taken.push((place, n));
+                taken.tokens.push((place, n));
             }
         }
         Ok(taken)
     }
 
-    /// The second half of a timed firing: puts the tokens of the output arcs.
+    /// The second half of a timed firing: puts the tokens of the output arcs; `all` is
+    /// [`Taken::all`] of the first half.
     ///
     /// # Errors
     /// An unknown place.
@@ -268,12 +284,10 @@ impl Net {
         &self,
         outputs: impl Iterator<Item = &'a Arc>,
         marking: &mut Marking,
+        all: u64,
     ) -> Result<(), Error> {
         for arc in outputs {
-            marking.give(
-                self.resolve(arc.place),
-                u64::try_from(arc.weight).unwrap_or(0),
-            )?;
+            marking.give(self.resolve(arc.place), arc.puts(all))?;
         }
         Ok(())
     }
@@ -304,6 +318,15 @@ impl Net {
     }
 }
 
+/// The tokens a firing took.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Taken {
+    /// How many from which place, by the arcs that took any, in their order.
+    pub tokens: Vec<(PlaceId, u64)>,
+    /// How many of them were taken by the arcs that take all tokens of a place.
+    pub all: u64,
+}
+
 /// How many tokens of each place the arcs of one transition take. Asked at every step of a run:
 /// up to a few places it takes no memory of its own.
 #[derive(Default)]
@@ -331,7 +354,24 @@ impl Needed {
     }
 }
 
-fn kind_of<'r>(registry: &'r ArcKindRegistry, arc: &Arc) -> Result<&'r dyn crate::ArcKind, Error> {
+/// The kind [`SAME`]: how many tokens it takes is known where they are taken.
+#[derive(Debug)]
+struct Same;
+
+impl ArcKind for Same {
+    fn id(&self) -> &'static str {
+        SAME
+    }
+
+    fn enables(&self, _weight: i64, _tokens: u64) -> bool {
+        true
+    }
+}
+
+fn kind_of<'r>(registry: &'r ArcKindRegistry, arc: &Arc) -> Result<&'r dyn ArcKind, Error> {
+    if arc.kind == SAME {
+        return Ok(&Same);
+    }
     registry
         .get(&arc.kind)
         .ok_or_else(|| Error::UnknownArcKind(arc.kind.clone()))

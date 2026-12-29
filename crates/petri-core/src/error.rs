@@ -14,6 +14,9 @@ pub enum Error {
     UnknownArcKind(String),
     /// An output arc has a kind other than the standard one.
     NonStandardOutputArc(String),
+    /// An output arc puts as many tokens as were taken, but its transition has no arc that takes
+    /// all tokens of a place.
+    NothingTakenWhole(TransitionId),
     /// The transition is not enabled in the given marking.
     NotEnabled(TransitionId),
     /// An arc's weight is not allowed for its kind (zero, or negative where only positive
@@ -55,8 +58,16 @@ impl fmt::Display for Error {
             Self::UnknownTransition(id) => write!(f, "unknown transition {}", id.0),
             Self::UnknownArcKind(kind) => write!(f, "unknown arc kind `{kind}`"),
             Self::NonStandardOutputArc(kind) => {
-                write!(f, "output arcs must be standard, found `{kind}`")
+                write!(
+                    f,
+                    "output arcs must be standard or of all tokens, found `{kind}`"
+                )
             }
+            Self::NothingTakenWhole(id) => write!(
+                f,
+                "transition {} puts as many tokens as it took, but no arc of it takes all tokens",
+                id.0
+            ),
             Self::NotEnabled(id) => write!(f, "transition {} is not enabled", id.0),
             Self::InvalidDelay(id) => write!(f, "transition {} has an invalid delay", id.0),
             Self::NoChannels(id) => write!(f, "transition {} has no channels", id.0),

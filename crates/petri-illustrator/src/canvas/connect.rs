@@ -27,7 +27,8 @@ impl App {
             Connect::AddedStandardOutput(i) => {
                 self.select(Some(Selection::Arc(i)));
                 self.info(tr(
-                    "Output arcs are always standard, so a standard arc was drawn.",
+                    "An output arc is standard, or of all tokens if its transition takes all tokens \
+                     of a place, so a standard arc was drawn.",
                 ));
             }
             Connect::WeightAdded(i) => {

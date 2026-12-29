@@ -16,7 +16,7 @@ and transitions only to test or count tokens, complement places, priority chains
 loops), say so and propose the special arcs that make it short, showing what each one saves. \
 Some tasks cannot be modelled faithfully without them (interrupting a service in progress, \
 choosing by a priority that depends on a queue's length): say that too. The kinds (input arcs \
-only; output arcs are always standard):
+only, all but the last; other output arcs are standard):
 - inhibitor: the transition may fire only while the place holds fewer than `weight` tokens; \
 takes nothing. For \"only when empty / below a limit\".
 - hold: like information, and a firing in progress is interrupted (its tokens are not put out) \
@@ -25,6 +25,10 @@ a shift ending, a timeout).
 - dynamic-priority: never blocks, takes nothing, adds weight × tokens to the transition's \
 priority (weight may be negative). For choosing by queue length or load, e.g. the shortest \
 queue.
+- all: may fire only while the place holds at least `weight` tokens, and takes every one of them. \
+An output arc of kind all, of a transition with such an input arc, puts as many tokens as were taken \
+by them, times its weight. For ordering as many as were sold, emptying a store, moving a whole \
+batch.
 
 Start with get_model. Elements have ids of the revision read: p3 (place), t0 (transition), \
 a5 (arc), o1 (Petri object). Pass that revision as expected_revision to edit_model: a batch \

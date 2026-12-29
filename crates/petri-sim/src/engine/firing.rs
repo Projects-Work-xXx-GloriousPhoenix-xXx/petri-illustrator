@@ -54,7 +54,8 @@ impl Simulation {
         }
         let i = t.0 as usize;
         let inputs = Self::arcs(&self.net, &self.locals[i].inputs);
-        let taken = self.net.take(inputs, &mut self.tokens, registry)?;
+        let petri_core::Taken { tokens: taken, all } =
+            self.net.take(inputs, &mut self.tokens, registry)?;
         for &(place, tokens) in &taken {
             self.marking.take(self.original(place), tokens)?;
             self.changed(place);
@@ -66,7 +67,7 @@ impl Simulation {
         if end <= self.time {
             self.due += 1;
         }
-        self.firings[i].push(Firing { end, taken });
+        self.firings[i].push(Firing { end, taken, all });
         self.record(t, EventKind::Start);
         self.interrupt_holders(registry)
     }
@@ -82,7 +83,7 @@ impl Simulation {
             }
             for k in 0..self.locals[t.0 as usize].outputs.len() {
                 let arc = &self.net.arcs[self.locals[t.0 as usize].outputs[k]];
-                self.put(arc.place, u64::try_from(arc.weight).unwrap_or(0))?;
+                self.put(arc.place, arc.puts(firing.all))?;
             }
             if self.counting() {
                 self.ends[t.0 as usize] += 1;

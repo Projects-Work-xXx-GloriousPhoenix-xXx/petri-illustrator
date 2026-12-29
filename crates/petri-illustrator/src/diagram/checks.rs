@@ -6,7 +6,7 @@ use petri_core::{Arc, Direction, Net, ObjectId, PlaceId, TransitionId};
 /// Pairs of a transition `mine` holds and another one that takes tokens from the same place (the
 /// same through reference places too): they may compete.
 fn rivals(net: &Net, mine: impl Fn(TransitionId) -> bool) -> Vec<(TransitionId, TransitionId)> {
-    let takes = |a: &&Arc| a.direction == Direction::Input && a.kind == "standard";
+    let takes = |a: &&Arc| a.takes_tokens();
     let mut pairs = Vec::new();
     for a in net.arcs.iter().filter(takes).filter(|a| mine(a.transition)) {
         let place = net.resolve(a.place);

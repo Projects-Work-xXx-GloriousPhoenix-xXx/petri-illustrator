@@ -133,7 +133,8 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
         "Standard arcs take tokens; information arcs only read a place. The special kinds: \
          inhibitor (fires only below the weight), hold (interrupts a firing when the place \
          drops), dynamic priority (adds weight × tokens to the priority). Choose the kind in the \
-         Arc tool's corner or by holding A. Output arcs are always standard.",
+         Arc tool's corner or by holding A. An arc of all tokens takes every token of its place; \
+         an output arc of that kind puts as many as were taken. Other output arcs are standard.",
     ),
     (
         "Petri objects",

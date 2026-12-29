@@ -51,7 +51,7 @@ fn arrange_nodes(net: &Net, nodes: &[Node]) -> HashMap<Node, Pos2> {
                 continue;
             }
             match arc.direction {
-                Direction::Input if arc.kind == "standard" => edges.push((p, t)),
+                Direction::Input if arc.takes_tokens() => edges.push((p, t)),
                 Direction::Input => soft.push((p, t)),
                 Direction::Output => edges.push((t, p)),
             }
@@ -192,7 +192,7 @@ fn side_places(net: &Net, index: &HashMap<Node, usize>) -> HashMap<usize, Side> 
                     && a.place != id
                     && a.direction == direction
                     // Reading a place is not of the flow.
-                    && (direction == Direction::Output || a.kind == "standard")
+                    && (direction == Direction::Output || a.takes_tokens())
                     && index.contains_key(&Node::Place(a.place))
             })
         };

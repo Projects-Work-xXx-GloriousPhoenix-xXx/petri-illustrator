@@ -13,7 +13,7 @@ mod net;
 mod symbols;
 
 pub use arc_kind::{
-    ArcKind, ArcKindRegistry, DynamicPriority, Hold, Information, Inhibitor, Standard,
+    All, ArcKind, ArcKindRegistry, DynamicPriority, Hold, Information, Inhibitor, Standard,
 };
 pub use color::Rgb;
 pub use condition::{Condition, Group, Measure, OfColour, Quantity, Sign, Test};
@@ -23,7 +23,7 @@ pub use net::{
     Arc, ArcBends, ArcColours, ArcEnds, ArcLook, ColourValues, CopyLook, CrossingLook,
     CrossingStyle, Delay, Direction, LabelPosition, Layouts, LineId, LinkLine, Marking, Net,
     NodeColors, ObjectId, Orientation, Parameter, ParameterTarget, ParameterValue, PetriObject,
-    Place, PlaceId, PortSpot, Route, Side, Template, TokenColour, Transition, TransitionId,
+    Place, PlaceId, PortSpot, Route, Side, Taken, Template, TokenColour, Transition, TransitionId,
     Unfolded, View,
 };
 pub use symbols::{Symbol, SymbolUses, TransitionSymbols};

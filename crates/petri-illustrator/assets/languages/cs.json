@@ -302,7 +302,6 @@
     "Adds weight × tokens to the transition's priority; negative lowers it. Zero is skipped.": "Přičte váha × značky k prioritě přechodu; záporná ji snižuje. Nula se vynechává.",
     "Tokens needed (and, for a standard arc, taken).": "Potřebné (a u obyčejné hrany i odebírané) značky.",
     "Kind": "Druh",
-    "An output arc (transition → place) only puts tokens, so it is always standard. Inhibitor and dynamic-priority arcs read a place before firing: reverse the arc to choose its kind.": "Výstupní hrana (přechod → místo) značky jen vkládá, proto je vždy obyčejná. Inhibiční hrana a hrana dynamické priority čtou místo před provedením: druh vyberete, když hranu otočíte.",
     "Reverse arc": "Otočit hranu",
     "Turn place → transition into transition → place and back (R)": "Změnit místo → přechod na přechod → místo a zpět (R)",
     "Delete arc": "Odstranit hranu",
@@ -481,7 +480,6 @@
     "This end is the reference place itself: drag the other end of the line.": "Tento konec je samo referenční místo: táhněte za druhý konec čáry.",
     "The line now goes to {name}.": "Čára teď vede k {name}.",
     "A folded object's port links to places. Unfold the object to draw arcs.": "Port sbaleného objektu se propojuje s místy. Chcete-li kreslit hrany, objekt rozbalte.",
-    "Output arcs are always standard, so a standard arc was drawn.": "Výstupní hrany jsou vždy obyčejné, proto byla nakreslena obyčejná hrana.",
     "The arc was there already: its weight is now {weight}.": "Taková hrana už tu byla: její váha je teď {weight}.",
     "An arc joins a place and a transition.": "Hrana spojuje místo a přechod.",
     "The input is connected to {name}.": "Vstup je propojen s {name}.",
@@ -768,7 +766,7 @@
     "Places, transitions, arcs": "Místa, přechody, hrany",
     "Pick a tool on the rail left of the canvas (or press its key) and click on empty space. An arc goes from a place to a transition or back. The selected item's properties are in the panel on the right: name, tokens, delay, priority, probability, channels, weight.": "Vyberte nástroj na liště vlevo od plátna (nebo stiskněte jeho klávesu) a klikněte na prázdnou plochu. Hrana vede od místa k přechodu nebo zpět. Vlastnosti vybraného prvku jsou v panelu vpravo: název, značky, zpoždění, priorita, pravděpodobnost, kanály, váha.",
     "Arc kinds": "Druhy hran",
-    "Standard arcs take tokens; information arcs only read a place. The special kinds: inhibitor (fires only below the weight), hold (interrupts a firing when the place drops), dynamic priority (adds weight × tokens to the priority). Choose the kind in the Arc tool's corner or by holding A. Output arcs are always standard.": "Obyčejné hrany značky odebírají; informační místo jen čtou. Zvláštní druhy: inhibiční (provede se jen pod váhou), přidržující (přeruší provedení, když v místě značek ubude), dynamické priority (přičte váha × značky k prioritě). Druh vyberete v rohu nástroje Hrana nebo podržením A. Výstupní hrany jsou vždy obyčejné.",
+    "Standard arcs take tokens; information arcs only read a place. The special kinds: inhibitor (fires only below the weight), hold (interrupts a firing when the place drops), dynamic priority (adds weight × tokens to the priority). Choose the kind in the Arc tool's corner or by holding A. An arc of all tokens takes every token of its place; an output arc of that kind puts as many as were taken. Other output arcs are standard.": "Obyčejné hrany značky odebírají; informační místo jen čtou. Zvláštní druhy: inhibiční (provede se jen pod váhou), přidržující (přeruší provedení, když v místě značek ubude), dynamické priority (přičte váha × značky k prioritě). Druh vyberete v rohu nástroje Hrana nebo podržením A. Hrana „všechny značky“ odebere z místa vše, co v něm je; výstupní hrana tohoto druhu vloží tolik, kolik bylo odebráno. Ostatní výstupní hrany jsou obyčejné.",
     "Petri objects": "Petriho objekty",
     "Select a finished net (every transition takes and puts tokens, every place has an arc) and press Ctrl+G. Objects share only places: Use in adds a reference place, drawn dashed, that stands for a place of another object, and so does a line (Arc tool) drawn from a place of one object to a place of another; give it a Name of its own to call it otherwise in its object. Many equal objects, say 200 cameras, are one object with that Count in its panel: it is drawn ×200, and a run has 200 copies of it, each with its own tokens and delays, sharing the places outside it. Copies may differ in parameters of a template and in the places they are connected to: Differences between copies in the panel is a table with a row for each. A place of the object marked Shared is one for all the copies, not one in each. A net drawn whole becomes objects by its repeats: select one part, Find repeats, and choose which of the same parts to make; they become instances of one template.": "Vyberte dokončenou síť (každý přechod značky odebírá i vydává, každé místo má hranu) a stiskněte Ctrl+G. Objekty sdílejí jen místa: Použít v přidá čárkované referenční místo, které zastupuje místo jiného objektu, a totéž udělá čára (nástroj Hrana) od místa jednoho objektu k místu druhého; má-li se ve svém objektu jmenovat jinak, dejte mu vlastní název. Mnoho stejných objektů, třeba 200 kamer, je jeden objekt s takovým Počtem v jeho panelu: kreslí se s ×200 a běh má 200 jeho kopií, každou s vlastními značkami a zpožděními, se společnými místy venku. Kopie se mohou lišit parametry šablony a místy, se kterými jsou propojené: Rozdíly mezi kopiemi v panelu je tabulka s řádkem pro každou. Místo objektu označené Společné je jedno pro všechny kopie, ne v každé zvlášť. Z celé nakreslené sítě se stanou objekty podle opakování: vyberte jednu část, Najít opakování a zvolte, které ze stejných částí vytvořit; stanou se instancemi jedné šablony.",
     "The Templates panel makes a template of an object; its instances follow it, and parameters marked Per instance take values of each instance. The Library keeps templates for every net.": "Panel Šablony udělá z objektu šablonu; její instance se jí řídí a parametry označené Pro každou instanci přebírají hodnoty každé z nich. Knihovna uchovává šablony pro každou síť.",
@@ -836,14 +834,17 @@
     "For a colour without values of its own, and for plain tokens, those above hold.": "Pro barvu bez vlastních hodnot a pro obyčejné značky platí ty výše.",
     "Fired {name} with tokens: {colour}.": "Proveden {name} se značkami: {colour}.",
     "Language": "Jazyk",
-    "This computer has no font with the characters of this language": "V tomto počítači není písmo se znaky tohoto jazyka"
+    "This computer has no font with the characters of this language": "V tomto počítači není písmo se znaky tohoto jazyka",
+    "An output arc is standard, or of all tokens if its transition takes all tokens of a place, so a standard arc was drawn.": "Výstupní hrana je obyčejná, nebo „všechny značky“, pokud její přechod odebírá všechny značky některého místa, proto byla nakreslena obyčejná hrana.",
+    "An output arc puts tokens, so it is standard, or of all tokens if its transition takes all tokens of a place: then it puts as many as were taken, times its weight.": "Výstupní hrana značky vkládá, proto je obyčejná, nebo „všechny značky“, pokud její přechod odebírá všechny značky některého místa: pak vloží tolik, kolik bylo odebráno, krát její váha."
   },
   "kinds": {
     "standard": "obyčejná",
     "information": "informační",
     "inhibitor": "inhibiční",
     "hold": "přidržující",
-    "dynamic-priority": "dynamická priorita"
+    "dynamic-priority": "dynamická priorita",
+    "all": "všechny značky"
   },
   "problems": [
     ["not a file of a template library", "to není soubor knihovny šablon"],
@@ -855,7 +856,7 @@
     ["unknown place {}", "neznámé místo {}"],
     ["unknown transition {}", "neznámý přechod {}"],
     ["unknown arc kind `{}`", "neznámý druh hrany `{}`"],
-    ["output arcs must be standard, found `{}`", "výstupní hrany musí být obyčejné, nalezena `{}`"],
+    ["output arcs must be standard or of all tokens, found `{}`", "výstupní hrany musí být obyčejné nebo „všechny značky“, nalezena `{}`"],
     ["transition {} is not enabled", "přechod {} není povolen"],
     ["transition {} has an invalid delay", "přechod {} má neplatné zpoždění"],
     ["transition {} has no channels", "přechod {} nemá žádné kanály"],
@@ -899,6 +900,7 @@
     ["port {} is taken ({}); another Petri Illustrator window may be serving", "port {} je obsazený ({}); možná ho používá jiné okno Petri Illustrator"],
     ["no colour of tokens named `{}`", "barva značek s názvem `{}` neexistuje"],
     ["the colour of tokens `{}` has an empty or repeated name", "barva značek `{}` má prázdný nebo opakovaný název"],
-    ["transition {} puts tokens of any colour but takes none of any colour", "přechod {} vydává značky libovolné barvy, ale žádné takové neodebírá"]
+    ["transition {} puts tokens of any colour but takes none of any colour", "přechod {} vydává značky libovolné barvy, ale žádné takové neodebírá"],
+    ["transition {} puts as many tokens as it took, but no arc of it takes all tokens", "přechod {} vkládá tolik značek, kolik odebral, ale žádná jeho hrana neodebírá všechny značky"]
   ]
 }

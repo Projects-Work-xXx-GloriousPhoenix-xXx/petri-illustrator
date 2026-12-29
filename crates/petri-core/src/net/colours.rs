@@ -4,7 +4,7 @@
 //! is about is said by [`ArcColours`]. A net with coloured tokens is run as an ordinary one: see
 //! [`Unfolded`].
 
-use super::arc::{Arc, Direction};
+use super::arc::{Arc, Direction, SAME};
 use super::marking::Marking;
 use super::node::{Delay, PlaceId, TransitionId};
 use super::{Net, index};
@@ -320,8 +320,9 @@ impl Unfolded {
         for arc in &net.arcs {
             let total = net.resolve(arc.place);
             for &t in &done.variants[arc.transition.0 as usize] {
-                let mut add = |place, weight| {
+                let mut add = |place, weight, kind: &str| {
                     done.net.arcs.push(Arc {
+                        kind: kind.to_owned(),
                         place,
                         transition: TransitionId(index(t)),
                         weight,
@@ -335,7 +336,7 @@ impl Unfolded {
                         .is_some_and(|k| k.consumes(arc.weight.max(1), u64::MAX) > 0);
                 let mut parts = Vec::new();
                 if arc.colours.any && !moves {
-                    add(total, arc.weight);
+                    add(total, arc.weight, &arc.kind);
                 } else if arc.weight != 0 {
                     let kind = if arc.colours.any { kind_of[t] } else { 0 };
                     parts.push((kind, arc.weight));
@@ -346,9 +347,10 @@ impl Unfolded {
                     }
                 }
                 for (kind, weight) in parts {
-                    add(place(kind), weight);
+                    add(place(kind), weight, &arc.kind);
                     if moves {
-                        add(total, weight);
+                        let takes_all = arc.is_all() && arc.direction == Direction::Input;
+                        add(total, weight, if takes_all { SAME } else { &arc.kind });
                     }
                 }
                 if arc.colours.any && moves && arc.direction == Direction::Input {

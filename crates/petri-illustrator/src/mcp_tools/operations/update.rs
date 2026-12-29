@@ -192,8 +192,11 @@ fn update_arc(
         if registry.get(kind).is_none() {
             return Err(format!("unknown arc kind `{kind}`"));
         }
-        if net.arcs[i].direction == Direction::Output && kind != "standard" {
-            return Err("output arcs are standard".to_owned());
+        if net.arcs[i].direction == Direction::Output
+            && kind != "standard"
+            && kind != petri_core::All::ID
+        {
+            return Err("output arcs are standard, or of kind all".to_owned());
         }
         kind.clone_into(&mut net.arcs[i].kind);
     }

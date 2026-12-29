@@ -202,6 +202,8 @@ pub(super) fn write_page(
                 }
                 other => own.push(format!("<kind>{}</kind>", escape(other))),
             }
+        } else if arc.kind != "standard" {
+            own.push(format!("<kind>{}</kind>", escape(&arc.kind)));
         }
         if let Some(name) = &arc.weight_symbol {
             if dynamic {

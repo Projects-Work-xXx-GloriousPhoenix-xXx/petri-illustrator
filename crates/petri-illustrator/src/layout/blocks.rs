@@ -175,7 +175,7 @@ fn block_edges(net: &Net, blocks: &[Block]) -> Vec<(usize, usize)> {
         let place = net.resolve(arc.place);
         let side = match arc.direction {
             Direction::Output => &mut producers,
-            Direction::Input if arc.kind == "standard" => &mut consumers,
+            Direction::Input if arc.takes_tokens() => &mut consumers,
             Direction::Input => continue,
         };
         side.entry(place).or_default().insert(b);

@@ -153,7 +153,8 @@ pub(super) fn read_arc(
             }
         }
         (_, _, Some(&transition), Some(&place)) => {
-            if flag("informational") || dynamic.is_some() || ours.is_some() {
+            let all = ours.as_deref() == Some(petri_core::All::ID);
+            if flag("informational") || dynamic.is_some() || (ours.is_some() && !all) {
                 warnings.push(format!(
                     "Arc {}: an output arc can only be standard; it was read as one.",
                     node.attribute("id").unwrap_or("?")
@@ -163,6 +164,9 @@ pub(super) fn read_arc(
             let least = i64::from(colours.of.is_empty());
             net.add_output(transition, place, weight.max(least));
             if let Some(arc) = net.arcs.last_mut() {
+                if all {
+                    petri_core::All::ID.clone_into(&mut arc.kind);
+                }
                 arc.weight_symbol = weight_symbol;
                 arc.colours = colours;
                 arc.bends = bends;

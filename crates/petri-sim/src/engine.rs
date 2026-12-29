@@ -59,6 +59,8 @@ enum Phase {
 struct Firing {
     end: f64,
     taken: Vec<(PlaceId, u64)>,
+    /// How many were taken by the arcs that take all tokens of a place.
+    all: u64,
 }
 
 /// The arcs of a transition by index, and what is known of it in the current marking.

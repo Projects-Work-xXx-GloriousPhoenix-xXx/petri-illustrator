@@ -401,7 +401,7 @@ pub(crate) fn put_over(arcs: &mut [Arc], chosen: &[usize], over: bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Connect {
     Added(usize),
-    /// Output arcs are always standard; a standard one was added instead of the chosen kind.
+    /// Output arcs are standard, or of all tokens if the transition takes all of a place; a standard one was added instead of the chosen kind.
     AddedStandardOutput(usize),
     /// The same arc (same ends, direction and kind) already existed: its weight grew by one.
     WeightAdded(usize),
@@ -409,12 +409,26 @@ pub(crate) enum Connect {
     SameKindOfNode,
 }
 
+/// Whether an output arc of `t` may put as many tokens as were taken: it takes all tokens of a place.
+pub(crate) fn may_put_all(net: &Net, t: TransitionId) -> bool {
+    net.inputs(t).any(Arc::is_all)
+}
+
 /// Draws an arc from `from` to `to`. Place → transition gives an input arc of `kind`,
 /// transition → place an output arc.
 pub(crate) fn connect(net: &mut Net, from: Node, to: Node, requested: &str) -> Connect {
     let (place, transition, direction, kind) = match (from, to) {
         (Node::Place(p), Node::Transition(t)) => (p, t, Direction::Input, requested),
-        (Node::Transition(t), Node::Place(p)) => (p, t, Direction::Output, "standard"),
+        (Node::Transition(t), Node::Place(p)) => (
+            p,
+            t,
+            Direction::Output,
+            if requested == petri_core::All::ID && may_put_all(net, t) {
+                requested
+            } else {
+                "standard"
+            },
+        ),
         _ => return Connect::SameKindOfNode,
     };
     if let Some(existing) = net.arcs.iter().position(|a| {

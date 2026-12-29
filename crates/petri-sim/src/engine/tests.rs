@@ -1,5 +1,6 @@
 //! Tests of [`super`].
 
+mod all_tokens;
 mod choice;
 mod colours;
 mod copies;
