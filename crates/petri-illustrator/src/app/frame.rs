@@ -99,14 +99,13 @@ impl eframe::App for App {
         if let Some(language) = self.export.language {
             eframe::set_value(storage, EXPORT_LANGUAGE_KEY, &language.code());
         }
-        if let Some(crossings) = self.export.crossings {
-            eframe::set_value(storage, EXPORT_CROSSINGS_KEY, &crossings.id());
-        }
+        // Nothing: as in the window.
+        let id = |style: Option<petri_core::CrossingStyle>| style.map_or("", |s| s.id());
+        eframe::set_value(storage, EXPORT_CROSSINGS_KEY, &id(self.export.crossings));
         eframe::set_value(storage, CROSSINGS_KEY, &self.crossings.id());
         eframe::set_value(storage, CROSSING_SIZE_KEY, &self.crossing_size);
-        if let Some(crossings) = self.export.link_crossings {
-            eframe::set_value(storage, EXPORT_LINK_CROSSINGS_KEY, &crossings.id());
-        }
+        let links = id(self.export.link_crossings);
+        eframe::set_value(storage, EXPORT_LINK_CROSSINGS_KEY, &links);
         eframe::set_value(storage, EXPORT_MARK_SIZES_KEY, &self.export.mark_sizes);
         eframe::set_value(storage, LINK_CROSSINGS_KEY, &self.link_crossings.id());
         eframe::set_value(storage, LINK_CROSSING_SIZE_KEY, &self.link_crossing_size);
