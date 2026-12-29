@@ -946,7 +946,9 @@
     "It is settled from the start: no warm-up is needed": "从一开始就已稳定：无需预热",
     "Settled from about {at} on": "大约从 {at} 起稳定",
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "到 {end} 仍未稳定：{what}。请延长运行；若持续增长，说明网络处理不过来，没有稳态",
-    "Set the warm-up to {at}": "将预热设为 {at}"
+    "Set the warm-up to {at}": "将预热设为 {at}",
+    "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "在系列中，最多三个参数构成取值网格，以地图显示；“寻找”在附近用更细的步长和更多运行找出某个量最小或最大之处；“求预热时间”给出网络从何时起不再依赖初始状态。",
+    "Best values and the warm-up": "最佳值与预热"
   },
   "kinds": {
     "standard": "标准",

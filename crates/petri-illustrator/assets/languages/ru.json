@@ -946,7 +946,9 @@
     "It is settled from the start: no warm-up is needed": "Режим установился с самого начала: разогрев не нужен",
     "Settled from about {at} on": "Режим устанавливается примерно с {at}",
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "К {end} не установилось: {what}. Возьмите прогон длиннее; если величина и дальше растёт, сеть не справляется, и установившегося режима нет",
-    "Set the warm-up to {at}": "Поставить разогрев {at}"
+    "Set the warm-up to {at}": "Поставить разогрев {at}",
+    "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "В серии несколько параметров, до трёх, дают сетку значений, показанную картой; «Искать» находит, где величина наименьшая или наибольшая, с более мелким шагом и большим числом прогонов рядом; «Найти разогрев» говорит, с какого времени сеть уже не зависит от начала.",
+    "Best values and the warm-up": "Лучшие значения и разогрев"
   },
   "kinds": {
     "standard": "обычная",

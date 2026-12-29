@@ -946,7 +946,9 @@
     "It is settled from the start: no warm-up is needed": "Ustálené od začátku: zahřívání není třeba",
     "Settled from about {at} on": "Ustálí se přibližně od {at}",
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "Do {end} se neustálilo: {what}. Prodlužte běh; pokud dál roste, síť nestíhá a ustálený stav není",
-    "Set the warm-up to {at}": "Nastavit zahřívání {at}"
+    "Set the warm-up to {at}": "Nastavit zahřívání {at}",
+    "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "V sérii dává několik parametrů, nejvýše tři, mřížku hodnot zobrazenou jako mapa; „Hledat“ najde, kde je veličina nejmenší nebo největší, s jemnějším krokem a více běhy poblíž; „Najít zahřívání“ řekne, odkdy síť už nezávisí na začátku.",
+    "Best values and the warm-up": "Nejlepší hodnoty a zahřívání"
   },
   "kinds": {
     "standard": "obyčejná",

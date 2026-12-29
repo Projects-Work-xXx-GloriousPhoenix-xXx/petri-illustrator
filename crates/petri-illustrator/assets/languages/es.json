@@ -946,7 +946,9 @@
     "It is settled from the start: no warm-up is needed": "Estable desde el inicio: no hace falta calentamiento",
     "Settled from about {at} on": "Estable desde aproximadamente {at}",
     "Not settled by {end}: {what}. Run longer; if it goes on growing, the net does not keep up, and there is no steady state": "No estable en {end}: {what}. Alargue la ejecución; si sigue creciendo, la red no da abasto y no hay régimen estacionario",
-    "Set the warm-up to {at}": "Fijar el calentamiento en {at}"
+    "Set the warm-up to {at}": "Fijar el calentamiento en {at}",
+    "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.": "En una serie, varios parámetros, hasta tres, dan una cuadrícula de valores, mostrada como un mapa; «Buscar» halla dónde una magnitud es mínima o máxima, con pasos más finos y más ejecuciones cerca; «Hallar el calentamiento» dice desde cuándo la red ya no depende de su inicio.",
+    "Best values and the warm-up": "Mejores valores y calentamiento"
   },
   "kinds": {
     "standard": "normal",

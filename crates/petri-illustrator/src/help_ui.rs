@@ -173,6 +173,10 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
         "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.",
     ),
     (
+        "Best values and the warm-up",
+        "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.",
+    ),
+    (
         "Reachability tree",
         "View → Reachability tree (Ctrl+T) shows, over the whole window, the markings the net can \
          come to and the transitions between them. A plus opens the states after one, a click on \

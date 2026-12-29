@@ -26,8 +26,8 @@
   pictures for papers and slides.
 - **Runs them**: the token game by hand, or a timed stochastic simulation with statistics, at any
   speed, to a time or until a condition comes true. Also builds the reachability tree.
-- **Studies them**: a series of runs over the values of a parameter with its errors in a table and a
-  chart, the time tokens take between two places, and the law that this time follows.
+- **Studies them**: a series of runs over the values of up to three parameters with its errors in a
+  table and a chart, the time tokens take between two places, and the law that this time follows.
 - **Petri-object models**: objects that share places, templates with parameters, one object drawn
   for 200 equal ones, object priorities. A library of your templates, with more of them online. Views of the plain net, the objects and the folded model.
 - **Goes beyond plain nets**: inhibitor, information, holding and dynamic-priority arcs, coloured
