@@ -17,7 +17,7 @@ const ICONS = {
   leave: "M9 3H4v14h5M8 10h9M13.5 6.5 17 10l-3.5 3.5",
 };
 const icon = (path) =>
-  `<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+  `<svg viewBox="0 0 20 20" width="1.25rem" height="1.25rem" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
 
 // The program fills a drawing's whole background; without it the grid shows between the elements,
 // and they keep their own fill.
