@@ -1,6 +1,8 @@
 // The library of solutions: a list of tasks (#) and a page for each (#/<id>, and #/<id>/2 for its
-// second solution).
-// store.js reads the tasks; glyph.js has their small drawings and the hearts; edit.js has the editor's pages; canvas.js shows the drawings;
+// second solution, #/<id>/2/study for the study of it).
+// store.js reads the tasks; glyph.js has their small drawings and the hearts;
+// study.js shows the studies, runs.js reads the results of runs for them and charts.js draws these;
+// blocks.js is the form of a study; edit.js has the editor's pages; canvas.js shows the drawings;
 // templates.js has the pages of the templates.
 "use strict";
 
@@ -32,6 +34,7 @@ themeButton.addEventListener("click", () => {
   setTheme(next);
   // The pictures shown are drawn for the theme.
   document.querySelectorAll("img[data-picture][src]").forEach((img) => setPicture(img, img.dataset.picture));
+  document.querySelectorAll(".chart-box").forEach((box) => box.redraw());
 });
 
 function escapeHtml(text) {
@@ -249,7 +252,7 @@ function solutionHtml(s) {
     ${s.text ? `<section><h2>Як побудована модель</h2>${markdown(s.text)}</section>` : ""}`;
 }
 
-async function showTask(id, chosen) {
+async function showTask(id, chosen, part) {
   const all = await loadTasks();
   const t = all.find((one) => one.id === id);
   if (!t) throw new Error(`немає задачі «${id}»`);
@@ -260,8 +263,23 @@ async function showTask(id, chosen) {
   const tabs = several(t) ? `
       <nav class="segments" aria-label="Розв'язки">${t.solutions.map((s, i) =>
         `<a${i === at ? ` aria-current="page"` : ""} href="#/${encodeURIComponent(id)}/${i + 1}">${escapeHtml(s.name || `Розв'язок ${i + 1}`)}</a>`).join("")}</nav>` : "";
-  view.className = "task";
   showSections(section, all);
+  const address = `#/${encodeURIComponent(id)}/${at + 1}`;
+  const study = part === "study" && solution && hasStudy(solution);
+  const parts = solution && hasStudy(solution) ? `
+      <nav class="segments" aria-label="Частини розв'язку"><a href="${address}"${study ? "" : ` aria-current="page"`}>Модель</a><a href="${address}/study"${study ? ` aria-current="page"` : ""}>Дослідження</a></nav>` : "";
+  if (study) {
+    view.className = "study-page";
+    view.innerHTML = `
+      <p class="crumbs"><a class="link back" href="${address}">До моделі</a>
+        ${session.get() ? `<a class="link" href="#/edit/${encodeURIComponent(id)}/${at + 1}">Змінити</a>` : ""}</p>
+      ${markHtml(t)}<h1>${escapeHtml(t.title)}</h1>
+      ${several(t) ? `<p class="muted">${escapeHtml(solution.name || `Розв'язок ${at + 1}`)}</p>` : ""}
+      ${parts}<div class="study"></div>`;
+    showStudy(view.querySelector(".study"), solution.study);
+    return;
+  }
+  view.className = "task";
   view.innerHTML = `
     <div class="about">
       <p class="crumbs"><a class="link back" href="${listAddress(section.id, left[section.id].asked)}">${escapeHtml(section.title)}</a>
@@ -273,7 +291,7 @@ async function showTask(id, chosen) {
         <p class="muted">${t.tags.map(escapeHtml).join(" · ")}</p>
         ${heartHtml(t)}
       </div>${glyphHtml(t.glyph)}</div>
-      ${tabs}
+      ${tabs}${parts}
       <section><h2>Умова</h2>${markdown(t.condition)}</section>
     </div>
     ${solution ? `${canvasHtml(t, solution)}<div class="rest">${solutionHtml(solution)}</div>` : ""}`;
@@ -287,7 +305,7 @@ async function route() {
   const [id, more, part] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const section = SECTIONS.find((s) => s.id === id);
   // Another solution of the same task: the page stays where it is.
-  const same = id === page && more && id !== "templates" && !section;
+  const same = id === page && more && id !== "templates" && !section && part !== "study" && !view.matches(".study-page");
   page = id;
   if (id !== "login") beforeLogin = location.hash || "#";
   leaveCanvas();
@@ -301,7 +319,7 @@ async function route() {
     else if (id === "edit") await showEditor(more, part);
     else if (id === "new-template") await showTemplateEditor();
     else if (id === "templates") await (more ? showTemplateEditor(more) : showTemplates());
-    else if (id && !section) await showTask(id, more);
+    else if (id && !section) await showTask(id, more, part);
     else {
       ask(section || SECTIONS[0], more);
       await showList(section || SECTIONS[0]);

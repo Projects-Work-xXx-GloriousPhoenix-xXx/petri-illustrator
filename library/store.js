@@ -78,28 +78,40 @@ function loadTasks() {
 // The picture of a solution that stands for it: the one marked, or else the first.
 const mainPicture = (s) => s.pictures.find((p) => p.main) || s.pictures[0];
 
-const paths = (s) => [s.model, ...s.pictures.map((p) => p.file)].map((name) => `${s.folder}/${name}`);
+const paths = (s) => [...[s.model, ...s.pictures.map((p) => p.file)].map((name) => `${s.folder}/${name}`),
+  ...(s.study?.files || []).map((f) => f.path)];
 
 async function removeFiles(list) {
   if (list.length) await request(`/storage/v1/object/${BUCKET}`, json("DELETE", { prefixes: list }));
 }
 
 // Saves a task. A solution with `files` ([{ name, type, blob }]) gets them in a new folder; one
-// without keeps its folder. The row is written after the files, so that visitors never see a task
+// without keeps its folder. The new files of a study ({ name, type, blob }) get a folder too, and
+// numbers for names there: theirs may be of any letters. The row is written after the files, so that visitors never see a task
 // without them; what the row no longer names is deleted last.
 async function saveTask(task, old) {
   const sent = [];
   const solutions = [];
+  const send = async (path, f) => {
+    await request(`/storage/v1/object/${BUCKET}/${encodePath(path)}`,
+      { method: "POST", headers: { "Content-Type": f.type }, body: f.blob });
+    sent.push(path);
+  };
   try {
     for (const [i, { files, ...solution }] of task.solutions.entries()) {
       if (files) {
         solution.folder = `${task.id}/${Date.now() + i}`;
-        for (const f of files) {
-          const path = `${solution.folder}/${f.name}`;
-          await request(`/storage/v1/object/${BUCKET}/${encodePath(path)}`,
-            { method: "POST", headers: { "Content-Type": f.type }, body: f.blob });
-          sent.push(path);
+        for (const f of files) await send(`${solution.folder}/${f.name}`, f);
+      }
+      if (solution.study) {
+        const folder = `${task.id}/${Date.now() + i}-study`;
+        const kept = [];
+        for (const [k, f] of solution.study.files.entries()) {
+          const path = f.path || `${folder}/${k + 1}.${endingOf(f.name)}`;
+          if (!f.path) await send(path, f);
+          kept.push({ name: f.name, path });
         }
+        solution.study = { ...solution.study, files: kept };
       }
       solutions.push(solution);
     }
@@ -108,9 +120,9 @@ async function saveTask(task, old) {
     await removeFiles(sent).catch(() => {});
     throw e;
   }
-  const kept = new Set(solutions.map((s) => s.folder));
-  const unused = old ? old.solutions.filter((s) => !kept.has(s.folder)) : [];
-  await removeFiles(unused.flatMap(paths)).catch(() => {});
+  const kept = new Set(solutions.flatMap(paths));
+  const unused = old ? old.solutions.flatMap(paths).filter((path) => !kept.has(path)) : [];
+  await removeFiles(unused).catch(() => {});
   store.tasks = null;
 }
 
