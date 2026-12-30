@@ -194,3 +194,31 @@ fn a_run_is_the_same_whether_measured_or_not() {
     });
     assert_eq!(a, b);
 }
+
+#[test]
+fn a_time_goes_on_while_a_token_comes_back_through_another_place() {
+    let mut net = Net::new("");
+    let [queue, ticket, aside, done] = [0, 1, 0, 0].map(|n| net.add_place("", n));
+    // Once round, 3 + 5, and then the service of 2.
+    for (takes, puts, delay, priority) in [
+        (vec![queue, ticket], aside, 3.0, 1),
+        (vec![aside], queue, 5.0, 0),
+        (vec![queue], done, 2.0, 0),
+    ] {
+        let t = net.add_transition("", priority);
+        net.transitions[t.0 as usize].delay = after(delay);
+        for place in takes {
+            net.add_input(place, t, 1, "standard");
+        }
+        net.add_output(t, puts, 1);
+    }
+    // Tokens there at first have no start: the client comes at 1.
+    let source = net.add_place("", 1);
+    let come = net.add_transition("", 0);
+    net.transitions[come.0 as usize].delay = after(1.0);
+    net.add_input(source, come, 1, "standard");
+    net.add_output(come, queue, 1);
+    net.token_times = vec![TokenTime::new(queue, done)];
+    let of = &run(&net, 100.0, 0.0)[0];
+    assert_eq!((of.count, of.least, of.most), (1, 10.0, 10.0));
+}

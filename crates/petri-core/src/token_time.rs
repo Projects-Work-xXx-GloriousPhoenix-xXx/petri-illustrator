@@ -81,7 +81,12 @@ impl Net {
     pub fn way(&self, time: &TokenTime) -> Vec<OnTheWay> {
         let (from, to) = (self.resolve(time.from), self.resolve(time.to));
         let ahead = self.reached(time, from, true);
+        // Tokens that come back to the start may do so through other places.
+        let again = ahead.contains(&from) && time.carries(self, from);
         let mut behind = self.reached(time, to, false);
+        if again {
+            behind.extend(self.reached(time, from, false));
+        }
         behind.insert(from);
         (ahead.intersection(&behind).copied())
             .filter(|&p| p != to)
@@ -198,6 +203,15 @@ mod tests {
         // Some are served again: the start is the first one.
         net.add_output(serve, queue, 1);
         assert_eq!(net.way(&TokenTime::new(queue, done)), [on(queue, true)]);
+        // Some come back through a place of their own.
+        let aside = net.add_place("", 0);
+        let [leave, back] = [0, 0].map(|p| net.add_transition("", p));
+        net.add_input(queue, leave, 1, "standard");
+        net.add_output(leave, aside, 1);
+        net.add_input(aside, back, 1, "standard");
+        net.add_output(back, queue, 1);
+        let way = net.way(&TokenTime::new(queue, done));
+        assert_eq!(way, [on(queue, true), on(aside, true)]);
     }
 
     #[test]
