@@ -74,7 +74,7 @@ impl SimPanel {
             ui.heading(tr("Simulation"));
             ui.label(
                 RichText::new(tr(
-                    "Run goes to the end time; Step goes from one event to the next. \
+                    "Run goes to the end time; Forward goes from one event to the next. \
                      Delays are set on transitions in Edit mode.",
                 ))
                 .weak(),

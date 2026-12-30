@@ -1,6 +1,10 @@
 //! What a series is to run: the parameters with their values, how many runs, and what is looked for.
 
 use super::search::{Axis, MOST_AXES};
+
+/// More never happen: by then the steps are as short as numbers can be told apart.
+const MOST_ROUNDS: u32 = 100;
+
 use super::{Quantity, SeriesWindow};
 use crate::i18n::{tr, trf};
 use crate::tools_ui::{dropdown, field, number, quiet_button};
@@ -97,7 +101,7 @@ impl SeriesWindow {
                  errors: four times as many halve them",
             ));
             let runs = egui::DragValue::new(&mut self.runs);
-            number(ui, runs.speed(0.1).range(1..=1000));
+            number(ui, runs.speed(0.1).range(1..=u32::MAX));
         });
     }
 
@@ -172,10 +176,10 @@ impl SeriesWindow {
                  something keep whole values",
             ));
             let rounds = egui::DragValue::new(&mut wanted.rounds);
-            number(ui, rounds.speed(0.05).range(0..=8));
+            number(ui, rounds.speed(0.05).range(0..=MOST_ROUNDS));
             ui.label(tr("Runs there"));
             let runs = egui::DragValue::new(&mut wanted.runs);
-            number(ui, runs.speed(0.2).range(2..=1000));
+            number(ui, runs.speed(0.2).range(2..=u32::MAX));
         });
     }
 
@@ -194,5 +198,23 @@ impl SeriesWindow {
         } else {
             all
         }
+    }
+
+    /// About how many gigabytes the results take, if that is worth a warning.
+    pub(super) fn memory_text(&self, net: &Net) -> Option<String> {
+        let near = self.goal().map_or(0, |g| {
+            // Five values of each parameter around one point.
+            let points = 5_usize.pow(u32::try_from(self.axes.len()).unwrap_or(0));
+            (points * g.rounds.min(30) as usize).saturating_mul(g.runs as usize)
+        });
+        let runs = (self.grid_size().saturating_mul(self.runs as usize)).saturating_add(near);
+        #[allow(clippy::cast_precision_loss)]
+        let size = runs.saturating_mul(petri_sim::Series::bytes_of_a_run(net)) as f64 / 1e9;
+        (size >= 1.0).then(|| {
+            trf!(
+                "The results take about {n} GB of memory",
+                n = crate::chart::short(size)
+            )
+        })
     }
 }

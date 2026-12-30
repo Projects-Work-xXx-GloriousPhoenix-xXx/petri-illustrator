@@ -2,9 +2,11 @@
 
 mod cells;
 mod palette;
+mod view;
 
 pub(crate) use cells::Cell;
 pub(crate) use palette::Colouring;
+pub(crate) use view::View;
 
 use crate::export::Picture;
 use crate::i18n::tr;
@@ -45,6 +47,8 @@ pub(crate) struct Chart {
     pub(crate) picks: bool,
     /// The point whose distribution is shown.
     pub(crate) picked: Option<[f64; 2]>,
+    /// The part of a map that is shown, if not the whole; a wheel and a drag change it.
+    pub(crate) view: Option<View>,
     /// A value of x to point at.
     pub(crate) mark: Option<f64>,
 }
@@ -220,7 +224,9 @@ impl Chart {
     }
 
     fn draw(&self, painter: &Painter, rect: Rect, look: &Look) -> Option<Plot> {
-        let (x, y) = self.ranges()?;
+        let (x, y) = self
+            .view
+            .map_or_else(|| self.ranges(), |v| Some((v.x, v.y)))?;
         let font = FontId::proportional(12.0);
         let write = |at: Pos2, align: Align2, text: &str, ink: Color32| {
             painter.text(at, align, text, font.clone(), ink)
@@ -248,6 +254,7 @@ impl Chart {
         } else {
             x
         };
+        let told = |v: f64, range: [f64; 2], about: f64| view::fine(v, steps(range, about).1);
         let marks = |range: [f64; 2], about: f64| {
             let (first, step) = steps(range, about);
             (0..200)
@@ -259,7 +266,7 @@ impl Chart {
         let widest = (marks(y, rows))
             .map(|v| {
                 painter
-                    .layout_no_wrap(short(v), font.clone(), look.weak)
+                    .layout_no_wrap(told(v, y, rows), font.clone(), look.weak)
                     .size()
                     .x
             })
@@ -279,7 +286,7 @@ impl Chart {
             write(
                 at - Vec2::new(6.0, 0.0),
                 Align2::RIGHT_CENTER,
-                &short(v),
+                &told(v, y, rows),
                 look.weak,
             );
         }
@@ -291,7 +298,7 @@ impl Chart {
             write(
                 at + Vec2::new(0.0, 6.0),
                 Align2::CENTER_TOP,
-                &short(v),
+                &told(v, x, columns),
                 look.weak,
             );
         }
@@ -406,12 +413,14 @@ impl Chart {
     }
 
     /// The chart in a window, with the values under the pointer; the point clicked, if it `picks`.
-    pub(crate) fn ui(&self, ui: &mut egui::Ui, size: Vec2) -> Option<[f64; 2]> {
-        let sense = if self.picks {
-            egui::Sense::click()
-        } else {
-            egui::Sense::hover()
-        };
+    pub(crate) fn ui(&mut self, ui: &mut egui::Ui, size: Vec2) -> Option<[f64; 2]> {
+        let mut sense = egui::Sense::hover();
+        if self.picks {
+            sense |= egui::Sense::click();
+        }
+        if self.view.is_some() {
+            sense |= egui::Sense::drag();
+        }
         let (rect, response) = ui.allocate_exact_size(size, sense);
         let visuals = ui.visuals();
         let look = Look::of(visuals.dark_mode, visuals.window_fill);
@@ -420,6 +429,7 @@ impl Chart {
         let pointer = response.hover_pos().filter(|p| plot.area.contains(*p))?;
         let clicked = self.picks && response.clicked();
         if !self.cells.is_empty() {
+            self.turn(ui, &response, &plot, pointer);
             let at = self.cell_told(ui, &response, &plot, pointer, &look)?;
             return clicked.then_some(at);
         }

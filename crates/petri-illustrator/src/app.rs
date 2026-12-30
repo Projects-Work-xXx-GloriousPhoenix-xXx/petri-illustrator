@@ -421,7 +421,7 @@ impl App {
         match self.mode {
             Mode::Edit => self.tool_hint(),
             Mode::Play => tr("Click an enabled (green) transition to fire it."),
-            Mode::Simulate => tr("Run or Step; transitions firing now are green."),
+            Mode::Simulate => tr("Run or Forward; transitions firing now are green."),
         }
     }
 

@@ -324,11 +324,11 @@ impl App {
     /// The bar under the canvas in the modes that run the net: what makes it go, and in the
     /// simulation the times and the speed.
     pub(crate) fn run_bar(&mut self, ui: &mut egui::Ui) {
+        let height = self.sim.bar_height;
         if self.mode == Mode::Play {
             ui.horizontal(|ui| {
-                ui.set_min_height(self.sim.buttons_size.y);
+                self.buttons(ui, Self::game_buttons);
                 ui.label(trf!("Fired: {fired}", fired = self.fired));
-                self.at_the_right(ui, Self::game_buttons);
             });
             return;
         }
@@ -336,41 +336,40 @@ impl App {
         if self.sim.bar_width > row {
             // Where nothing can push them out of the window.
             ui.horizontal(|ui| self.sim.settings(ui));
-            ui.horizontal(|ui| self.at_the_right(ui, Self::run_buttons));
+            ui.horizontal(|ui| self.buttons(ui, Self::run_buttons));
             return;
         }
-        ui.horizontal(|ui| {
+        let bar = ui.horizontal(|ui| {
             // All on one level: the buttons are the highest.
-            ui.set_min_height(self.sim.buttons_size.y);
-            let fields = ui.scope(|ui| self.sim.settings(ui)).response.rect.width();
-            self.at_the_right(ui, Self::run_buttons);
-            let between = 4.0 * ui.spacing().item_spacing.x;
-            self.sim.bar_width = fields + between + self.sim.buttons_size.x;
+            ui.set_min_height(height);
+            self.sim.settings(ui);
+            ui.separator();
+            self.buttons(ui, Self::run_buttons);
         });
+        self.sim.bar_width = bar.response.rect.width();
         // It has grown out of the window: the next pass puts it in rows.
         if self.sim.bar_width > row {
             ui.ctx().request_discard("the bar needs another row");
         }
     }
 
-    /// Buttons at the right end of a row, as large as they were the last time.
-    fn at_the_right(&mut self, ui: &mut egui::Ui, buttons: fn(&mut Self, &mut egui::Ui)) {
-        let room = ui.available_width() - self.sim.buttons_size.x;
-        ui.add_space(room.max(0.0));
-        let size = (ui.scope(|ui| buttons(self, ui))).response.rect.size();
-        if (size - self.sim.buttons_size).length() > 0.5 {
-            self.sim.buttons_size = size;
-            ui.ctx().request_discard("the buttons are of another size");
+    /// Buttons in a row, whose height is that of the bar.
+    fn buttons(&mut self, ui: &mut egui::Ui, buttons: fn(&mut Self, &mut egui::Ui)) {
+        let height = (ui.scope(|ui| buttons(self, ui))).response.rect.height();
+        if (height - self.sim.bar_height).abs() > 0.5 {
+            self.sim.bar_height = height;
+            ui.ctx()
+                .request_discard("the buttons are of another height");
         }
     }
 
-    /// Step back, Step and Reset of the token game.
+    /// Back, Forward and Reset of the token game.
     fn game_buttons(&mut self, ui: &mut egui::Ui) {
         if action_button(
             ui,
             !self.past.is_empty(),
             false,
-            tr("Step back"),
+            tr("Back"),
             paint_step_back,
         )
         .on_hover_text(tr("Take the last firing back"))
@@ -378,7 +377,7 @@ impl App {
         {
             self.unfire();
         }
-        if action_button(ui, true, true, tr("Step"), paint_step)
+        if action_button(ui, true, true, tr("Forward"), paint_step)
             .on_hover_text(tr("Fire the most preferred enabled transition"))
             .clicked()
         {
@@ -393,11 +392,11 @@ impl App {
         }
     }
 
-    /// Step back, Run or Pause, Step and Reset.
+    /// Back, Run or Pause, Forward and Reset.
     fn run_buttons(&mut self, ui: &mut egui::Ui) {
         let running = self.sim.is_running();
         let back = self.sim.can_step_back();
-        if action_button(ui, back, false, tr("Step back"), paint_step_back)
+        if action_button(ui, back, false, tr("Back"), paint_step_back)
             .on_hover_text(tr(
                 "Undo the last single thing: the run goes on from there as before",
             ))
@@ -423,7 +422,7 @@ impl App {
             let result = self.sim.run(&self.net, &self.registry);
             self.report(result.map(|()| true));
         }
-        if action_button(ui, !running, false, tr("Step"), paint_step)
+        if action_button(ui, !running, false, tr("Forward"), paint_step)
             .on_hover_text(tr("Do the next single thing: one firing starts or ends"))
             .clicked()
         {

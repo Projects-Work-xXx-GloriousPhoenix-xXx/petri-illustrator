@@ -15,13 +15,14 @@ pub(crate) use results::Results;
 pub(crate) use search::{Axis, Failed, Goal, MOST_AXES, Progress, Search, values};
 
 use crate::app::{App, Mode};
+use crate::chart::View;
 use crate::i18n::{tr, trf};
 use crate::token_times_ui::Distribution;
 use crate::tools_ui::{dropdown, field, quiet_button};
 use columns::next_quantity;
 use eframe::egui::{self, RichText, Vec2};
 use job::Job;
-use search::{MOST_POINTS, MOST_RUNS};
+use search::MOST_POINTS;
 use settings::Wanted;
 use settling::Settled;
 
@@ -37,6 +38,8 @@ pub(crate) struct SeriesWindow {
     shown: usize,
     /// Which map, with three parameters; the one with the best point if none is chosen.
     slice: Option<usize>,
+    /// The part of the map shown, if not the whole.
+    view: Option<View>,
     job: Option<Job<Results>>,
     results: Option<Results>,
     settling: Option<Job<Settled>>,
@@ -54,6 +57,7 @@ impl Default for SeriesWindow {
             wanted: Wanted::default(),
             shown: 0,
             slice: None,
+            view: None,
             job: None,
             results: None,
             settling: None,
@@ -106,7 +110,7 @@ impl SeriesWindow {
         match outcome {
             Ok(results) => {
                 self.results = Some(results);
-                self.slice = None;
+                (self.slice, self.view) = (None, None);
                 true
             }
             Err(e) => {
@@ -181,19 +185,30 @@ impl SeriesWindow {
         let mut chart = results.chart(&columns, self.shown, slice);
         if let Some(chart) = &mut chart {
             chart.picks = timed;
+            chart.view = self.view;
             chart.picked = (open.filter(|d| timed && d.which == column.of))
                 .and_then(|d| results.place_of(d.series?, slice));
             let height = if chart.cells.is_empty() { 280.0 } else { 340.0 };
             let size = Vec2::new(ui.available_width().max(420.0), height);
-            if let Some(point) =
-                (chart.ui(ui, size)).and_then(|clicked| results.point_at(clicked, slice))
-            {
+            let clicked = chart.ui(ui, size);
+            self.view = chart.view;
+            if let Some(point) = clicked.and_then(|clicked| results.point_at(clicked, slice)) {
                 let of = Distribution::of_series(point, column.of, column.colour);
                 asked.distribution = Some(of);
             }
         }
         ui.horizontal_wrapped(|ui| {
             if let Some(chart) = chart.as_ref().filter(|c| !c.cells.is_empty()) {
+                if let Some(best) = chart.around_the_best()
+                    && quiet_button(ui, true, tr("To the best"))
+                        .on_hover_text(tr("Shows the finest cells around it. The wheel zooms too"))
+                        .clicked()
+                {
+                    self.view = Some(best);
+                }
+                if quiet_button(ui, self.view.is_some(), tr("Whole map")).clicked() {
+                    self.view = None;
+                }
                 crate::chart::Colouring::ui(ui, chart.extent()[0]);
             }
             if let Some(chart) = &chart
@@ -231,11 +246,10 @@ impl App {
         let series = &mut self.series;
         series.problem = None;
         let points = series.grid_size();
-        if points > MOST_POINTS || points * series.runs as usize > MOST_RUNS {
+        if points > MOST_POINTS {
             series.problem = Some(trf!(
-                "Too many runs: at most {points} choices of the values and {runs} runs in all",
-                points = MOST_POINTS,
-                runs = MOST_RUNS
+                "Too many choices of the values: at most {points}",
+                points = MOST_POINTS
             ));
             return;
         }
@@ -340,6 +354,9 @@ impl App {
             ui.horizontal(|ui| {
                 start = ui.button(tr("Run")).clicked();
                 ui.weak(self.series.runs_text());
+                if let Some(text) = self.series.memory_text(&self.net) {
+                    ui.colored_label(ui.visuals().warn_fg_color, text);
+                }
             });
         }
         if let Some(problem) = &self.series.problem {

@@ -12,8 +12,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub(crate) const MOST_AXES: usize = 3;
 /// The most points of the grid.
 pub(crate) const MOST_POINTS: usize = 1000;
-/// The most runs of all the points of the grid.
-pub(crate) const MOST_RUNS: usize = 200_000;
 /// Near how many different points one looks at once.
 const MOST_CENTRES: usize = 3;
 
@@ -52,6 +50,17 @@ impl Axis {
 /// 0.3 and not 0.30000000000000004.
 fn plain(value: f64) -> f64 {
     format!("{value:.10}").parse().unwrap_or(value)
+}
+
+/// Half of `step`, while [`plain`] still tells the points apart.
+fn finer(step: f64, whole: bool) -> f64 {
+    if whole {
+        (step / 2.0).ceil()
+    } else if step > 1e-8 {
+        step / 2.0
+    } else {
+        step
+    }
 }
 
 /// The values from `from` to `to` by `step`, at most `most` of them.
@@ -246,7 +255,16 @@ impl Search {
                 .collect();
             for round in 1..=goal.rounds {
                 let last: Vec<&Point> = points.iter().filter(|p| p.round == round - 1).collect();
-                let next = self.nearer(&goal.centres(&last), &whole);
+                let centres = goal.centres(&last);
+                // Whole values next to one another, or as near as numbers can be told apart: once
+                // is enough, for more runs of them.
+                let finest = |c: &&Point| {
+                    (c.steps.iter().zip(&whole)).all(|(s, whole)| finer(*s, *whole) == *s)
+                };
+                if round > 1 && centres.iter().all(finest) {
+                    break;
+                }
+                let next = self.nearer(&centres, &whole);
                 let mut next = self.points(next, round, goal.runs, registry, progress, stopped)?;
                 for point in &mut next {
                     if let Some(old) = points.iter().find(|p| p.at == point.at) {
@@ -312,13 +330,7 @@ impl Search {
         let mut found: Vec<(Vec<f64>, Vec<f64>)> = Vec::new();
         for centre in centres {
             let steps: Vec<f64> = (centre.steps.iter().zip(whole))
-                .map(|(step, whole)| {
-                    if *whole {
-                        (step / 2.0).ceil()
-                    } else {
-                        plain(step / 2.0)
-                    }
-                })
+                .map(|(step, whole)| finer(*step, *whole))
                 .collect();
             let along: Vec<Vec<f64>> = (0..steps.len())
                 .map(|i| {

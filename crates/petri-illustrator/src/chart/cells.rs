@@ -1,6 +1,7 @@
 //! A map: a value over two others, as cells of a colour.
 
-use super::{Chart, Colouring, Look, Plot, short, within};
+use super::view::fine;
+use super::{Chart, Colouring, Look, Plot, within};
 use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
@@ -20,7 +21,8 @@ impl Cell {
     fn rect(&self, plot: &Plot) -> Rect {
         let corner =
             |k: f64| plot.at([self.at[0] + k * self.half[0], self.at[1] + k * self.half[1]]);
-        Rect::from_two_pos(corner(-1.0), corner(1.0))
+        // What of it is in the part shown.
+        Rect::from_two_pos(corner(-1.0), corner(1.0)).intersect(plot.area)
     }
 }
 
@@ -35,9 +37,9 @@ fn ink_on(color: Color32) -> Color32 {
 }
 
 impl Chart {
-    /// The least and the greatest of the values of the cells.
+    /// The least and the greatest of the values of the cells that are seen.
     pub(crate) fn extent(&self) -> [f64; 2] {
-        (self.cells.iter()).fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], c| {
+        (self.seen().into_iter()).fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], c| {
             [a.min(c.value), b.max(c.value)]
         })
     }
@@ -52,14 +54,19 @@ impl Chart {
                 value
             }
         };
+        // In a part of the map the values are near one another.
+        let step = self.view.map_or(f64::INFINITY, |_| (most - least) / 50.0);
         for cell in &self.cells {
+            let rect = cell.rect(plot);
+            if !rect.is_positive() {
+                continue;
+            }
             let part = if most > least {
                 (by(cell.value) - by(least)) / (by(most) - by(least))
             } else {
                 0.5
             };
             let color = colouring.palette.at(look.dark, part);
-            let rect = cell.rect(plot);
             painter.rect_filled(rect, 0.0, color);
             let gap = Stroke::new(1.0, look.surface);
             painter.rect_stroke(rect, 0.0, gap, StrokeKind::Inside);
@@ -70,7 +77,7 @@ impl Chart {
                 painter.text(
                     rect.center(),
                     Align2::CENTER_CENTER,
-                    short(cell.value),
+                    fine(cell.value, step),
                     FontId::proportional(11.0),
                     ink_on(color),
                 );
@@ -78,6 +85,9 @@ impl Chart {
         }
         for cell in self.cells.iter().filter(|c| c.best) {
             let rect = cell.rect(plot);
+            if !rect.is_positive() {
+                continue;
+            }
             painter.rect_stroke(
                 rect,
                 0.0,
@@ -94,9 +104,10 @@ impl Chart {
         const PIECES: u8 = 24;
         const PIECE: Vec2 = Vec2::new(5.0, 9.0);
         let [least, most] = self.extent();
+        let step = self.view.map_or(f64::INFINITY, |_| (most - least) / 50.0);
         let font = FontId::proportional(12.0);
         let write = |at: Pos2, value: f64| {
-            let text = short(value);
+            let text = fine(value, step);
             painter.text(at, Align2::LEFT_CENTER, text, font.clone(), look.weak)
         };
         let colouring = Colouring::chosen();
@@ -138,6 +149,9 @@ impl Chart {
                 return;
             };
             let r = cell.rect(plot).shrink(2.0);
+            if !r.is_positive() {
+                return;
+            }
             let corners = [r.left_top(), r.right_top(), r.right_bottom()];
             let path = [&corners[..], &[r.left_bottom(), r.left_top()]].concat();
             painter.add(egui::Shape::line(
@@ -179,6 +193,7 @@ impl Chart {
             }
             ui.strong(within(cell.value, cell.error));
             self.pick_hint(ui);
+            ui.label(egui::RichText::new(tr("Wheel: zoom, drag: move")).weak());
         });
         Some(cell.at)
     }

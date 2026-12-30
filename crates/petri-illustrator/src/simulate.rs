@@ -55,8 +55,8 @@ pub(crate) struct SimPanel {
     speed: crate::speed::Speed,
     /// How wide its part of the toolbar is in one row.
     pub(crate) bar_width: f32,
-    /// How large the buttons at its right end are together.
-    pub(crate) buttons_size: eframe::egui::Vec2,
+    /// How high its buttons are.
+    pub(crate) bar_height: f32,
     /// Whether a run at a set speed stops where firings end (View → Show every token move).
     pub(crate) exact_moves: bool,
     /// Real time left to show the state between firings (see [`SHOW_ENDS`]).
@@ -85,7 +85,7 @@ impl Default for SimPanel {
             outcome: None,
             speed: crate::speed::Speed::default(),
             bar_width: 0.0,
-            buttons_size: eframe::egui::Vec2::ZERO,
+            bar_height: 0.0,
             exact_moves: true,
             showing: 0.0,
             owed: 0.0,

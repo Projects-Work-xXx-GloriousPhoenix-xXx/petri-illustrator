@@ -110,7 +110,7 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
     (
         "Modes",
         "The switch at the top (or Shift+E, Shift+T, Shift+S): Edit builds the net, Token game \
-         fires transitions by hand (enabled ones are green; click one, or Step), Simulation runs \
+         fires transitions by hand (enabled ones are green; click one, or Forward), Simulation runs \
          the net in time and gathers statistics.",
     ),
     (

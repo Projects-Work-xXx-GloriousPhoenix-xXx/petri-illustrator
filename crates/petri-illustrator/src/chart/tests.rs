@@ -48,7 +48,7 @@ fn a_picture_has_the_values_and_their_errors() {
 }
 
 /// Clicks in the middle of `chart`, 400 by 300, after `move_by`; what it says.
-fn click(chart: &Chart, move_by: Vec2) -> Option<[f64; 2]> {
+fn click(chart: &mut Chart, move_by: Vec2) -> Option<[f64; 2]> {
     let ctx = egui::Context::default();
     let mut found = None;
     let mut at = Pos2::ZERO;
@@ -94,12 +94,12 @@ fn a_click_tells_the_point_under_it() {
         picked: Some([2.0, 1.0]),
         ..Chart::default()
     };
-    assert_eq!(click(&map, Vec2::new(60.0, 0.0)), Some([2.0, 1.0]));
-    assert_eq!(click(&map, Vec2::new(-35.0, 0.0)), Some([1.25, 1.0]));
+    assert_eq!(click(&mut map, Vec2::new(60.0, 0.0)), Some([2.0, 1.0]));
+    assert_eq!(click(&mut map, Vec2::new(-35.0, 0.0)), Some([1.25, 1.0]));
     map.picks = false;
-    assert_eq!(click(&map, Vec2::new(60.0, 0.0)), None);
+    assert_eq!(click(&mut map, Vec2::new(60.0, 0.0)), None);
 
-    let lines = Chart {
+    let mut lines = Chart {
         lines: vec![Line {
             marks: true,
             points: vec![[1.0, 5.0], [2.0, 6.0], [3.0, 7.0]],
@@ -109,5 +109,84 @@ fn a_click_tells_the_point_under_it() {
         picked: Some([1.0, 0.0]),
         ..Chart::default()
     };
-    assert_eq!(click(&lines, Vec2::new(150.0, 0.0)), Some([3.0, 0.0]));
+    assert_eq!(click(&mut lines, Vec2::new(150.0, 0.0)), Some([3.0, 0.0]));
+}
+
+#[test]
+fn the_wheel_zooms_a_map_and_a_drag_moves_it() {
+    let cell = |x: f64, y: f64| Cell {
+        at: [x, y],
+        half: [0.5, 0.5],
+        value: x + y,
+        error: 0.0,
+        best: false,
+    };
+    let mut map = Chart {
+        cells: vec![
+            cell(1.0, 1.0),
+            cell(2.0, 1.0),
+            cell(1.0, 2.0),
+            cell(2.0, 2.0),
+        ],
+        picks: true,
+        ..Chart::default()
+    };
+    let ctx = egui::Context::default();
+    let mut at = Pos2::ZERO;
+    // What is left of the scroll for the window around.
+    let mut left = 0.0;
+    let mut pass = |map: &mut Chart, events: &dyn Fn(Pos2) -> Vec<egui::Event>| {
+        let input = egui::RawInput {
+            events: events(at),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            at = ui.cursor().min + Vec2::new(200.0, 150.0);
+            map.ui(ui, Vec2::new(400.0, 300.0));
+            left = ui.input(|i| i.smooth_scroll_delta.y);
+        });
+        out.textures_delta.clear();
+        left
+    };
+    let wheel = |y: f32| {
+        move |_: Pos2| {
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, y),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::default(),
+            }]
+        }
+    };
+    pass(&mut map, &|_| vec![]);
+    pass(&mut map, &|at| vec![egui::Event::PointerMoved(at)]);
+    // Back from the whole map: the window scrolls.
+    let mut passed = pass(&mut map, &wheel(-60.0));
+    for _ in 0..30 {
+        passed += pass(&mut map, &|_| vec![]);
+    }
+    assert!(passed < 0.0 && map.view.is_none());
+    let mut passed = pass(&mut map, &wheel(100.0));
+    for _ in 0..30 {
+        passed += pass(&mut map, &|_| vec![]);
+    }
+    assert!(passed.abs() < 1e-3, "{passed}");
+    let near = map.view.expect("it is zoomed");
+    assert!(near.x[1] - near.x[0] < 1.5 && near.x[0] > 0.5 && near.x[1] < 2.5);
+    let button = |pos: Pos2, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    pass(&mut map, &|at| vec![button(at, true)]);
+    for by in [15.0, 30.0] {
+        pass(&mut map, &|at| {
+            vec![egui::Event::PointerMoved(at + Vec2::new(by, 0.0))]
+        });
+    }
+    let moved = map.view.unwrap();
+    assert!(moved.x[0] < near.x[0], "{moved:?} after {near:?}");
+    assert_eq!(moved.y, near.y);
 }

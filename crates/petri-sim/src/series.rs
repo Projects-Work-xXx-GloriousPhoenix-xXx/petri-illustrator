@@ -160,7 +160,21 @@ impl Series {
             1
         };
         let lists = self.nets.len() * self.runs as usize * kinds * net.token_times.len();
-        (ALL / lists.max(1)).clamp(10, 100_000)
+        (ALL / lists.max(1)).clamp(1, 100_000)
+    }
+
+    /// About how much memory the outcome of one run of `net` takes, with few of the times.
+    #[must_use]
+    pub fn bytes_of_a_run(net: &Net) -> usize {
+        let kinds = if net.has_coloured_tokens() {
+            net.colours.len() + 2
+        } else {
+            1
+        };
+        let nodes = net.places.len() * size_of::<crate::PlaceStats>()
+            + net.transitions.len() * size_of::<Option<crate::TransitionStats>>();
+        let times = net.token_times.len() * (size_of::<Collected>() + size_of::<Summary>() + 16);
+        size_of::<RunOutcome>() + kinds * (nodes + times)
     }
 
     fn start(

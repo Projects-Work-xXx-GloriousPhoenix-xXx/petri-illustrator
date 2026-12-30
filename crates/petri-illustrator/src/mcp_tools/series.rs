@@ -249,8 +249,8 @@ fn goal(net: &Net, find: &Value) -> Result<Goal, String> {
             colour,
         },
         greatest,
-        rounds: whole("rounds", 2, 0, 8),
-        runs: whole("runs", 40, 2, 1000),
+        rounds: whole("rounds", 2, 0, 100),
+        runs: whole("runs", 40, 2, 100_000),
     })
 }
 
@@ -294,7 +294,7 @@ impl App {
         let seed = args.get("seed").and_then(Value::as_u64).unwrap_or(1);
         let runs = (args.get("runs").and_then(Value::as_u64))
             .unwrap_or(10)
-            .clamp(1, 1000);
+            .clamp(1, 100_000);
         let net = self.document();
         let items = items(&net, args)?;
         let (names, values) = axes(&net, args)?;

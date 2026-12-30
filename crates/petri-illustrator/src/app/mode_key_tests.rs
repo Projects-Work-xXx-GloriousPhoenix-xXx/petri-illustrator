@@ -67,11 +67,11 @@ fn run_and_step_stay_in_a_narrow_window() {
     let wide = bar_words(&mut app, 1900.0);
     let step = |a: &egui::Rect, b: &egui::Rect| (a.center().y - b.center().y).abs();
     assert!(step(&row(&wide, "Reset"), &row(&wide, "Speed")) < 1.5);
-    // The buttons are at the right end, in their order.
-    let of = ["Speed", "Step back", "Run", "Step", "Reset"].map(|w| row(&wide, w).right());
-    assert!(of.is_sorted() && of[4] > 1850.0 && of[1] > 1400.0, "{of:?}");
+    // The buttons go right after the slider, in their order.
+    let of = ["Speed", "Back", "Run", "Forward", "Reset"].map(|w| row(&wide, w).right());
+    assert!(of.is_sorted() && of[4] < 1300.0, "{of:?}");
     let narrow = bar_words(&mut app, 600.0);
-    for word in ["Step back", "Run", "Step", "Reset", "Speed"] {
+    for word in ["Back", "Run", "Forward", "Reset", "Speed"] {
         assert!(row(&narrow, word).right() < 600.0, "{word}");
     }
     assert!(step(&row(&narrow, "Reset"), &row(&narrow, "Speed")) > 15.0);

@@ -207,7 +207,7 @@ impl SeriesWindow {
             };
             settled.quantities.iter().position(|q| *q == of)
         });
-        if let Some(chart) = settled.chart(shown.unwrap_or(0)) {
+        if let Some(mut chart) = settled.chart(shown.unwrap_or(0)) {
             chart.ui(ui, Vec2::new(ui.available_width().max(420.0), 220.0));
         }
         if hide || taken.is_some() {

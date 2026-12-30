@@ -416,3 +416,39 @@ fn the_warm_up_is_found_and_a_net_that_does_not_keep_up_is_told_of() {
     assert_eq!(with, [1.5]);
     frame(&mut app);
 }
+
+#[test]
+fn looking_nearer_ends_where_there_is_nothing_nearer() {
+    let mut app = shared();
+    app.sim.end = 20.0;
+    app.series.open = true;
+    app.series.runs = 2;
+    app.series.axes = vec![Axis::of(&app.net, "n")];
+    over(&mut app, 0, [1.0, 4.0, 1.0]);
+    app.series.wanted.greatest = Some(false);
+    (app.series.wanted.rounds, app.series.wanted.runs) = (100, 3);
+    app.start_series();
+    finish(&mut app);
+    let results = app.series.results().unwrap();
+    // Whole numbers next to one another: the grid is all there is, but its best is run again.
+    assert_eq!(results.points.iter().map(|p| p.round).max(), Some(1));
+
+    app.series.axes = vec![Axis::of(&app.net, "a")];
+    over(&mut app, 0, [0.2, 0.4, 0.1]);
+    app.start_series();
+    finish(&mut app);
+    let results = app.series.results().unwrap();
+    let last = results.points.iter().map(|p| p.round).max().unwrap();
+    assert!((20..30).contains(&last), "{last}");
+}
+
+#[test]
+fn many_runs_are_allowed_with_a_word_about_the_memory() {
+    let mut app = shared();
+    app.series.axes = vec![Axis::of(&app.net, "a")];
+    app.series.runs = 1000;
+    assert_eq!(app.series.memory_text(&app.net), None);
+    app.series.runs = 5_000_000;
+    let text = app.series.memory_text(&app.net).unwrap();
+    assert!(text.contains("GB"), "{text}");
+}

@@ -341,7 +341,7 @@ impl App {
                 }
                 let laws = shown.laws.as_ref().map_or(&[][..], |(_, laws)| laws);
                 let chosen = shown.chosen.unwrap_or(0);
-                let chart = chart(times, laws.get(chosen).map(|l| &l.law));
+                let mut chart = chart(times, laws.get(chosen).map(|l| &l.law));
                 chart.ui(ui, Vec2::new(ui.available_width().max(420.0), 300.0));
                 ui.horizontal(|ui| {
                     if quiet_button(ui, true, tr("Save the chart")).clicked() {
