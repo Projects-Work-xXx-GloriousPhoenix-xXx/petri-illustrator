@@ -1,0 +1,150 @@
+// The charts of a series of runs as SVG: a map over two parameters, a line over one, a histogram.
+"use strict";
+
+// As in the program. The blue one is for the theme: the least is near the background.
+const PALETTES = {
+  blue: { name: "Синя", dark: ["#14304f", "#2a78c8", "#c4e0ff"], light: ["#dcebfb", "#428fde", "#0a3568"] },
+  temperature: { name: "Температура", dark: ["#313695", "#4575b4", "#91bfdb", "#ffffbf", "#fdae61", "#d73027", "#a50026"] },
+  viridis: { name: "Viridis", dark: ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"] },
+  fire: { name: "Вогонь", dark: ["#160b39", "#57106e", "#bc3754", "#f98e09", "#fcffa4"] },
+  grey: { name: "Сіра", dark: ["#303030", "#f0f0f0"], light: ["#f0f0f0", "#202020"] },
+};
+// The colour at this part of the way from the least to the greatest, and the ink that is read on it.
+function paletteColour(id, part) {
+  const palette = PALETTES[id] || PALETTES.blue;
+  const stops = ((!darkTheme() && palette.light) || palette.dark).map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+  const x = Math.min(Math.max(part, 0), 1) * (stops.length - 1);
+  const i = Math.min(Math.floor(x), stops.length - 2);
+  const [r, g, b] = stops[i].map((v, k) => Math.round(v + (stops[i + 1][k] - v) * (x - i)));
+  return { fill: `rgb(${r} ${g} ${b})`, ink: 0.299 * r + 0.587 * g + 0.114 * b > 140 ? "#111" : "#fff" };
+}
+
+const chartOf = (width, height, name, inside) =>
+  `<svg class="chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(name)}">${inside}</svg>`;
+const textAt = (kind, x, y, anchor, text) => `<text class="${kind}" x="${x}" y="${y}" text-anchor="${anchor}">${escapeHtml(text)}</text>`;
+// The name of the upright axis goes along it.
+const uprightName = (y, text) => `<text class="axis" transform="translate(13 ${y}) rotate(-90)" text-anchor="middle">${escapeHtml(text)}</text>`;
+
+// Round numbers from `least` to `most`, about `about` of them.
+function roundNumbers(least, most, about) {
+  const raw = (most - least) / Math.max(about, 1) || 1;
+  const size = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((k) => k * size).find((s) => s >= raw * 0.999);
+  const all = [];
+  for (let k = Math.ceil(least / step - 1e-9); k * step <= most + 1e-9 * step; k += 1) all.push(Number((k * step).toPrecision(12)));
+  return all;
+}
+
+// The points of one map: with a third parameter there is one for each of its values.
+const sliceOf = (p) => p.at.slice(2).join(" ");
+
+// Around the best point where the runs went nearer to it, or null where they did not.
+function nearTheBest(runs) {
+  const best = runs.points[runs.found?.best];
+  if (!best || !best.round || best.steps.length < 2) return null;
+  return best.at.slice(0, 2).map((at, k) => [at - 4.5 * (best.steps[k] || 1), at + 4.5 * (best.steps[k] || 1)]);
+}
+
+function mapChart(runs, q, { palette, log, picked, slice, near }, width) {
+  const half = (step) => (step > 0 ? step / 2 : 0.5);
+  // One run again nearer still stands for all the piece it did in the grid.
+  const all = runs.points.flatMap((p, i) => (q.known[i].runs && sliceOf(p) === slice
+    ? p.areas.map((steps, k) => ({ i, at: p.at, half: steps.map(half), of: q.known[i], last: k === p.areas.length - 1 })) : []))
+    .sort((a, b) => b.half[0] * b.half[1] - a.half[0] * a.half[1]);
+  if (!all.length) return "";
+  const whole = [0, 1].map((k) => [Math.min(...all.map((c) => c.at[k] - c.half[k])), Math.max(...all.map((c) => c.at[k] + c.half[k]))]);
+  const box = near ? near.map(([a, b], k) => [Math.max(a, whole[k][0]), Math.min(b, whole[k][1])]) : whole;
+  const cells = all.filter((c) => box.every(([a, b], k) => c.at[k] + c.half[k] > a && c.at[k] - c.half[k] < b));
+
+  const [L, T, R, B] = [66, 30, 4, 42];
+  const height = Math.round(Math.min(Math.max(width * 0.62, 270), 480));
+  const X = (v) => L + ((v - box[0][0]) / (box[0][1] - box[0][0])) * (width - L - R);
+  const Y = (v) => T + ((box[1][1] - v) / (box[1][1] - box[1][0])) * (height - T - B);
+  const means = cells.map((c) => c.of.mean);
+  const [least, most] = [Math.min(...means), Math.max(...means)];
+  const f = log && least > 0 ? Math.log : (v) => v;
+  const part = (v) => (most > least ? (f(v) - f(least)) / (f(most) - f(least)) : 0.5);
+  const longest = Math.max(...means.map((v) => shortNumber(v).length));
+  let out = "";
+  let over = "";
+  for (const c of cells) {
+    const [x, y] = [Math.max(X(c.at[0] - c.half[0]), L), Math.max(Y(c.at[1] + c.half[1]), T)];
+    const w = Math.min(X(c.at[0] + c.half[0]), width - R) - x;
+    const h = Math.min(Y(c.at[1] - c.half[1]), height - B) - y;
+    const place = `x="${x + 0.75}" y="${y + 0.75}" width="${Math.max(w - 1.5, 0.5)}" height="${Math.max(h - 1.5, 0.5)}" rx="${Math.min(w, h) > 14 ? 2 : 0}"`;
+    const { fill, ink } = paletteColour(palette, part(c.of.mean));
+    const covered = cells.some((o) => o.half[0] < c.half[0] && Math.abs(o.at[0] - c.at[0]) < o.half[0] + 1e-12 && Math.abs(o.at[1] - c.at[1]) < o.half[1] + 1e-12);
+    out += `<g class="mark" data-point="${c.i}"><rect ${place} fill="${fill}"/>${w > longest * 7 + 6 && h > 17 && !covered
+      ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" fill="${ink}">${shortNumber(c.of.mean)}</text>` : ""}</g>`;
+    if (c.last && runs.found?.best === c.i) over += `<rect class="best" ${place}/>`;
+    if (c.last && picked === c.i) over += `<rect class="picked" ${place}/>`;
+  }
+  // The values of the grid stand under it; of a part of it, round numbers.
+  const values = (k, room) => {
+    const own = [...new Set(cells.map((c) => c.at[k]))].filter((v) => v >= box[k][0] && v <= box[k][1]).sort((a, b) => a - b);
+    return own.length <= room ? own : roundNumbers(...box[k], room);
+  };
+  for (const v of values(0, (width - L) / 48)) out += textAt("tick", X(v), height - B + 16, "middle", shortNumber(v));
+  for (const v of values(1, (height - T) / 24)) out += textAt("tick", L - 7, Y(v) + 4, "end", shortNumber(v));
+  out += textAt("axis", (L + width - R) / 2, height - 6, "middle", runs.parameters[0]);
+  out += uprightName((T + height - B) / 2, runs.parameters[1]);
+  // What the colours mean.
+  const wide = Math.min(170, width * 0.35);
+  const texts = [least, most].map(shortNumber);
+  const from = width - R - wide - texts[1].length * 7 - 6;
+  for (let k = 0; k < 32; k += 1) out += `<rect x="${from + (k * wide) / 32}" y="6" width="${wide / 32 + 0.5}" height="10" fill="${paletteColour(palette, k / 31).fill}"/>`;
+  out += textAt("tick", from - 6, 15, "end", texts[0]) + textAt("tick", from + wide + 6, 15, "start", texts[1]);
+  return chartOf(width, height, quantityTitle(q), out + over);
+}
+
+function lineChart(runs, q, { picked }, width) {
+  const all = runs.points.map((p, i) => ({ i, x: p.at[0] ?? 0, of: q.known[i] })).filter((c) => c.of.runs);
+  if (!all.length) return "";
+  const [L, T, R, B] = [66, 12, 10, 42];
+  const height = Math.round(Math.min(Math.max(width * 0.55, 250), 420));
+  const [x0, x1] = [Math.min(...all.map((c) => c.x)), Math.max(...all.map((c) => c.x))];
+  const pad = (x1 - x0 || 1) * 0.05;
+  const top = Math.max(...all.map((c) => c.of.mean + c.of.error)) * 1.05 || 1;
+  const X = (v) => L + ((v - x0 + pad) / (x1 - x0 + 2 * pad)) * (width - L - R);
+  const Y = (v) => T + (1 - v / top) * (height - T - B);
+  let out = "";
+  for (const v of roundNumbers(0, top, 6)) out += `<line class="grid" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/>${textAt("tick", L - 7, Y(v) + 4, "end", shortNumber(v))}`;
+  const room = (width - L) / 48;
+  for (const v of all.length <= room ? all.map((c) => c.x) : roundNumbers(x0, x1, room)) out += textAt("tick", X(v), height - B + 16, "middle", shortNumber(v));
+  if (runs.parameters.length) out += textAt("axis", (L + width - R) / 2, height - 6, "middle", runs.parameters[0]);
+  out += uprightName((T + height - B) / 2, KINDS[q.kind][0]);
+  out += `<polyline class="line" points="${all.map((c) => `${X(c.x)},${Y(c.of.mean)}`).join(" ")}"/>`;
+  const reach = Math.max(...all.slice(1).map((c, k) => X(c.x) - X(all[k].x)), 12);
+  for (const { i, x, of } of all) {
+    out += `<g class="mark" data-point="${i}"><rect x="${X(x) - reach / 2}" y="${T}" width="${reach}" height="${height - T - B}" fill="transparent"/>
+      <line class="error-bar" x1="${X(x)}" x2="${X(x)}" y1="${Y(of.mean + of.error)}" y2="${Y(Math.max(of.mean - of.error, 0))}"/>
+      <circle class="dot${i === picked ? " on" : ""}" cx="${X(x)}" cy="${Y(of.mean)}" r="${i === picked ? 6.5 : 4.5}"/></g>`;
+  }
+  return chartOf(width, height, quantityTitle(q), out);
+}
+
+function histogram(times, width) {
+  const [L, T, R, B] = [46, 12, 8, 40];
+  const height = Math.round(Math.min(Math.max(width * 0.6, 210), 320));
+  // The longest hundredth would press all the others together.
+  const sorted = Float64Array.from(times.values).sort();
+  const most = sorted[Math.floor(sorted.length * 0.99)] || 1;
+  const n = Math.min(Math.max(Math.round(Math.sqrt(sorted.length)), 5), 28);
+  const shares = Array(n).fill(0);
+  for (const v of sorted) if (v <= most) shares[Math.min(Math.floor((v / most) * n), n - 1)] += 1 / sorted.length;
+  const top = Math.max(...shares) * 1.05;
+  const X = (v) => L + (v / most) * (width - L - R);
+  const Y = (v) => T + (1 - v / top) * (height - T - B);
+  let out = "";
+  for (const v of roundNumbers(0, top, 4)) out += `<line class="grid" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/>${textAt("tick", L - 7, Y(v) + 4, "end", `${shortNumber(v * 100)} %`)}`;
+  for (const v of roundNumbers(0, most, width / 70)) out += textAt("tick", X(v), height - B + 16, "middle", shortNumber(v));
+  shares.forEach((share, k) => {
+    const [a, b] = [(k * most) / n, ((k + 1) * most) / n];
+    out += `<g class="mark" data-text="${shortNumber(a)} – ${shortNumber(b)}: ${shortNumber(share * 100)} % маркерів"><rect x="${X(a)}" y="${T}" width="${X(b) - X(a)}" height="${height - T - B}" fill="transparent"/>
+      <rect class="bar" x="${X(a) + 1}" y="${Y(share)}" width="${Math.max(X(b) - X(a) - 2, 1)}" height="${Y(0) - Y(share)}"/></g>`;
+  });
+  const right = X(times.mean) > width * 0.6;
+  out += `<line class="mean" x1="${X(times.mean)}" x2="${X(times.mean)}" y1="${T}" y2="${height - B}"/>` +
+    textAt("tick", X(times.mean) + (right ? -6 : 6), T + 9, right ? "end" : "start", `середній ${shortNumber(times.mean)}`);
+  return chartOf(width, height, "Розподіл часу маркерів", out + textAt("axis", (L + width - R) / 2, height - 5, "middle", "час маркера"));
+}

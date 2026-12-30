@@ -70,14 +70,16 @@ function solutionForm(old, onAbout) {
       <button type="button" class="theme danger" data-do="remove">Прибрати розв'язок</button></div>
     <label>Назва розв'язку<input data-field="name" placeholder="Чиста мережа Петрі"></label>
     <label>Файли${old ? " (нові замінять усі теперішні)" : ""}
-      ${fileField(`data-field="files" multiple accept=".pnml,.svg,.png,.json"`, "Вибрати файли")}
-      <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, порожні поля заповняться з нього, а заповнені можна замінити.</small></label>
+      ${fileField(`data-field="files" multiple accept=".pnml,.svg,.png,.json,.runs"`, "Вибрати файли")}
+      <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, порожні поля заповняться з нього, а заповнені можна замінити. Файли .runs ідуть у дослідження.</small></label>
     <p class="other-texts" role="status" hidden><span></span><button type="button" class="theme" data-do="replace">Замінити</button></p>
     <div class="pictures-form"></div>
     <label>Як побудована модель<textarea data-field="text" rows="8"></textarea></label>
     <fieldset><legend>Відповіді</legend><div class="answers-form"></div>
       <button type="button" class="theme" data-do="answer">＋ Рядок</button></fieldset>
     <label>Як отримано відповіді<textarea data-field="simulation" rows="2"></textarea></label>`;
+  const study = studyForm(old?.study);
+  root.append(study.root);
   const field = Object.fromEntries([...root.querySelectorAll("[data-field]")].map((e) => [e.dataset.field, e]));
   const answers = root.querySelector(".answers-form");
   const pictures = root.querySelector(".pictures-form");
@@ -161,7 +163,9 @@ function solutionForm(old, onAbout) {
   root.querySelector("[data-do=answer]").addEventListener("click", () => addAnswer());
 
   field.files.addEventListener("change", async () => {
-    const chosen = [...field.files.files];
+    const all = [...field.files.files];
+    let forStudy = all.filter(isRuns);
+    let chosen = all.filter((f) => !isRuns(f));
     let captions = {};
     let order = Object.keys(CAPTIONS);
     const json = chosen.find((f) => f.name.toLowerCase().endsWith(".json"));
@@ -174,12 +178,19 @@ function solutionForm(old, onAbout) {
         order = (t.pictures || []).map((p) => safeName(p.file));
         captions = Object.fromEntries((t.pictures || []).map((p) => [safeName(p.file), p.caption]));
         main ||= safeName((t.pictures || []).find((p) => p.main)?.file || "");
+        if (t.study && study.isEmpty()) {
+          study.set(t.study);
+          const own = t.study.filter((b) => b.type === "picture").map((b) => b.file);
+          forStudy = all.filter((f) => isRuns(f) || own.includes(f.name));
+          chosen = all.filter((f) => !forStudy.includes(f));
+        }
         onAbout(t);
       } catch (e) {
         alert(`${json.name}: ${e.message}`);
       }
     }
     offer();
+    if (forStudy.length) await study.take(forStudy);
     const rest = chosen.filter((f) => f !== json);
     files = rest.length ? rest.map((f) => {
       const ending = f.name.split(".").pop().toLowerCase();
@@ -202,8 +213,11 @@ function solutionForm(old, onAbout) {
       if (new Set(names).size !== names.length) throw wrong("потрібна одна модель .pnml і картинки з різними назвами");
       if (!names.includes("model.pnml") || names.length < 2) throw wrong("потрібні модель .pnml і хоча б одна картинка");
     }
+    let studied;
+    try { studied = study.read(); } catch (e) { throw wrong(e.message); }
     return {
       name: field.name.value.trim(),
+      ...(studied ? { study: studied } : {}),
       model: files ? "model.pnml" : old.model,
       pictures: [...pictures.children].map((row) => ({
         file: row.dataset.file,

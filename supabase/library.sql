@@ -26,7 +26,8 @@ create table if not exists public.library_tasks (
     check (array_to_string(tickets, ',') ~ '^([1-9][0-9]*\.[1-9](,[1-9][0-9]*\.[1-9])*)?$'),
   condition text not null,
   -- [{ name, folder, model, pictures: [{ file, caption, main }], text, simulation,
-  --    answers: [{ question, answer, check }] }]; main: true is on the picture shown first
+  --    answers: [{ question, answer, check }], study: { files: [{ name, path }], blocks } }]; the
+  -- blocks of a study are told in library/study.js. main: true is on the picture shown first
   -- (none: the first). The files lie in the bucket under folder/, and every new set of files
   -- gets a new folder.
   solutions jsonb not null default '[]' check (jsonb_typeof(solutions) = 'array'),
@@ -147,7 +148,7 @@ create policy "Editors delete templates" on public.library_templates
 
 -- A public bucket: its files open by their address; listing and changing them is for editors.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('library', 'library', true, 5242880, array['application/xml', 'image/svg+xml', 'image/png'])
+values ('library', 'library', true, 5242880, array['application/xml', 'image/svg+xml', 'image/png', 'application/gzip'])
 on conflict (id) do update set
   public = excluded.public,
   file_size_limit = excluded.file_size_limit,
