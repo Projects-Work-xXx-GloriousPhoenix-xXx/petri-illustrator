@@ -81,7 +81,7 @@ function chartBlock(block, file, runs, onChange = () => {}) {
       spread.innerHTML = `<p class="muted">Натисніть точку, щоб побачити розподіл часу в ній.</p>`;
       return;
     }
-    spread.innerHTML = `<p><strong>Розподіл часу</strong><br><span class="muted">${escapeHtml(pointText(runs, point))}</span></p><div class="bars"></div>
+    spread.innerHTML = `<button type="button" class="icon shut" data-do="shut" title="Сховати розподіл" aria-label="Сховати розподіл"><span aria-hidden="true">×</span></button><p><strong>Розподіл часу</strong><br><span class="muted">${escapeHtml(pointText(runs, point))}</span></p><div class="bars"></div>
       <p class="muted">Маркерів: ${times.count.toLocaleString("uk")}, відхилення ${shortNumber(times.deviation)}, від ${shortNumber(times.least)} до ${shortNumber(times.most)}</p>`;
     const bars = spread.querySelector(".bars");
     bars.innerHTML = histogram(times, bars.clientWidth, room(bars));
@@ -116,8 +116,10 @@ function chartBlock(block, file, runs, onChange = () => {}) {
   });
   root.addEventListener("click", (e) => {
     const mark = e.target.closest(".plot .mark");
-    const what = e.target.dataset.do;
-    if (mark) now.picked = Number(mark.dataset.point);
+    const what = e.target.closest("[data-do]")?.dataset.do;
+    // The point shown already is let go.
+    if (mark) now.picked = now.picked === Number(mark.dataset.point) ? -1 : Number(mark.dataset.point);
+    else if (what === "shut") now.picked = -1;
     else if (what === "log") now.log = !now.log;
     else if (what === "wider" || what === "nearer") {
       now.look += what === "nearer" ? 1 : -1;

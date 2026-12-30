@@ -297,6 +297,8 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .shown .spread[hidden] { display: none; }
 .shown .bars { flex: 1; }
 .shown .spread p { margin: 0 0 0.3rem; }
+.spread { position: relative; }
+.spread .shut { position: absolute; top: -0.2rem; right: 0; width: 1.8rem; height: 1.8rem; min-height: 0; padding: 0; font-size: 1.1rem; line-height: 1; }
 .shown .spread p br { display: none; }
 .shown .spread p span { margin-left: 0.5rem; }
 .words { max-width: 72ch; }

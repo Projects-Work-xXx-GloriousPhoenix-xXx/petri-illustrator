@@ -64,7 +64,9 @@ const sameSteps = (a, b) => a.every((step, k) => step === b[k]);
 const seenAt = (steps, look) => steps.every((step, k) => step >= look[k]);
 // Values `step` apart are told from one another.
 function valueText(v, step) {
-  const digits = step > 0 ? Math.min(Math.max(1 - Math.floor(Math.log10(step)), 0), 10) : 4;
+  let digits = step > 0 ? Math.min(Math.max(1 - Math.floor(Math.log10(step)), 0), 10) : 4;
+  // One more where that makes them exact: 1.125 and not 1.13.
+  if (step > 0 && Math.abs(Number(step.toFixed(digits)) - step) > step * 1e-6 && Math.abs(Number(step.toFixed(digits + 1)) - step) < step * 1e-6) digits += 1;
   return v.toLocaleString("uk", { maximumFractionDigits: digits, useGrouping: Math.abs(v) >= 1e4 });
 }
 
