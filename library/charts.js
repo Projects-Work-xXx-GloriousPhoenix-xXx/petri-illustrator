@@ -110,11 +110,15 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
     if (c === best) over += `<rect class="best" ${place}/>`;
     if (c === chosen) over += `<rect class="picked" ${place}/>`;
   }
-  // Where the next look goes.
+  // Where the next look goes: round the whole pieces its points are in.
   if (best && look + 1 < looks.length) {
-    const [[a, b], [c, d]] = pieceOf(runs, look + 1);
-    const [x, y] = [Math.max(X(a), L), Math.max(Y(d), T)];
-    over += `<rect class="next" x="${x}" y="${y}" width="${Math.min(X(b), width - R) - x}" height="${Math.min(Y(c), height - B) - y}" rx="3"/>`;
+    const points = pieceOf(runs, look + 1).map(([a, b], k) => [a + (looks[look + 1][k] || 1) / 2, b - (looks[look + 1][k] || 1) / 2]);
+    const inside = told.filter((c) => points.every(([a, b], k) => c.at[k] - c.half[k] * 0.999 < b && c.at[k] + c.half[k] * 0.999 > a));
+    if (inside.length) {
+      const [x, right] = [Math.min(...inside.map((c) => X(c.at[0] - c.half[0]))), Math.max(...inside.map((c) => X(c.at[0] + c.half[0])))];
+      const [y, under] = [Math.min(...inside.map((c) => Y(c.at[1] + c.half[1]))), Math.max(...inside.map((c) => Y(c.at[1] - c.half[1])))];
+      over += `<rect class="next" x="${x}" y="${y}" width="${right - x}" height="${under - y}" rx="3"/>`;
+    }
   }
   // The values of the grid stand under it; of a part of it, round numbers.
   const values = (k, room) => {
