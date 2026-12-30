@@ -11,6 +11,7 @@
   --muted: #494d52;
   --line: #c3c6ca;
   --accent: #0057a8;
+  --outline: #f000f0;
   --accent-soft: #e1edf8;
   --on-accent: #ffffff;
   --error: #b3261e;
@@ -37,6 +38,7 @@
   --muted: #9c9c9c;
   --line: #3a3a3a;
   --accent: #5aaaff;
+  --outline: #ff40ff;
   --accent-soft: #16293c;
   --on-accent: #06182b;
   --error: #ff8a80;
@@ -326,8 +328,9 @@ figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap
 .mark:hover rect:not([fill="transparent"]) { filter: brightness(1.12); }
 .picked, .best { fill: none; stroke: var(--text); stroke-width: 2.5; pointer-events: none; }
 .picked { stroke-dasharray: 5 3; }
-/* Between two lines of the background it is seen on any colour. */
-.next { fill: none; stroke: var(--accent); stroke-width: 3; pointer-events: none; }
+/* Magenta is far from the colours of every palette; the lines of the background
+   on both sides part it from the cells. */
+.next { fill: none; stroke: var(--outline); stroke-width: 3; pointer-events: none; }
 .next.around { stroke: var(--panel); stroke-width: 8; }
 .line { fill: none; stroke: var(--series); stroke-width: 2; }
 .error-bar { stroke: var(--series); stroke-width: 1.5; }
