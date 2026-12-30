@@ -136,6 +136,7 @@ function blockHtml(block, files, onChange) {
   else if (block.type === "picture") {
     root.innerHTML = `<figure><img src="${escapeHtml(studyAddress(file))}" alt="${escapeHtml(block.caption || "")}" loading="lazy">${
       block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ""}</figure>`;
+    root.querySelector("img").addEventListener("error", () => say(`${file.name}: картинка не завантажилася`));
   } else {
     say("Завантаження");
     runsOf(file).then((runs) => root.replaceChildren((block.type === "chart" ? chartBlock : tableBlock)(block, file, runs, onChange)))

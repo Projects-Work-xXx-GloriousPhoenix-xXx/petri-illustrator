@@ -268,6 +268,7 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .study-page .crumbs { margin: 0 0 1rem; }
 .study { display: grid; gap: 1.5rem; margin-top: 1.5rem; }
 .study > *, .fields > * { min-width: 0; margin: 0; }
+.study > div > p.muted { margin: 0; }
 .words { max-width: 72ch; }
 .words h2, .words h3, .words h4 { font-size: 1.2rem; margin: 0.6rem 0; }
 .words p, .words ul, .words ol, .spread p { margin: 0 0 0.6rem; }
