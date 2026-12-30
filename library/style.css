@@ -271,6 +271,9 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .place > button::after { content: ""; width: 0.45rem; height: 0.45rem; margin-left: auto; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 .place > button:hover { color: var(--text); border-color: var(--accent); }
 .place > button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.canvas.charts { background: var(--page); }
+.shown table { width: fit-content; max-width: 100%; background: var(--panel); }
+.shown figure img { background: var(--canvas); }
 .charts .segments { background: var(--panel); }
 .charts .icon { flex: none; align-self: start; }
 .shown { flex: 1; min-height: 0; overflow: auto; padding: 0.25rem 1rem 1rem; }
