@@ -117,11 +117,20 @@ async function lightRuns(blob) {
   return new Blob([await through(new Blob(out), new CompressionStream("gzip"))], { type: "application/gzip" });
 }
 
+// A place or a transition by its name; with those of its objects too, "Bus A.Paid", where others are called the same.
+function nodeName(nodes, objects, i) {
+  const { name, object } = nodes[i];
+  if (nodes.filter((n) => n.name === name && n.reference === undefined).length < 2) return name;
+  const path = [];
+  for (let o = object; objects?.[o] && path.length < 9; o = objects[o].parent) path.unshift(objects[o].name);
+  return [...path, name].join(".");
+}
 function quantityName(net, q) {
-  const place = (i) => net.places[i].name;
-  const name = isTime(q)
-    ? `${place(net.token_times[q.of].from)} → ${place(net.token_times[q.of].to)}`
-    : net[KINDS[q.kind][1]][q.of].name;
+  const list = net[KINDS[q.kind][1]];
+  const place = (i) => nodeName(net.places, net.objects, net.places[i].reference ?? i);
+  const way = isTime(q) && net.token_times[q.of];
+  const name = way ? way.name || `${place(way.from)} → ${place(way.to)}`
+    : list === net.places ? place(q.of) : nodeName(list, net.objects, q.of);
   return q.colour === null ? name : `${name}, ${q.colour ? net.colours[q.colour - 1].name : "звичайні"}`;
 }
 const keyOf = (q) => `${q.kind} ${q.of} ${q.colour ?? "all"}`;

@@ -45,7 +45,7 @@ function nearTheBest(runs) {
   return best.at.slice(0, 2).map((at, k) => [at - 4.5 * (best.steps[k] || 1), at + 4.5 * (best.steps[k] || 1)]);
 }
 
-function mapChart(runs, q, { palette, log, picked, slice, near }, width) {
+function mapChart(runs, q, { palette, log, picked, slice, near, name }, width) {
   const half = (step) => (step > 0 ? step / 2 : 0.5);
   // One run again nearer still stands for all the piece it did in the grid.
   const all = runs.points.flatMap((p, i) => (q.known[i].runs && sliceOf(p) === slice
@@ -94,10 +94,10 @@ function mapChart(runs, q, { palette, log, picked, slice, near }, width) {
   const from = width - R - wide - texts[1].length * 7 - 6;
   for (let k = 0; k < 32; k += 1) out += `<rect x="${from + (k * wide) / 32}" y="6" width="${wide / 32 + 0.5}" height="10" fill="${paletteColour(palette, k / 31).fill}"/>`;
   out += textAt("tick", from - 6, 15, "end", texts[0]) + textAt("tick", from + wide + 6, 15, "start", texts[1]);
-  return chartOf(width, height, quantityTitle(q), out + over);
+  return chartOf(width, height, name || quantityTitle(q), out + over);
 }
 
-function lineChart(runs, q, { picked }, width) {
+function lineChart(runs, q, { picked, name }, width) {
   const all = runs.points.map((p, i) => ({ i, x: p.at[0] ?? 0, of: q.known[i] })).filter((c) => c.of.runs);
   if (!all.length) return "";
   const [L, T, R, B] = [66, 12, 10, 42];
@@ -112,7 +112,7 @@ function lineChart(runs, q, { picked }, width) {
   const room = (width - L) / 48;
   for (const v of all.length <= room ? all.map((c) => c.x) : roundNumbers(x0, x1, room)) out += textAt("tick", X(v), height - B + 16, "middle", shortNumber(v));
   if (runs.parameters.length) out += textAt("axis", (L + width - R) / 2, height - 6, "middle", runs.parameters[0]);
-  out += uprightName((T + height - B) / 2, KINDS[q.kind][0]);
+  out += uprightName((T + height - B) / 2, name || KINDS[q.kind][0]);
   out += `<polyline class="line" points="${all.map((c) => `${X(c.x)},${Y(c.of.mean)}`).join(" ")}"/>`;
   const reach = Math.max(...all.slice(1).map((c, k) => X(c.x) - X(all[k].x)), 12);
   for (const { i, x, of } of all) {
@@ -120,7 +120,7 @@ function lineChart(runs, q, { picked }, width) {
       <line class="error-bar" x1="${X(x)}" x2="${X(x)}" y1="${Y(of.mean + of.error)}" y2="${Y(Math.max(of.mean - of.error, 0))}"/>
       <circle class="dot${i === picked ? " on" : ""}" cx="${X(x)}" cy="${Y(of.mean)}" r="${i === picked ? 6.5 : 4.5}"/></g>`;
   }
-  return chartOf(width, height, quantityTitle(q), out);
+  return chartOf(width, height, name || quantityTitle(q), out);
 }
 
 function histogram(times, width) {

@@ -45,14 +45,16 @@ function studyForm(old) {
     if (b.type === "picture" || !runs) return `<div class="row">${fileSelect}</div>${caption}`;
     const all = Object.keys(KINDS).map((kind) => [KINDS[kind][0], runs.quantities.filter((q) => q.kind === kind)]).filter(([, list]) => list.length);
     const quantities = (chosen) => all.map(([title, list]) => `<optgroup label="${title}">${optionsHtml(list.map((q) => [keyOf(q), quantityTitle(q)]), chosen)}</optgroup>`).join("");
+    const nameField = (key, title) => `<label>${title}<input data-name="${escapeHtml(key)}" value="${escapeHtml(b.names?.[key] || "")}" placeholder="${escapeHtml(quantityTitle(quantityOf(runs, key)))}"></label>`;
     if (b.type === "chart") {
       return `<div class="row">${fileSelect}${set("quantity", "Величина", `<select>${quantities(keyOf(quantityOf(runs, b.quantity)))}</select>`)}${
         runs.parameters.length > 1 ? set("palette", "Кольори", `<select>${optionsHtml(Object.entries(PALETTES).map(([id, p]) => [id, p.name]), b.palette || "blue")}</select>`) : ""}</div>
-        ${caption}<small>Величину, логарифм і точку з розподілом можна вибрати просто в перегляді: з ними графік і відкриється.</small>`;
+        ${nameField(keyOf(quantityOf(runs, b.quantity)), "Назва величини для читача")}${caption}<small>Величину, логарифм і точку з розподілом можна вибрати просто в перегляді: з ними графік і відкриється.</small>`;
     }
     return `<div class="row">${fileSelect}${set("rows", "Скільки рядків", `<input type="number" min="1" max="1000" value="${b.rows || 10}">`)}</div>
       <div class="columns">${(b.quantities || []).map((key) => `<button type="button" class="chip" data-column="${escapeHtml(key)}" title="Прибрати стовпець">${escapeHtml(quantityTitle(quantityOf(runs, key)))} ×</button>`).join("")}
         <select data-set="column" aria-label="Додати стовпець"><option value="">＋ Стовпець</option>${quantities()}</select></div>
+      ${b.quantities?.length ? `<div class="row">${b.quantities.map((key, i) => nameField(key, `Назва стовпця ${i + 1}`)).join("")}</div>` : ""}
       <small>Рядки впорядковано за першим стовпцем, від більшого.</small>${caption}`;
   };
 
@@ -86,16 +88,21 @@ function studyForm(old) {
 
   root.addEventListener("input", (e) => {
     const at = blockAt(e);
-    const name = e.target.dataset.set;
+    const { set: name, name: named } = e.target.dataset;
+    if (at && named) {
+      at.b.names = { ...at.b.names, [named]: e.target.value.trim() };
+      if (!at.b.names[named]) delete at.b.names[named];
+    }
     if (!at || !name) return;
     if (name === "column") {
       if (e.target.value && !at.b.quantities?.includes(e.target.value)) (at.b.quantities ||= []).push(e.target.value);
       draw();
     } else {
       at.b[name] = name === "rows" ? Number(e.target.value) || 10 : e.target.value;
+      if (name === "quantity") draw();
       if (name === "file") {
         // The quantities and the points are of the other runs.
-        for (const key of ["quantity", "quantities", "picked"]) delete at.b[key];
+        for (const key of ["quantity", "quantities", "names", "picked"]) delete at.b[key];
         draw();
       }
     }
