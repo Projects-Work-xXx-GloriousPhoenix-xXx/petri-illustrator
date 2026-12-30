@@ -54,8 +54,9 @@ function inline(text) {
 
 function markdown(source) {
   const out = [];
-  for (const block of String(source || "").trim().split(/\n\s*\n/)) {
-    const lines = block.split("\n");
+  // A heading ends at its line, with or without an empty one after it.
+  for (const block of String(source || "").trim().replace(/^(#{1,6}\s.*)$/gm, "$1\n").split(/\n\s*\n/)) {
+    const lines = block.trim().split("\n");
     if (/^#{1,6}\s/.test(lines[0])) {
       const level = Math.min(lines[0].match(/^#+/)[0].length + 1, 6);
       out.push(`<h${level}>${inline(lines[0].replace(/^#+\s*/, ""))}</h${level}>`);
