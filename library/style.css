@@ -256,9 +256,17 @@ h2.card-title { margin: 0; }
 .answers dt { min-width: 0; }
 .answers small { display: block; color: var(--muted); font-size: 0.85rem; }
 .answers dd { margin: 0; flex: none; max-width: 50%; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
-table { border-collapse: collapse; display: block; overflow-x: auto; margin: 0.5rem 0 1rem; font-size: 0.95rem; }
-th, td { text-align: left; padding: 0.4rem 0.7rem; border: 1px solid var(--line); vertical-align: top; }
-th { background: var(--raised); font-weight: 600; }
+/* The frame is that of the table, which cuts its corners round; the cells draw only the lines between them. */
+table {
+  display: block; width: fit-content; max-width: 100%; overflow-x: auto; margin: 0.5rem 0 1rem; font-size: 0.95rem;
+  border-collapse: collapse; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+}
+th, td { padding: 0.4rem 0.7rem; border: 0 solid var(--line); }
+td { border-top-width: 1px; text-align: left; vertical-align: top; }
+th + th, td + td { border-left-width: 1px; }
+th { background: var(--raised); font-weight: 600; text-align: center; vertical-align: middle; }
+.study td, figure td { text-align: center; }
+figure td { white-space: nowrap; }
 code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.9em; }
 
 /* The study of a solution: its words beside the text of the task, what they tell of on the canvas */
@@ -272,7 +280,6 @@ code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; f
 .place > button:hover { color: var(--text); border-color: var(--accent); }
 .place > button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
 .canvas.charts { background: var(--page); }
-.shown table { width: fit-content; max-width: 100%; background: var(--panel); }
 .shown figure img { background: var(--canvas); }
 .charts .segments { background: var(--panel); }
 .charts .icon { flex: none; align-self: start; }
