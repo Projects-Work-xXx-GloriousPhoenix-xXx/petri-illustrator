@@ -68,26 +68,26 @@ function valueText(v, step) {
   return v.toLocaleString("uk", { maximumFractionDigits: digits, useGrouping: Math.abs(v) >= 1e4 });
 }
 
+let emptyParts = 0;
 function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, tall) {
   const half = (step) => (step > 0 ? step / 2 : 0.5);
   const looks = looksOf(runs);
   // One run again nearer still stands for all the piece it did in the grid.
   const all = runs.points.flatMap((p, i) => (q.known[i].runs && sliceOf(p) === slice
-    ? p.areas.filter((steps) => seenAt(steps, looks[look])).map((steps) => ({ i, at: p.at, half: steps.map(half), of: q.known[i], own: sameSteps(steps, looks[look]) })) : []))
+    ? p.areas.filter((steps) => sameSteps(steps, looks[look])).map((steps) => ({ i, at: p.at, half: steps.map(half), of: q.known[i] })) : []))
     .sort((a, b) => b.half[0] * b.half[1] - a.half[0] * a.half[1]);
   if (!all.length) return "";
   const whole = [0, 1].map((k) => [Math.min(...all.map((c) => c.at[k] - c.half[k])), Math.max(...all.map((c) => c.at[k] + c.half[k]))]);
   const near = pieceOf(runs, look);
   const box = near ? near.map(([a, b], k) => [Math.max(a, whole[k][0]), Math.min(b, whole[k][1])]) : whole;
   const cells = all.filter((c) => box.every(([a, b], k) => c.at[k] + c.half[k] * 0.999 > a && c.at[k] - c.half[k] * 0.999 < b));
-  // Those of the look itself are told; the larger ones only fill the room between them.
-  const told = cells.filter((c) => c.own);
 
-  const [L, T, R, B] = [66, 30, 4, 42];
+  // The values near the best point are long: the name of the axis stands clear of them.
+  const [L, T, R, B] = [Math.max(66, 28 + 6.8 * Math.max(...cells.map((c) => valueText(c.at[1], looks[look][1]).length))), 30, 4, 42];
   const height = tall || Math.round(Math.min(Math.max(width * 0.62, 270), 480));
   const X = (v) => L + ((v - box[0][0]) / (box[0][1] - box[0][0])) * (width - L - R);
   const Y = (v) => T + ((box[1][1] - v) / (box[1][1] - box[1][0])) * (height - T - B);
-  const means = told.map((c) => c.of.mean);
+  const means = cells.map((c) => c.of.mean);
   const [least, most] = [Math.min(...means), Math.max(...means)];
   const f = log && least > 0 ? Math.log : (v) => v;
   const part = (v) => (most > least ? (f(v) - f(least)) / (f(most) - f(least)) : 0.5);
@@ -97,7 +97,10 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
   const found = runs.found && runs.points[runs.found.best];
   const best = found && sliceOf(found) === slice ? holder(found) : null;
   const chosen = cells.findLast((c) => c.i === picked);
-  let out = "";
+  // Where the look had no points of its own there is nothing to tell.
+  const empty = `empty-${(emptyParts += 1)}`;
+  let out = near ? `<defs><pattern id="${empty}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="grid" y2="8"/></pattern></defs>
+    <rect x="${L}" y="${T}" width="${width - L - R}" height="${height - T - B}" fill="url(#${empty})"><title>На цьому рівні тут не рахували</title></rect>` : "";
   let over = "";
   for (const c of cells) {
     const [x, y] = [Math.max(X(c.at[0] - c.half[0]), L), Math.max(Y(c.at[1] + c.half[1]), T)];
@@ -105,7 +108,7 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
     const h = Math.min(Y(c.at[1] - c.half[1]), height - B) - y;
     const place = `x="${x + 0.75}" y="${y + 0.75}" width="${Math.max(w - 1.5, 0.5)}" height="${Math.max(h - 1.5, 0.5)}" rx="${Math.min(w, h) > 14 ? 2 : 0}"`;
     const { fill, ink } = paletteColour(palette, part(c.of.mean));
-    out += `<g class="mark${c.own ? "" : " behind"}" data-point="${c.i}">${c.own && look ? `<rect class="under" x="${x}" y="${y}" width="${w}" height="${h}"/>` : ""}<rect ${place} fill="${fill}"/>${w > longest * 7 + 6 && h > 16 && c.own
+    out += `<g class="mark" data-point="${c.i}"><rect ${place} fill="${fill}"/>${w > longest * 7 + 6 && h > 16
       ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" fill="${ink}">${shortNumber(c.of.mean)}</text>` : ""}</g>`;
     if (c === best) over += `<rect class="best" ${place}/>`;
     if (c === chosen) over += `<rect class="picked" ${place}/>`;
@@ -113,16 +116,16 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
   // Where the next look goes: round the whole pieces its points are in.
   if (best && look + 1 < looks.length) {
     const points = pieceOf(runs, look + 1).map(([a, b], k) => [a + (looks[look + 1][k] || 1) / 2, b - (looks[look + 1][k] || 1) / 2]);
-    const inside = told.filter((c) => points.every(([a, b], k) => c.at[k] - c.half[k] * 0.999 < b && c.at[k] + c.half[k] * 0.999 > a));
+    const inside = cells.filter((c) => points.every(([a, b], k) => c.at[k] - c.half[k] * 0.999 < b && c.at[k] + c.half[k] * 0.999 > a));
     if (inside.length) {
       const [x, right] = [Math.min(...inside.map((c) => X(c.at[0] - c.half[0]))), Math.max(...inside.map((c) => X(c.at[0] + c.half[0])))];
       const [y, under] = [Math.min(...inside.map((c) => Y(c.at[1] + c.half[1]))), Math.max(...inside.map((c) => Y(c.at[1] - c.half[1])))];
-      over += `<rect class="next" x="${x}" y="${y}" width="${right - x}" height="${under - y}" rx="3"/>`;
+      for (const kind of ["next around", "next"]) over += `<rect class="${kind}" x="${x}" y="${y}" width="${right - x}" height="${under - y}" rx="3"/>`;
     }
   }
   // The values of the grid stand under it; of a part of it, round numbers.
   const values = (k, room) => {
-    const own = [...new Set(told.map((c) => c.at[k]))].filter((v) => v >= box[k][0] && v <= box[k][1]).sort((a, b) => a - b);
+    const own = [...new Set(cells.map((c) => c.at[k]))].filter((v) => v >= box[k][0] && v <= box[k][1]).sort((a, b) => a - b);
     return own.length <= room ? own : roundNumbers(...box[k], room);
   };
   for (const v of values(0, (width - L) / 48)) out += textAt("tick", X(v), height - B + 16, "middle", valueText(v, looks[look][0]));

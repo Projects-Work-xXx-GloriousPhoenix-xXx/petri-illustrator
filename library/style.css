@@ -326,9 +326,9 @@ figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap
 .mark:hover rect:not([fill="transparent"]) { filter: brightness(1.12); }
 .picked, .best { fill: none; stroke: var(--text); stroke-width: 2.5; pointer-events: none; }
 .picked { stroke-dasharray: 5 3; }
-.behind { opacity: 0.22; }
-.under { fill: var(--panel); }
-.next { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 9 4; pointer-events: none; }
+/* Between two lines of the background it is seen on any colour. */
+.next { fill: none; stroke: var(--accent); stroke-width: 3; pointer-events: none; }
+.next.around { stroke: var(--panel); stroke-width: 8; }
 .line { fill: none; stroke: var(--series); stroke-width: 2; }
 .error-bar { stroke: var(--series); stroke-width: 1.5; }
 .dot { fill: var(--series); stroke: var(--panel); stroke-width: 2; }
