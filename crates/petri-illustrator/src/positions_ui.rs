@@ -18,7 +18,8 @@ pub(crate) fn point(ui: &mut egui::Ui, at: &mut Pos2) -> bool {
             .speed(0.5)
             .max_decimals(1)
             .update_while_editing(false);
-        tools_ui::number(ui, field);
+        // Nowhere is usual: cleared, it stays where it was.
+        tools_ui::number(ui, f64::NAN, field);
     }
     *at != before
 }

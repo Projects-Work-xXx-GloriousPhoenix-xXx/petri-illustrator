@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::i18n::{tr, trf};
-use crate::mcp::settings::{PORT_VARIABLE, PORTS, Settings, given_port};
+use crate::mcp::settings::{DEFAULT_PORT, PORT_VARIABLE, PORTS, Settings, given_port};
 use crate::mcp::{OFF, RELEASE, Server};
 use eframe::egui;
 use serde_json::json;
@@ -83,6 +83,7 @@ impl App {
             let port = egui::DragValue::new(&mut wanted.port)
                 .range(PORTS)
                 .speed(0.0)
+                .custom_parser(|text| crate::numbers::parse_or(f64::from(DEFAULT_PORT), text))
                 .update_while_editing(false);
             ui.add_enabled(!given, port)
                 .on_hover_text(trf!(

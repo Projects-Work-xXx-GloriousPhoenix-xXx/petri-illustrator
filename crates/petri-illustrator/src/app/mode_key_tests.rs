@@ -67,6 +67,7 @@ fn run_and_step_stay_in_a_narrow_window() {
     let wide = bar_words(&mut app, 1900.0);
     let step = |a: &egui::Rect, b: &egui::Rect| (a.center().y - b.center().y).abs();
     assert!(step(&row(&wide, "Reset"), &row(&wide, "Speed")) < 1.5);
+    assert!(row(&wide, "Warm-up").right() < row(&wide, "Until").left());
     // The buttons go right after the slider, in their order.
     let of = ["Speed", "Back", "Run", "Forward", "Reset"].map(|w| row(&wide, w).right());
     assert!(of.is_sorted() && of[4] < 1300.0, "{of:?}");

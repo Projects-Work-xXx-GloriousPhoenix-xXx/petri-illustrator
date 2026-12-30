@@ -11,6 +11,9 @@ use crate::tools_ui::{dropdown, field, number, quiet_button};
 use eframe::egui;
 use petri_core::Net;
 
+/// How many runs of each choice of the values there are at first.
+pub(super) const USUAL_RUNS: u32 = 10;
+
 /// What is looked for in the columns.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Wanted {
@@ -54,13 +57,18 @@ impl SeriesWindow {
                 let Some(axis) = self.axes.get_mut(i) else {
                     return;
                 };
-                for (label, value) in [
-                    (tr("from"), &mut axis.from),
-                    (tr("to"), &mut axis.to),
-                    (tr("step"), &mut axis.step),
+                let usual = Axis::of(net, &axis.name);
+                for (label, value, base) in [
+                    (tr("from"), &mut axis.from, usual.from),
+                    (tr("to"), &mut axis.to, usual.to),
+                    (tr("step"), &mut axis.step, usual.step),
                 ] {
                     ui.label(label);
-                    number(ui, egui::DragValue::new(value).speed(0.05).max_decimals(6));
+                    number(
+                        ui,
+                        base,
+                        egui::DragValue::new(value).speed(0.05).max_decimals(6),
+                    );
                 }
             });
         }
@@ -101,7 +109,11 @@ impl SeriesWindow {
                  errors: four times as many halve them",
             ));
             let runs = egui::DragValue::new(&mut self.runs);
-            number(ui, runs.speed(0.1).range(1..=u32::MAX));
+            number(
+                ui,
+                f64::from(USUAL_RUNS),
+                runs.speed(0.1).range(1..=u32::MAX),
+            );
         });
     }
 
@@ -176,10 +188,19 @@ impl SeriesWindow {
                  something keep whole values",
             ));
             let rounds = egui::DragValue::new(&mut wanted.rounds);
-            number(ui, rounds.speed(0.05).range(0..=MOST_ROUNDS));
+            let usual = Wanted::default();
+            number(
+                ui,
+                f64::from(usual.rounds),
+                rounds.speed(0.05).range(0..=MOST_ROUNDS),
+            );
             ui.label(tr("Runs there"));
             let runs = egui::DragValue::new(&mut wanted.runs);
-            number(ui, runs.speed(0.2).range(2..=u32::MAX));
+            number(
+                ui,
+                f64::from(usual.runs),
+                runs.speed(0.2).range(2..=u32::MAX),
+            );
         });
     }
 

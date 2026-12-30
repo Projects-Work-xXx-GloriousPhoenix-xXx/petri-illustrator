@@ -124,12 +124,10 @@ impl App {
                         &mut place.tokens_symbol,
                         false,
                         |ui| {
-                            crate::tools_ui::number(
+                            crate::tools_ui::count(
                                 ui,
-                                egui::DragValue::new(tokens)
-                                    .speed(0.1)
-                                    .range(0..=u64::MAX)
-                                    .custom_parser(crate::numbers::parse_count),
+                                0.0,
+                                egui::DragValue::new(tokens).speed(0.1).range(0..=u64::MAX),
                             )
                             .on_hover_text(tr(
                                 "Any count; you can type 250k or 1.5M. On the canvas large counts \
@@ -207,7 +205,7 @@ impl App {
                         &mut transition.symbols.delay,
                         true,
                         |ui| {
-                            crate::simulate::delay_editor(ui, delay);
+                            crate::simulate::delay_editor(ui, delay, &petri_core::Delay::default());
                         },
                     );
                     ui.end_row();
@@ -242,7 +240,11 @@ impl App {
                         &mut transition.symbols.priority,
                         false,
                         |ui| {
-                            crate::tools_ui::number(ui, egui::DragValue::new(priority).speed(0.1));
+                            crate::tools_ui::number(
+                                ui,
+                                0.0,
+                                egui::DragValue::new(priority).speed(0.1),
+                            );
                         },
                     );
                     ui.end_row();
@@ -259,7 +261,7 @@ impl App {
                         &mut transition.symbols.probability,
                         false,
                         |ui| {
-                            crate::simulate::probability_editor(ui, probability);
+                            crate::simulate::probability_editor(ui, 1.0, probability);
                         },
                     );
                     ui.end_row();
@@ -364,6 +366,7 @@ impl App {
                         |ui| {
                             crate::tools_ui::number(
                                 ui,
+                                if none { 0.0 } else { 1.0 },
                                 egui::DragValue::new(weight).speed(0.1).range(range),
                             )
                             .on_hover_text(if signed {

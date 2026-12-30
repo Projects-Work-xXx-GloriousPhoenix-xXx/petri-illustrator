@@ -255,8 +255,24 @@ pub(crate) fn check(ui: &mut egui::Ui, value: &mut bool, text: &str) -> egui::Re
 }
 
 /// A number field drawn as an input box (see [`input_look`]), so that it does not look like the
-/// buttons beside it.
-pub(crate) fn number(ui: &mut egui::Ui, field: egui::DragValue<'_>) -> egui::Response {
+/// buttons beside it. Cleared (a click and Delete), it goes back to `base`.
+pub(crate) fn number(ui: &mut egui::Ui, base: f64, field: egui::DragValue<'_>) -> egui::Response {
+    boxed(
+        ui,
+        field.custom_parser(move |text| crate::numbers::parse_or(base, text)),
+    )
+}
+
+/// The same for a count of things, which may be typed short: 250k.
+pub(crate) fn count(ui: &mut egui::Ui, base: f64, field: egui::DragValue<'_>) -> egui::Response {
+    let parse = move |text: &str| match text.trim() {
+        "" => Some(base),
+        text => crate::numbers::parse_count(text),
+    };
+    boxed(ui, field.custom_parser(parse))
+}
+
+fn boxed(ui: &mut egui::Ui, field: egui::DragValue<'_>) -> egui::Response {
     ui.scope(|ui| {
         input_look(ui);
         ui.add(field)

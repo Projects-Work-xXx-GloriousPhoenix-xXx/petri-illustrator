@@ -148,7 +148,7 @@ pub(crate) fn transition_fields(
             .speed(0.01)
             .range(0.0..=f64::MAX)
             .max_decimals(6);
-        number(ui, value).on_hover_text(hint);
+        number(ui, 0.0, value).on_hover_text(hint);
     });
     ui.end_row();
     let used = factor > 0.0 || symbol.is_some();
@@ -204,7 +204,9 @@ pub(crate) fn arc_fields(ui: &mut egui::Ui, arc: &mut Arc, all: &Sources) {
                 });
         });
         if let Some(NumberSource::Law(law)) = &mut arc.number {
-            ui.push_id("number-law", |ui| crate::simulate::delay_editor(ui, law));
+            ui.push_id("number-law", |ui| {
+                crate::simulate::delay_editor(ui, law, &petri_core::Delay::default())
+            });
         }
     });
     ui.end_row();

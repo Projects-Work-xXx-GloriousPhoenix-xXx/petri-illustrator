@@ -117,7 +117,7 @@ pub(crate) fn compact(n: u64) -> String {
 }
 
 /// Reads a count typed by the user: `250000`, `250 000`, `250,000`, `250k`, `1.5M`, `2Qa`, `2.5e5`.
-/// Nothing at all is none, so a field cleared with Delete holds 0.
+/// Nothing at all is none.
 pub(crate) fn parse_count(text: &str) -> Option<f64> {
     let text: String = text
         .chars()
@@ -139,6 +139,19 @@ pub(crate) fn parse_count(text: &str) -> Option<f64> {
     };
     let value = number.parse::<f64>().ok()? * factor;
     (value.is_finite() && value >= 0.0).then(|| value.round())
+}
+
+/// What a number field reads: nothing at all is `base`, so that Delete puts it back
+/// (and leaves the value alone if there is none: NaN).
+pub(crate) fn parse_or(base: f64, text: &str) -> Option<f64> {
+    let text: String = (text.chars().filter(|c| !c.is_whitespace()))
+        // The sign of numbers shown.
+        .map(|c| if c == '−' { '-' } else { c })
+        .collect();
+    if text.is_empty() {
+        return (!base.is_nan()).then_some(base);
+    }
+    text.parse().ok()
 }
 
 #[cfg(test)]
@@ -176,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn a_field_cleared_with_delete_holds_none() {
+    fn a_field_cleared_with_delete_goes_back_to_its_base() {
         use eframe::egui;
         for key in [egui::Key::Delete, egui::Key::Backspace] {
             let ctx = egui::Context::default();
@@ -188,8 +201,8 @@ mod tests {
                     ..Default::default()
                 };
                 let mut out = ctx.run_ui(input, |ui| {
-                    let field = egui::DragValue::new(&mut tokens).custom_parser(parse_count);
-                    at = ui.add(field).rect.center();
+                    let field = egui::DragValue::new(&mut tokens);
+                    at = crate::tools_ui::number(ui, 7.0, field).rect.center();
                 });
                 out.textures_delta.clear();
                 (tokens, at)
@@ -212,14 +225,22 @@ mod tests {
                 repeat: false,
                 modifiers: egui::Modifiers::NONE,
             };
-            assert_eq!(frame(vec![press]).0, 0);
+            assert_eq!(frame(vec![press]).0, 7);
             // A click elsewhere leaves the field, and it stays so.
             let away = egui::Pos2::new(500.0, 500.0);
             frame(vec![egui::Event::PointerMoved(away)]);
             frame(vec![button(away, true)]);
             frame(vec![button(away, false)]);
-            assert_eq!(frame(Vec::new()).0, 0);
+            assert_eq!(frame(Vec::new()).0, 7);
         }
+    }
+
+    #[test]
+    fn a_field_reads_numbers_as_they_are_shown() {
+        assert_eq!(parse_or(3.0, " "), Some(3.0));
+        assert_eq!(parse_or(f64::NAN, ""), None);
+        assert_eq!(parse_or(3.0, "−1 250.5"), Some(-1250.5));
+        assert_eq!(parse_or(3.0, "abc"), None);
     }
 
     #[test]

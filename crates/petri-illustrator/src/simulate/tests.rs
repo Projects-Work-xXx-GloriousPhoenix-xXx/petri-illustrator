@@ -10,7 +10,7 @@ fn frame(ctx: &egui::Context, events: Vec<egui::Event>, delay: &mut Delay) -> eg
         events,
         ..Default::default()
     };
-    let mut out = ctx.run_ui(input, |ui| delay_editor(ui, delay));
+    let mut out = ctx.run_ui(input, |ui| delay_editor(ui, delay, &Delay::default()));
     out.textures_delta.clear();
     out
 }

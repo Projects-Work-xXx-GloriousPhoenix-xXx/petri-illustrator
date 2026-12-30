@@ -27,7 +27,7 @@ impl SimPanel {
                 let mut copy = self.copy(net, o);
                 let count = net.objects[o.0 as usize].count;
                 let number = egui::DragValue::new(&mut copy).speed(0.1).range(1..=count);
-                if crate::tools_ui::number(ui, number).changed() {
+                if crate::tools_ui::number(ui, 1.0, number).changed() {
                     self.copies.insert(o, copy);
                 }
                 ui.weak(trf!("of {count}", count));
@@ -44,26 +44,29 @@ impl SimPanel {
         self.speed.ui(ui);
     }
 
-    /// Until, Warm-up and Seed, as input boxes (see [`crate::tools_ui::number`]).
+    /// Warm-up, Until and Seed, as input boxes (see [`crate::tools_ui::number`]).
     pub(crate) fn fields(&mut self, ui: &mut egui::Ui) {
-        ui.label(tr("Until"));
-        crate::tools_ui::number(
-            ui,
-            egui::DragValue::new(&mut self.end)
-                .speed(1.0)
-                .range(0.0..=f64::MAX),
-        )
-        .on_hover_text(tr("Model time to run to"));
+        let usual = Self::default();
         ui.label(tr("Warm-up"));
         crate::tools_ui::number(
             ui,
+            usual.warmup,
             egui::DragValue::new(&mut self.warmup)
                 .speed(1.0)
                 .range(0.0..=f64::MAX),
         )
         .on_hover_text(tr("Statistics are kept only after this time"));
+        ui.label(tr("Until"));
+        crate::tools_ui::number(
+            ui,
+            usual.end,
+            egui::DragValue::new(&mut self.end)
+                .speed(1.0)
+                .range(0.0..=f64::MAX),
+        )
+        .on_hover_text(tr("Model time to run to"));
         ui.label(tr("Seed"));
-        crate::tools_ui::number(ui, egui::DragValue::new(&mut self.seed).speed(1.0))
+        crate::tools_ui::number(ui, 1.0, egui::DragValue::new(&mut self.seed).speed(1.0))
             .on_hover_text(tr("The same seed repeats the same run"));
     }
 

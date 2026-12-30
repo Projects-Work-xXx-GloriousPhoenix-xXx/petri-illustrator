@@ -52,7 +52,7 @@ impl Default for SeriesWindow {
         Self {
             open: false,
             axes: Vec::new(),
-            runs: 10,
+            runs: settings::USUAL_RUNS,
             columns: Vec::new(),
             wanted: Wanted::default(),
             shown: 0,

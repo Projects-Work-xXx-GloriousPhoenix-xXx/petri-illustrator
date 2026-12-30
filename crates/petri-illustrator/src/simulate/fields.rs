@@ -4,8 +4,9 @@ use crate::i18n::tr;
 use eframe::egui;
 use petri_core::Delay;
 
-/// The delay of a transition: the law and its parameters.
-pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
+/// The delay of a transition: the law and its parameters. Cleared, they go back to those of
+/// `usual`.
+pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay, usual: &Delay) {
     ui.vertical(|ui| {
         let mean = delay.mean();
         crate::tools_ui::field(ui, |ui| {
@@ -37,11 +38,22 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
                     }
                 });
         });
-        let number = |ui: &mut egui::Ui, label: &str, value: &mut f64| {
+        let mean_of = usual.mean();
+        let spread_of = match usual {
+            Delay::Uniform { spread, .. } => *spread,
+            Delay::Normal { deviation, .. } => *deviation,
+            _ => 0.0,
+        };
+        let shape_of = match usual {
+            Delay::Erlang { shape, .. } => f64::from(*shape),
+            _ => 2.0,
+        };
+        let number = |ui: &mut egui::Ui, label: &str, base: f64, value: &mut f64| {
             ui.horizontal(|ui| {
                 ui.label(label);
                 crate::tools_ui::number(
                     ui,
+                    base,
                     egui::DragValue::new(value)
                         .speed(0.1)
                         .range(0.0..=f64::MAX)
@@ -50,18 +62,18 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
             });
         };
         match delay {
-            Delay::Constant { value } => number(ui, tr("value"), value),
+            Delay::Constant { value } => number(ui, tr("value"), mean_of, value),
             Delay::Uniform { mean, spread } => {
-                number(ui, tr("mean"), mean);
-                number(ui, tr("± spread"), spread);
+                number(ui, tr("mean"), mean_of, mean);
+                number(ui, tr("± spread"), spread_of, spread);
             }
-            Delay::Exponential { mean } => number(ui, tr("mean"), mean),
+            Delay::Exponential { mean } => number(ui, tr("mean"), mean_of, mean),
             Delay::Normal { mean, deviation } => {
-                number(ui, tr("mean"), mean);
-                number(ui, tr("deviation"), deviation);
+                number(ui, tr("mean"), mean_of, mean);
+                number(ui, tr("deviation"), spread_of, deviation);
             }
             Delay::Erlang { mean, shape } => {
-                number(ui, tr("mean"), mean);
+                number(ui, tr("mean"), mean_of, mean);
                 ui.horizontal(|ui| {
                     ui.label(tr("phases")).on_hover_text(tr(
                         "The shape k: k exponential phases one after another. 1 is the \
@@ -69,6 +81,7 @@ pub(crate) fn delay_editor(ui: &mut egui::Ui, delay: &mut Delay) {
                     ));
                     crate::tools_ui::number(
                         ui,
+                        shape_of,
                         egui::DragValue::new(shape).speed(0.1).range(1..=1000),
                     );
                 });
@@ -95,9 +108,12 @@ fn empirical_editor(ui: &mut egui::Ui, points: &mut Vec<[f64; 2]>) {
             ui.label(tr("P(d ≤ value)"));
             ui.end_row();
             let n = points.len();
+            // Cleared: as the point before, the last one with probability 1.
+            let mut before = [0.0, 0.0];
             for (i, [x, p]) in points.iter_mut().enumerate() {
                 crate::tools_ui::number(
                     ui,
+                    before[0],
                     egui::DragValue::new(x)
                         .speed(0.1)
                         .range(0.0..=f64::MAX)
@@ -105,11 +121,13 @@ fn empirical_editor(ui: &mut egui::Ui, points: &mut Vec<[f64; 2]>) {
                 );
                 crate::tools_ui::number(
                     ui,
+                    if i + 1 == n { 1.0 } else { before[1] },
                     egui::DragValue::new(p)
                         .speed(0.01)
                         .range(0.0..=1.0)
                         .max_decimals(4),
                 );
+                before = [*x, *p];
                 if n > 2
                     && crate::tools_ui::quiet_icon(ui, crate::tools_ui::paint_cross, tr("Remove"))
                         .on_hover_text(tr("Remove the point"))
@@ -176,18 +194,22 @@ pub(crate) fn channels_editor(ui: &mut egui::Ui, channels: &mut Option<u32>) {
             *channels = if unlimited { None } else { Some(1) };
         }
         if let Some(n) = channels {
-            crate::tools_ui::number(ui, egui::DragValue::new(n).speed(0.1).range(1..=u32::MAX));
+            crate::tools_ui::number(
+                ui,
+                1.0,
+                egui::DragValue::new(n).speed(0.1).range(1..=u32::MAX),
+            );
         }
     });
 }
 
 /// The field of a transition's probability.
-pub(crate) fn probability_editor(ui: &mut egui::Ui, probability: &mut f64) {
+pub(crate) fn probability_editor(ui: &mut egui::Ui, usual: f64, probability: &mut f64) {
     let field = egui::DragValue::new(probability)
         .speed(0.01)
         .range(0.0..=1.0)
         .max_decimals(4);
-    crate::tools_ui::number(ui, field);
+    crate::tools_ui::number(ui, usual, field);
 }
 
 fn law_name(delay: &Delay) -> &'static str {
