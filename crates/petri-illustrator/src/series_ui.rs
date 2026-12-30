@@ -2,7 +2,9 @@
 //! several times with each, and the results are shown with their errors in a table and a chart.
 
 mod columns;
+mod file;
 mod job;
+mod keep;
 mod measure;
 mod results;
 mod search;
@@ -10,6 +12,7 @@ mod settings;
 mod settling;
 
 pub(crate) use job::{named, threads};
+pub(crate) use keep::Keeping;
 pub(crate) use measure::{Kind, Of, Quantity};
 pub(crate) use results::Results;
 pub(crate) use search::{Axis, Failed, Goal, MOST_AXES, Progress, Search, values};
@@ -22,9 +25,14 @@ use crate::tools_ui::{dropdown, field, quiet_button};
 use columns::next_quantity;
 use eframe::egui::{self, RichText, Vec2};
 use job::Job;
+use keep::Reading;
+use petri_core::Net;
+use results::Setup;
 use search::MOST_POINTS;
 use settings::Wanted;
 use settling::Settled;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 /// The settings of a series and its results.
 #[derive(Debug)]
@@ -41,7 +49,15 @@ pub(crate) struct SeriesWindow {
     /// The part of the map shown, if not the whole.
     view: Option<View>,
     job: Option<Job<Results>>,
-    results: Option<Results>,
+    results: Option<Arc<Results>>,
+    /// Whether they are kept with the net, and where they are already.
+    to_keep: bool,
+    kept_at: Option<PathBuf>,
+    reading: Option<Reading>,
+    /// Results read that are not of the open net.
+    other: Option<Arc<Results>>,
+    /// Of these results and this net, whether the net has changed since.
+    compared: Option<(Arc<Results>, Net, bool)>,
     settling: Option<Job<Settled>>,
     settled: Option<Settled>,
     problem: Option<String>,
@@ -60,6 +76,11 @@ impl Default for SeriesWindow {
             view: None,
             job: None,
             results: None,
+            to_keep: false,
+            kept_at: None,
+            reading: None,
+            other: None,
+            compared: None,
             settling: None,
             settled: None,
             problem: None,
@@ -70,7 +91,9 @@ impl Default for SeriesWindow {
 /// What the user asked for in the results.
 #[derive(Default)]
 struct Asked {
-    saved: Option<Result<std::path::PathBuf, String>>,
+    saved: Option<Result<PathBuf, String>>,
+    /// To write the results to a file.
+    save: bool,
     distribution: Option<Distribution>,
 }
 
@@ -91,7 +114,7 @@ impl SeriesWindow {
 
     /// The results shown.
     pub(crate) fn results(&self) -> Option<&Results> {
-        self.results.as_ref()
+        self.results.as_deref()
     }
 
     /// Takes what is ready; whether there are new results.
@@ -109,7 +132,8 @@ impl SeriesWindow {
         self.job = None;
         match outcome {
             Ok(results) => {
-                self.results = Some(results);
+                self.results = Some(Arc::new(results));
+                (self.to_keep, self.kept_at, self.other) = (true, None, None);
                 (self.slice, self.view) = (None, None);
                 true
             }
@@ -229,6 +253,10 @@ impl SeriesWindow {
             if quiet_button(ui, true, tr("Save the table")).clicked() {
                 asked.saved = results.save(&columns);
             }
+            let hint = tr("The map, the table and the distributions as a file to open here again");
+            asked.save = quiet_button(ui, true, tr("Save the results"))
+                .on_hover_text(hint)
+                .clicked();
         });
         results.table(ui, &columns, &mut self.shown);
         let about = tr(
@@ -268,8 +296,19 @@ impl App {
             self.series.problem = job::problem(&search.names, &e);
             return;
         }
+        let setup = Setup {
+            axes: self.series.axes.clone(),
+            runs: self.series.runs,
+            columns: self.series.columns.clone(),
+            wanted: self.series.wanted,
+            end: search.end,
+            warmup: search.warmup,
+            seed: search.seed,
+            when: std::time::SystemTime::now(),
+        };
         self.series.job = Some(Job::start(move |registry, progress, stopped| {
-            search.run(registry, progress, stopped)
+            let results = search.run(registry, progress, stopped)?;
+            Ok(results.condensed(setup))
         }));
     }
 
@@ -290,19 +329,25 @@ impl App {
         }
     }
 
-    /// The window of the series, while it is open.
-    pub(crate) fn series_window(&mut self, ctx: &egui::Context) {
-        if self.series.receive()
-            && let Some(shown) = self.distribution.as_mut().filter(|d| d.series.is_some())
-        {
-            // The points are others now.
+    fn points_are_others(&mut self) {
+        if let Some(shown) = self.distribution.as_mut().filter(|d| d.series.is_some()) {
             shown.series = Some(0);
             shown.forget();
+        }
+    }
+
+    /// The window of the series, while it is open.
+    pub(crate) fn series_window(&mut self, ctx: &egui::Context) {
+        self.receive_kept();
+        if self.series.receive() {
+            self.points_are_others();
+            self.keep_runs();
         }
         if !self.series.open || self.mode != Mode::Simulate {
             return;
         }
-        if self.series.job.is_some() || self.series.settling.is_some() {
+        let series = &self.series;
+        if series.job.is_some() || series.settling.is_some() || series.reading.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         let mut open = true;
@@ -324,6 +369,9 @@ impl App {
             });
         if asked.distribution.is_some() {
             self.distribution = asked.distribution;
+        }
+        if asked.save {
+            asked.saved = self.save_runs();
         }
         if let Some(result) = asked.saved {
             self.say_saved(result);
@@ -349,7 +397,7 @@ impl App {
         self.series.choose_columns(ui, &mut self.net);
         self.series.choose_wanted(ui, &self.net);
         ui.separator();
-        let mut start = false;
+        let (mut start, mut open) = (false, false);
         if !self.series.progress(ui) {
             ui.horizontal(|ui| {
                 start = ui.button(tr("Run")).clicked();
@@ -357,6 +405,13 @@ impl App {
                 if let Some(text) = self.series.memory_text(&self.net) {
                     ui.colored_label(ui.visuals().warn_fg_color, text);
                 }
+                let hint = tr(
+                    "From a file, instead of those here. The last results of a net that \
+                     is saved are kept without that and come back with it",
+                );
+                open = quiet_button(ui, self.series.reading.is_none(), tr("Open results"))
+                    .on_hover_text(hint)
+                    .clicked();
             });
         }
         if let Some(problem) = &self.series.problem {
@@ -370,6 +425,13 @@ impl App {
         }
         if settle {
             self.start_settling();
+        }
+        if open {
+            self.open_runs();
+        }
+        let changed = self.changed_since_runs();
+        if self.series.about_results(ui, changed) {
+            self.ask_for_net_of_runs(&ui.ctx().clone());
         }
         self.series.results_ui(ui, self.distribution.as_ref())
     }

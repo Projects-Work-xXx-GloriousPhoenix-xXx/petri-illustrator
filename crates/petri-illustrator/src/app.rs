@@ -102,6 +102,8 @@ pub(crate) enum Pending {
     Open,
     /// Open this file (from the recent list).
     OpenPath(PathBuf),
+    /// Open the net of the results of a series that are not of this one.
+    NetOfRuns,
     Quit,
 }
 
@@ -255,6 +257,7 @@ pub(crate) struct App {
     allow_close: bool,
     /// Unsaved work kept outside its file.
     pub(crate) recovery: crate::recovery::Recovery,
+    pub(crate) keeping: crate::series_ui::Keeping,
     title: String,
 }
 
@@ -338,6 +341,7 @@ impl Default for App {
             recent: Vec::new(),
             allow_close: false,
             recovery: crate::recovery::Recovery::default(),
+            keeping: crate::series_ui::Keeping::default(),
             title: String::new(),
         }
     }

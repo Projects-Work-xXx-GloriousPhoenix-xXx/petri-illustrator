@@ -120,6 +120,31 @@ impl Collected {
         together
     }
 
+    /// All that is known of the values but the values themselves, to be written to a file: the
+    /// mean, the sum of the squares of the differences from it, the least and the most.
+    #[must_use]
+    pub fn parts(&self) -> [f64; 4] {
+        [self.mean, self.squares, self.least, self.most]
+    }
+
+    /// As it was when [`Self::count`], [`Self::parts`] and [`Self::values`] were written.
+    #[must_use]
+    pub fn from_parts(
+        count: u64,
+        [mean, squares, least, most]: [f64; 4],
+        values: Vec<f64>,
+    ) -> Self {
+        Self {
+            count,
+            mean,
+            squares,
+            least,
+            most,
+            kept: values,
+            ..Self::default()
+        }
+    }
+
     #[must_use]
     pub fn count(&self) -> u64 {
         self.count

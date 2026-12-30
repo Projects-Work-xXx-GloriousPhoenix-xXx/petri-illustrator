@@ -4,7 +4,7 @@
 use super::results::Results;
 use super::{Quantity, threads};
 use petri_core::{ArcKindRegistry, Net};
-use petri_sim::{Estimate, RunOutcome, Series, SeriesError, SimError};
+use petri_sim::{Collected, Estimate, RunOutcome, Series, SeriesError, SimError};
 use std::cmp::Ordering as Order;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -16,7 +16,7 @@ pub(crate) const MOST_POINTS: usize = 1000;
 const MOST_CENTRES: usize = 3;
 
 /// A parameter of the model and the values it goes through.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Axis {
     pub(crate) name: String,
     pub(crate) from: f64,
@@ -112,7 +112,7 @@ pub(crate) fn nets(
 }
 
 /// What is looked for.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Goal {
     pub(crate) quantity: Quantity,
     pub(crate) greatest: bool,
@@ -173,7 +173,7 @@ impl Goal {
 }
 
 /// The runs with one choice of the values.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Point {
     pub(crate) at: Vec<f64>,
     /// How far the next ones were, along each parameter.
@@ -182,11 +182,18 @@ pub(crate) struct Point {
     pub(crate) areas: Vec<Vec<f64>>,
     /// 0 for the grid, then in which look nearer it was run.
     pub(crate) round: u32,
+    /// How many runs there were.
+    pub(crate) count: usize,
+    /// What they gave, until that is put together.
+    #[serde(skip)]
     pub(crate) runs: Vec<RunOutcome>,
+    /// The times of tokens of all the runs together: of all tokens, then of each kind.
+    #[serde(skip)]
+    pub(crate) collected: Vec<Vec<Collected>>,
 }
 
 /// The best point found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
     /// Its number among the points.
     pub(crate) best: usize,
@@ -320,7 +327,9 @@ impl Search {
                 areas: vec![steps.clone()],
                 steps,
                 round,
+                count: runs.len(),
                 runs,
+                collected: Vec::new(),
             })
             .collect())
     }

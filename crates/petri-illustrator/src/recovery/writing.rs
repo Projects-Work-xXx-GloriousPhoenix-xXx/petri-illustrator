@@ -4,18 +4,18 @@ use std::fs::File;
 use std::io::{self, Write as _};
 use std::path::Path;
 
-/// Writes `text` to `path`: to a new file beside it first, which then takes its place. Where that
+/// Writes `contents` to `path`: to a new file beside it first, which then takes its place. Where that
 /// cannot be done (no new files in the folder, the file held by another program), straight.
-pub(crate) fn write(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     // Of a link, the file it leads to is replaced, not the link.
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    if replace(&path, text).is_ok() {
+    if replace(&path, contents.as_ref()).is_ok() {
         return Ok(());
     }
-    std::fs::write(&path, text)
+    std::fs::write(&path, contents)
 }
 
-fn replace(path: &Path, text: &str) -> io::Result<()> {
+fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
@@ -32,7 +32,7 @@ fn replace(path: &Path, text: &str) -> io::Result<()> {
         std::process::id()
     ));
     let written = File::create_new(&new).and_then(|mut file| {
-        file.write_all(text.as_bytes())?;
+        file.write_all(contents)?;
         file.sync_all()?;
         drop(file);
         if let Some(permissions) = permissions {

@@ -134,6 +134,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        self.finish_keeping();
         // Closed with an answer about what is unsaved, or with nothing to ask about.
         if self.allow_close || !self.dirty() {
             self.end_recovery();

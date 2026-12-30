@@ -5,7 +5,7 @@
 //! holds a lock beside it, which the system lets go of however the program ends. A net whose lock
 //! is free has no program any more: the next one started offers it.
 
-mod window;
+pub(crate) mod window;
 pub(crate) mod writing;
 
 #[cfg(test)]
@@ -195,6 +195,7 @@ impl App {
             .or_else(|| eframe::storage_dir("Petri Illustrator").map(|d| d.join("recovery")));
         if let Some(folder) = folder {
             self.recovery = Recovery::start(&folder, offer);
+            self.keep_runs_in(folder.join("runs"));
         }
     }
 

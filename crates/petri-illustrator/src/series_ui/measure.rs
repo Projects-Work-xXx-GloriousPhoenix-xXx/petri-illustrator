@@ -7,7 +7,7 @@ use petri_core::{Direction, Net, PlaceId, TransitionId};
 use petri_sim::{Estimate, RunOutcome};
 
 /// The kinds of quantities; those of one kind are drawn in one chart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Kind {
     MeanTokens,
     MostTokens,
@@ -105,7 +105,7 @@ impl Kind {
 }
 
 /// One quantity: the kind, and the number of what it is of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Quantity {
     pub(crate) kind: Kind,
     pub(crate) of: usize,
@@ -121,6 +121,23 @@ impl Quantity {
             of,
             colour: None,
         }
+    }
+
+    /// All there are in `net`, of all tokens and of each kind.
+    pub(super) fn all(net: &Net) -> Vec<Self> {
+        let colours = || std::iter::once(None).chain((0..=net.colours.len()).map(Some));
+        (Kind::ALL.into_iter())
+            .flat_map(|kind| {
+                let of = match kind.of() {
+                    Of::Place => net.places.len(),
+                    Of::Transition => net.transitions.len(),
+                    Of::Way => net.token_times.len(),
+                };
+                (0..of).map(move |of| (kind, of))
+            })
+            .flat_map(|(kind, of)| colours().map(move |colour| Self { kind, of, colour }))
+            .filter(|q| q.exists(net))
+            .collect()
     }
 
     /// Of a node in the net, or in a way of tokens.

@@ -964,7 +964,20 @@
     "To the best": "到最优点",
     "Shows the finest cells around it. The wheel zooms too": "显示其周围最细的单元格。滚轮也可缩放",
     "Whole map": "整张图",
-    "Wheel: zoom, drag: move": "滚轮：缩放，拖动：移动"
+    "Wheel: zoom, drag: move": "滚轮：缩放，拖动：移动",
+    "Save the results": "保存结果",
+    "Open results": "打开结果",
+    "Open that net": "打开那个网",
+    "Results of a series of runs": "系列运行的结果",
+    "The map, the table and the distributions as a file to open here again": "将图、表和分布存为文件，可在此重新打开",
+    "From a file, instead of those here. The last results of a net that is saved are kept without that and come back with it": "从文件打开，替换此处的结果。已保存的网的最近结果会自动保留，并随网一起恢复",
+    "These runs are of {when}: warm-up {warmup}, until {end}, seed {seed}.": "这些运行：{when}，预热 {warmup}，到 {end}，种子 {seed}。",
+    "The net has changed since these runs.": "这些运行之后网已更改。",
+    "There are results of a net with other places or transitions.": "有一个库所或变迁不同的网的结果。",
+    "This is not a file of results of a series": "这不是系列结果文件",
+    "The results are of a newer version of the program": "结果来自更新版本的程序",
+    "The file of the results is damaged": "结果文件已损坏",
+    "Could not keep the results of the runs: {e}": "无法保留运行结果：{e}"
   },
   "kinds": {
     "standard": "标准",

@@ -199,6 +199,7 @@ impl App {
         self.changed.take();
         self.remember(&path);
         self.path = Some(path);
+        self.keep_runs();
         Ok(())
     }
 
@@ -238,6 +239,7 @@ impl App {
             Pending::New(new) => self.new_net(&new),
             Pending::Open => self.open(),
             Pending::OpenPath(path) => self.open_path(path),
+            Pending::NetOfRuns => self.open_net_of_runs(),
             Pending::Quit => {
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);

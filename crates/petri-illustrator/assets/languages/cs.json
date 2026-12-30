@@ -964,7 +964,20 @@
     "To the best": "K nejlepšímu",
     "Shows the finest cells around it. The wheel zooms too": "Ukáže nejmenší buňky kolem něj. Měřítko mění i kolečko",
     "Whole map": "Celá mapa",
-    "Wheel: zoom, drag: move": "Kolečko: měřítko, tažení: posun"
+    "Wheel: zoom, drag: move": "Kolečko: měřítko, tažení: posun",
+    "Save the results": "Uložit výsledky",
+    "Open results": "Otevřít výsledky",
+    "Open that net": "Otevřít tu síť",
+    "Results of a series of runs": "Výsledky série běhů",
+    "The map, the table and the distributions as a file to open here again": "Mapa, tabulka a rozdělení jako soubor, který zde lze znovu otevřít",
+    "From a file, instead of those here. The last results of a net that is saved are kept without that and come back with it": "Ze souboru, místo těch zde. Poslední výsledky uložené sítě se uchovávají i bez toho a vrátí se s ní",
+    "These runs are of {when}: warm-up {warmup}, until {end}, seed {seed}.": "Tyto běhy proběhly {when}: náběh {warmup}, do {end}, semínko {seed}.",
+    "The net has changed since these runs.": "Od těchto běhů se síť změnila.",
+    "There are results of a net with other places or transitions.": "Jsou tu výsledky sítě s jinými místy nebo přechody.",
+    "This is not a file of results of a series": "Toto není soubor výsledků série",
+    "The results are of a newer version of the program": "Výsledky jsou z novější verze programu",
+    "The file of the results is damaged": "Soubor výsledků je poškozený",
+    "Could not keep the results of the runs: {e}": "Výsledky běhů se nepodařilo uchovat: {e}"
   },
   "kinds": {
     "standard": "obyčejná",

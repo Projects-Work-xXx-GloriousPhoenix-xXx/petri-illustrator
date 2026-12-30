@@ -964,7 +964,20 @@
     "To the best": "最良点へ",
     "Shows the finest cells around it. The wheel zooms too": "その周りの最も細かいセルを表示します。ホイールでも拡大できます",
     "Whole map": "全体",
-    "Wheel: zoom, drag: move": "ホイール：拡大、ドラッグ：移動"
+    "Wheel: zoom, drag: move": "ホイール：拡大、ドラッグ：移動",
+    "Save the results": "結果を保存",
+    "Open results": "結果を開く",
+    "Open that net": "そのネットを開く",
+    "Results of a series of runs": "一連の実行の結果",
+    "The map, the table and the distributions as a file to open here again": "マップ・表・分布を、ここで再び開けるファイルに保存します",
+    "From a file, instead of those here. The last results of a net that is saved are kept without that and come back with it": "ここの結果の代わりにファイルから開きます。保存済みのネットの最後の結果は自動で保持され、ネットと一緒に戻ります",
+    "These runs are of {when}: warm-up {warmup}, until {end}, seed {seed}.": "この実行：{when}、ウォームアップ {warmup}、終了 {end}、シード {seed}。",
+    "The net has changed since these runs.": "この実行の後にネットが変更されました。",
+    "There are results of a net with other places or transitions.": "プレースまたはトランジションが異なるネットの結果があります。",
+    "This is not a file of results of a series": "一連の実行の結果ファイルではありません",
+    "The results are of a newer version of the program": "結果はより新しいバージョンのものです",
+    "The file of the results is damaged": "結果ファイルが壊れています",
+    "Could not keep the results of the runs: {e}": "実行結果を保持できませんでした: {e}"
   },
   "kinds": {
     "standard": "標準",

@@ -4,7 +4,7 @@ use super::*;
 use petri_core::{Delay, Symbol, TokenTime};
 
 /// A queue whose server takes `mean`, a parameter, for clients that come every 1 on average.
-fn app() -> App {
+pub(super) fn app() -> App {
     let mut app = App::default();
     let net = &mut app.net;
     net.symbols.push(Symbol {
@@ -42,12 +42,12 @@ fn frame(app: &mut App) {
 }
 
 /// Sets the values of axis `i`: from, to and step.
-fn over(app: &mut App, i: usize, [from, to, step]: [f64; 3]) {
+pub(super) fn over(app: &mut App, i: usize, [from, to, step]: [f64; 3]) {
     let axis = &mut app.series.axes[i];
     (axis.from, axis.to, axis.step) = (from, to, step);
 }
 
-fn finish(app: &mut App) {
+pub(super) fn finish(app: &mut App) {
     while app.series.job.is_some() || app.series.settling.is_some() {
         app.series.receive();
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -85,11 +85,11 @@ fn a_parameter_goes_through_its_values() {
     let results = app.series.results.as_ref().expect("the runs are over");
     let at: Vec<f64> = results.points.iter().map(|p| p.at[0]).collect();
     assert_eq!(at, [0.2, 0.4, 0.6]);
-    for (mean, runs) in at.iter().zip(results.points.iter().map(|p| &p.runs)) {
-        assert_eq!(runs.len(), 10);
-        let load = app.series.columns[1].estimate(runs);
+    for (i, mean) in at.iter().enumerate() {
+        assert_eq!(results.points[i].count, 10);
+        let load = results.estimates(app.series.columns[1])[i];
         assert!((load.mean - mean).abs() < 0.05, "{load:?}");
-        let time = app.series.columns[0].estimate(runs);
+        let time = results.estimates(app.series.columns[0])[i];
         assert!((time.mean - mean / (1.0 - mean)).abs() < 0.3, "{time:?}");
     }
     let chart = |shown| results.chart(&app.series.columns, shown, 0).unwrap();
@@ -143,7 +143,7 @@ fn what_a_net_has_can_be_told_by_colour() {
     let of = |kind, of, colour| {
         let quantity = Quantity { kind, of, colour };
         assert!(quantity.exists(&results.net));
-        quantity.estimate(&results.points[0].runs)
+        results.estimates(quantity)[0]
     };
     assert_eq!(of(Kind::MostTokens, 3, Some(1)).mean, 1.0);
     assert_eq!(of(Kind::Ended, 1, Some(1)).mean, 1.0);
@@ -257,7 +257,7 @@ fn the_least_is_looked_for_nearer_and_nearer() {
     // The faster both are, the better, as far as the values go.
     assert_eq!((best.at.as_slice(), best.round), (&[0.2, 0.2][..], 2));
     assert_eq!(best.steps, [0.05, 0.05]);
-    assert_eq!(best.runs.len(), 12);
+    assert_eq!(best.count, 12);
     assert!(found.edge);
     let text = results.found_text().unwrap();
     assert!(

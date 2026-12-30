@@ -2,19 +2,33 @@
 
 use super::Quantity;
 use super::job::named;
-use super::search::{Found, Goal, Point};
+use super::search::{Axis, Found, Goal, Point};
+use super::settings::Wanted;
 use crate::chart::{Cell, Chart, Line, short, within};
 use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
 use petri_core::Net;
-use petri_sim::{Collected, Estimate};
+use petri_sim::{Collected, Estimate, RunOutcome};
 use std::sync::{Arc, Mutex};
 
 /// The most rows of the table in the window; the file has them all.
 const MOST_ROWS: usize = 100;
 
 /// What is known of a quantity at each of the points.
-type Known = (Quantity, Arc<Vec<Estimate>>);
+pub(super) type Known = (Quantity, Arc<Vec<Estimate>>);
+
+/// What was asked for in the window when the runs began.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Setup {
+    pub(super) axes: Vec<Axis>,
+    pub(super) runs: u32,
+    pub(super) columns: Vec<Quantity>,
+    pub(super) wanted: Wanted,
+    pub(super) end: f64,
+    pub(super) warmup: f64,
+    pub(super) seed: u64,
+    pub(super) when: std::time::SystemTime,
+}
 
 /// The runs that are over, and the net they were of.
 #[derive(Debug)]
@@ -25,8 +39,17 @@ pub(crate) struct Results {
     pub(crate) points: Vec<Point>,
     pub(crate) goal: Option<Goal>,
     pub(crate) found: Option<Found>,
+    /// Of a series of the window.
+    pub(super) setup: Option<Setup>,
     /// Asked every frame.
     estimates: Mutex<Vec<Known>>,
+}
+
+fn together(runs: &[RunOutcome], which: usize, kind: usize) -> Collected {
+    let all: Vec<&Collected> = (runs.iter())
+        .filter_map(|run| run.collected.get(kind)?.get(which))
+        .collect();
+    Collected::together(all.into_iter())
 }
 
 impl Results {
@@ -43,8 +66,46 @@ impl Results {
             points,
             goal,
             found,
+            setup: None,
             estimates: Mutex::default(),
         }
+    }
+
+    /// Puts the runs together: all that can be asked of them stays, but not each by itself.
+    pub(super) fn condensed(mut self, setup: Setup) -> Self {
+        let known = (Quantity::all(&self.net).into_iter())
+            .map(|quantity| {
+                let of = self.points.iter().map(|p| quantity.estimate(&p.runs));
+                (quantity, of.collect::<Vec<_>>())
+            })
+            // Nothing is told of the colours where only plain tokens go.
+            .filter(|(_, of)| of.iter().any(|e| e.runs > 0))
+            .collect();
+        for point in &mut self.points {
+            let kinds = point.runs.first().map_or(0, |run| run.collected.len());
+            point.collected = (0..kinds)
+                .map(|kind| {
+                    (0..self.net.token_times.len())
+                        .map(|which| together(&point.runs, which, kind))
+                        .collect()
+                })
+                .collect();
+            point.runs = Vec::new();
+        }
+        self.setup = Some(setup);
+        self.with_known(known)
+    }
+
+    /// With what is known of the quantities, instead of the runs.
+    pub(super) fn with_known(mut self, known: Vec<(Quantity, Vec<Estimate>)>) -> Self {
+        let known = known.into_iter().map(|(q, of)| (q, Arc::new(of))).collect();
+        self.estimates = Mutex::new(known);
+        self
+    }
+
+    /// The quantities asked for so far; of runs put together, all there are.
+    pub(super) fn known(&self) -> Vec<Known> {
+        (self.estimates.lock()).map_or_else(|_| Vec::new(), |known| known.clone())
     }
 
     /// `quantity` at each of the points.
@@ -67,11 +128,16 @@ impl Results {
     /// The times of way `which` in all the runs of point number `point`, of one kind of tokens if
     /// it is given.
     pub(crate) fn times(&self, point: usize, which: usize, kind: Option<usize>) -> Collected {
-        let runs = self.points.get(point).map_or(&[][..], |p| &p.runs);
-        let all: Vec<&Collected> = (runs.iter())
-            .filter_map(|run| run.collected.get(kind.map_or(0, |k| k + 1))?.get(which))
-            .collect();
-        Collected::together(all.into_iter())
+        let kind = kind.map_or(0, |k| k + 1);
+        let Some(point) = self.points.get(point) else {
+            return Collected::default();
+        };
+        if point.collected.is_empty() {
+            return together(&point.runs, which, kind);
+        }
+        (point.collected.get(kind).and_then(|of| of.get(which)))
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// The choice of a point, by its number, if there are several.
@@ -349,7 +415,7 @@ impl Results {
             .map(|(i, point)| {
                 let mut row = point.at.clone();
                 #[allow(clippy::cast_precision_loss)]
-                row.push(point.runs.len() as f64);
+                row.push(point.count as f64);
                 for of in &of {
                     row.extend([of[i].mean, of[i].error, of[i].deviation]);
                 }

@@ -964,7 +964,20 @@
     "To the best": "Vers le meilleur",
     "Shows the finest cells around it. The wheel zooms too": "Montre les plus petites cases autour. La molette zoome aussi",
     "Whole map": "Toute la carte",
-    "Wheel: zoom, drag: move": "Molette : zoom, glisser : déplacer"
+    "Wheel: zoom, drag: move": "Molette : zoom, glisser : déplacer",
+    "Save the results": "Enregistrer les résultats",
+    "Open results": "Ouvrir des résultats",
+    "Open that net": "Ouvrir ce réseau",
+    "Results of a series of runs": "Résultats d’une série d’exécutions",
+    "The map, the table and the distributions as a file to open here again": "La carte, le tableau et les distributions dans un fichier à rouvrir ici",
+    "From a file, instead of those here. The last results of a net that is saved are kept without that and come back with it": "Depuis un fichier, à la place de ceux-ci. Les derniers résultats d’un réseau enregistré sont gardés sans cela et reviennent avec lui",
+    "These runs are of {when}: warm-up {warmup}, until {end}, seed {seed}.": "Ces exécutions : {when}, mise en régime {warmup}, jusqu’à {end}, graine {seed}.",
+    "The net has changed since these runs.": "Le réseau a changé depuis ces exécutions.",
+    "There are results of a net with other places or transitions.": "Il y a des résultats d’un réseau aux places ou transitions différentes.",
+    "This is not a file of results of a series": "Ce n’est pas un fichier de résultats d’une série",
+    "The results are of a newer version of the program": "Les résultats viennent d’une version plus récente du programme",
+    "The file of the results is damaged": "Le fichier de résultats est endommagé",
+    "Could not keep the results of the runs: {e}": "Impossible de garder les résultats des exécutions : {e}"
   },
   "kinds": {
     "standard": "ordinaire",

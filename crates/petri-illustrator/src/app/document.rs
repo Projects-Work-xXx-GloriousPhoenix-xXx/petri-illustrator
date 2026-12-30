@@ -178,6 +178,7 @@ impl App {
         self.arc_from = None;
         self.sim.reset();
         self.fit_requested = true;
+        self.look_for_runs();
     }
 
     /// The document the program starts with: an empty net, with the question what to start over

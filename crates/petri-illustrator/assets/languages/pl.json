@@ -964,7 +964,20 @@
     "To the best": "Do najlepszego",
     "Shows the finest cells around it. The wheel zooms too": "Pokazuje najmniejsze komórki wokół niego. Skalę zmienia też kółko",
     "Whole map": "Cała mapa",
-    "Wheel: zoom, drag: move": "Kółko: skala, przeciąganie: przesuwanie"
+    "Wheel: zoom, drag: move": "Kółko: skala, przeciąganie: przesuwanie",
+    "Save the results": "Zapisz wyniki",
+    "Open results": "Otwórz wyniki",
+    "Open that net": "Otwórz tamtą sieć",
+    "Results of a series of runs": "Wyniki serii przebiegów",
+    "The map, the table and the distributions as a file to open here again": "Mapa, tabela i rozkłady jako plik, który można tu znowu otworzyć",
+    "From a file, instead of those here. The last results of a net that is saved are kept without that and come back with it": "Z pliku, zamiast tych tutaj. Ostatnie wyniki zapisanej sieci są przechowywane i bez tego i wracają razem z nią",
+    "These runs are of {when}: warm-up {warmup}, until {end}, seed {seed}.": "Te przebiegi wykonano {when}: rozgrzewka {warmup}, do {end}, ziarno {seed}.",
+    "The net has changed since these runs.": "Od czasu tych przebiegów sieć się zmieniła.",
+    "There are results of a net with other places or transitions.": "Są wyniki sieci z innymi miejscami lub przejściami.",
+    "This is not a file of results of a series": "To nie jest plik wyników serii",
+    "The results are of a newer version of the program": "Wyniki pochodzą z nowszej wersji programu",
+    "The file of the results is damaged": "Plik wyników jest uszkodzony",
+    "Could not keep the results of the runs: {e}": "Nie udało się zachować wyników przebiegów: {e}"
   },
   "kinds": {
     "standard": "zwykły",

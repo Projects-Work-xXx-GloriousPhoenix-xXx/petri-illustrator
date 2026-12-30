@@ -15,7 +15,7 @@ use petri_core::Net;
 pub(super) const USUAL_RUNS: u32 = 10;
 
 /// What is looked for in the columns.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Wanted {
     /// The number of the column.
     pub(super) column: usize,

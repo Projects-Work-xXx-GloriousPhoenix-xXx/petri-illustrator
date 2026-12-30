@@ -964,7 +964,20 @@
     "To the best": "К лучшей",
     "Shows the finest cells around it. The wheel zooms too": "Показывает самые мелкие клетки вокруг неё. Масштаб меняет и колёсико",
     "Whole map": "Вся карта",
-    "Wheel: zoom, drag: move": "Колёсико: масштаб, перетаскивание: сдвиг"
+    "Wheel: zoom, drag: move": "Колёсико: масштаб, перетаскивание: сдвиг",
+    "Save the results": "Сохранить результаты",
+    "Open results": "Открыть результаты",
+    "Open that net": "Открыть ту сеть",
+    "Results of a series of runs": "Результаты серии прогонов",
+    "The map, the table and the distributions as a file to open here again": "Карта, таблица и распределения одним файлом, который можно снова открыть здесь",
+    "From a file, instead of those here. The last results of a net that is saved are kept without that and come back with it": "Из файла, вместо тех, что здесь. Последние результаты сохранённой сети хранятся и без этого и возвращаются вместе с ней",
+    "These runs are of {when}: warm-up {warmup}, until {end}, seed {seed}.": "Эти прогоны сделаны {when}: разогрев {warmup}, до {end}, зерно {seed}.",
+    "The net has changed since these runs.": "После этих прогонов сеть изменилась.",
+    "There are results of a net with other places or transitions.": "Есть результаты сети с другими позициями или переходами.",
+    "This is not a file of results of a series": "Это не файл результатов серии",
+    "The results are of a newer version of the program": "Результаты из более новой версии программы",
+    "The file of the results is damaged": "Файл результатов повреждён",
+    "Could not keep the results of the runs: {e}": "Не удалось сохранить результаты прогонов: {e}"
   },
   "kinds": {
     "standard": "обычная",
