@@ -2,8 +2,9 @@
 // are drawn from the results of the runs kept with it.
 // A study is { files: [{ name, path }], blocks: [{ type, … }] }; path is that in the bucket. Blocks:
 //   text, result   text
-//   chart          file, quantity, palette, log, picked (the values of a point), caption
-//   table          file, quantities, rows, caption
+//   chart          file, quantity, names, palette, log, picked (the values of a point), caption
+//   table          file, quantities, names, rows, caption
+// names are those the reader sees in place of the program's, by the keys of the quantities.
 //   picture        file, caption
 "use strict";
 
@@ -34,6 +35,8 @@ const choicesOf = (runs, key) => runs.quantities.filter((q) => keyOf(q) === key 
 const optionsHtml = (all, chosen) => all.map(([value, text]) =>
   `<option value="${escapeHtml(value)}"${value === chosen ? " selected" : ""}>${escapeHtml(text)}</option>`).join("");
 
+const nameIn = (block, q) => block.names?.[keyOf(q)] || "";
+
 // `onChange` is told what the chart shows when that changes: the form keeps it.
 function chartBlock(block, file, runs, onChange = () => {}) {
   const root = document.createElement("figure");
@@ -49,7 +52,7 @@ function chartBlock(block, file, runs, onChange = () => {}) {
   const near = map && nearTheBest(runs);
   root.innerHTML = `
     <div class="chart-bar"><select class="pick" data-is="quantity" aria-label="Величина">${
-      optionsHtml(choicesOf(runs, keyOf(now.q)).map((q) => [keyOf(q), quantityTitle(q)]), keyOf(now.q))}</select>
+      optionsHtml(choicesOf(runs, keyOf(now.q)).map((q) => [keyOf(q), nameIn(block, q) || quantityTitle(q)]), keyOf(now.q))}</select>
       ${map && slices.length > 1 ? `<select class="pick" data-is="slice" aria-label="Значення третього параметра">${
         optionsHtml(slices.map((p) => [sliceOf(p), pointText({ parameters: runs.parameters.slice(2) }, { at: p.at.slice(2) })]), now.slice)}</select>` : ""}
       ${map ? `<button type="button" class="chip" data-do="log" aria-pressed="${now.log}" title="Коли кілька значень значно більші за решту">Логарифм</button>` : ""}
@@ -65,13 +68,13 @@ function chartBlock(block, file, runs, onChange = () => {}) {
   const draw = () => {
     spread.hidden = !isTime(now.q);
     if (!plot.clientWidth) return;
-    plot.innerHTML = (map ? mapChart : lineChart)(runs, now.q, now, plot.clientWidth);
+    plot.innerHTML = (map ? mapChart : lineChart)(runs, now.q, { ...now, name: nameIn(block, now.q) }, plot.clientWidth);
     const best = runs.found && runs.goal && keyOf(runs.goal.quantity) === keyOf(now.q) && runs.points[runs.found.best];
     root.querySelector(".found").textContent = best
       ? `${runs.goal.greatest ? "Найбільше" : "Найменше"}: ${estimateText(now.q.known[runs.found.best])}, при ${pointText(runs, best)}.` : "";
     const point = runs.points[now.picked];
     const times = isTime(now.q) && point?.times[now.q.colour === null ? 0 : now.q.colour + 1]?.[now.q.of];
-    if (!times?.values.length) {
+    if (!times || !times.values.length) {
       spread.innerHTML = `<p class="muted">Натисніть точку, щоб побачити розподіл часу в ній.</p>`;
       return;
     }
@@ -115,7 +118,7 @@ function tableBlock(block, file, runs) {
   const all = (block.quantities?.length ? block.quantities : [null]).map((key) => quantityOf(runs, key));
   const rows = runs.points.map((_, i) => i).sort((a, b) => all[0].known[b].mean - all[0].known[a].mean).slice(0, block.rows || 10);
   root.innerHTML = `<table><thead><tr>${runs.parameters.map((name) => `<th>${escapeHtml(name)}</th>`).join("")}${
-    all.map((q) => `<th>${KINDS[q.kind][0]}<br><small>${escapeHtml(q.name)}</small></th>`).join("")}</tr></thead>
+    all.map((q) => `<th>${nameIn(block, q) ? escapeHtml(nameIn(block, q)) : `${KINDS[q.kind][0]}<br><small>${escapeHtml(q.name)}</small>`}</th>`).join("")}</tr></thead>
     <tbody>${rows.map((i) => `<tr>${runs.points[i].at.map((v) => `<td>${shortNumber(v)}</td>`).join("")}${
       all.map((q) => `<td>${estimateText(q.known[i])}</td>`).join("")}</tr>`).join("")}</tbody></table>
     ${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ""}`;

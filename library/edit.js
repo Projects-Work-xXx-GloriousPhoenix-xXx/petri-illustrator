@@ -71,7 +71,7 @@ function solutionForm(old, onAbout) {
     <label>Назва розв'язку<input data-field="name" placeholder="Чиста мережа Петрі"></label>
     <label>Файли${old ? " (нові замінять усі теперішні)" : ""}
       ${fileField(`data-field="files" multiple accept=".pnml,.svg,.png,.json,.runs"`, "Вибрати файли")}
-      <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, порожні поля заповняться з нього, а заповнені можна замінити. Файли .runs ідуть у дослідження.</small></label>
+      <small>Модель .pnml і картинки з «Експорту». Якщо додати task.json, порожні поля заповняться з нього, а заповнені можна замінити. Файли .runs ідуть у дослідження, його блоки можна взяти з task.json.</small></label>
     <p class="other-texts" role="status" hidden><span></span><button type="button" class="theme" data-do="replace">Замінити</button></p>
     <div class="pictures-form"></div>
     <label>Як побудована модель<textarea data-field="text" rows="8"></textarea></label>
@@ -173,8 +173,11 @@ function solutionForm(old, onAbout) {
     if (json) {
       try {
         const t = JSON.parse(await json.text());
-        about = { name: t.name, text: t.solution, simulation: t.simulation, answers: t.answers };
-        fill(about);
+        // One with a study alone says nothing of the rest.
+        if (t.solution !== undefined || t.answers) {
+          about = { name: t.name, text: t.solution, simulation: t.simulation, answers: t.answers };
+          fill(about);
+        }
         order = (t.pictures || []).map((p) => safeName(p.file));
         captions = Object.fromEntries((t.pictures || []).map((p) => [safeName(p.file), p.caption]));
         main ||= safeName((t.pictures || []).find((p) => p.main)?.file || "");
