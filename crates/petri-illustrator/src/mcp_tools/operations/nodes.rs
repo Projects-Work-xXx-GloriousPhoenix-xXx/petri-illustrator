@@ -38,6 +38,7 @@ pub(super) fn add_place(
         place.initial_tokens = tokens(v)?;
     }
     colours::tokens_of(op, &mut place.coloured, &colours::known_in(&own, whole))?;
+    super::super::numbers::place(op, place)?;
     for (_, name) in bindings(op, &["tokens"], known)? {
         place.tokens_symbol = name;
     }
@@ -84,6 +85,7 @@ pub(super) fn add_transition(
     colours::transition(op, transition, &colours::known_in(&own, whole))?;
     bind_transition(transition, bindings(op, &TRANSITION_BINDS, known)?);
     transition.object = object;
+    super::super::numbers::transition(net, batch, op, t.0 as usize)?;
     batch.remember(op, Item::Transition(t.0 as usize))?;
     update_look(net, Item::Transition(t.0 as usize), op)
 }
@@ -140,8 +142,8 @@ pub(super) fn add_arc(
             kinds.join(", ")
         ));
     }
-    if direction == Direction::Output && kind != "standard" {
-        return Err("output arcs are standard".to_owned());
+    if direction == Direction::Output && kind != "standard" && kind != petri_core::All::ID {
+        return Err("output arcs are standard, or of kind all".to_owned());
     }
     if net
         .arcs
@@ -160,11 +162,13 @@ pub(super) fn add_arc(
         Direction::Output => net.add_output(t, p, weight),
     }
     if let Some(arc) = net.arcs.last_mut() {
+        kind.clone_into(&mut arc.kind);
         colours::arc(op, arc, &colours::known_in(&own, whole))?;
         for (_, name) in binds {
             arc.weight_symbol = name;
         }
     }
+    super::super::numbers::arc(net, batch, op, net.arcs.len() - 1)?;
     let arc = Item::Arc(net.arcs.len() - 1);
     batch.remember(op, arc)?;
     update_look(net, arc, op)

@@ -16,7 +16,7 @@ pub(crate) use drawing::{
     Dot, arc_parts, draw_arc_tokens, draw_place_tokens, paint_dot, with_names,
 };
 pub(crate) use fields::{
-    arc_fields, choose_of_colour, dots_label, place_fields, transition_fields,
+    arc_fields, choose_kind, choose_of_colour, dots_label, place_fields, transition_fields,
 };
 pub(crate) use placing::{Beside, Taken};
 
@@ -82,7 +82,7 @@ pub(crate) fn colours_section(ui: &mut egui::Ui, net: &mut Net) {
     } else {
         trf!("Token colours ({a})", a = net.colours.len())
     };
-    egui::CollapsingHeader::new(title)
+    crate::tools_ui::section(title)
         .id_salt("net-token-colours")
         .default_open(true)
         .show(ui, |ui| {

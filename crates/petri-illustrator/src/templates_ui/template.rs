@@ -190,6 +190,7 @@ impl App {
             ui.label(tr("Rotation"));
             crate::tools_ui::number(
                 ui,
+                0.0,
                 egui::DragValue::new(&mut degrees)
                     .speed(1.0)
                     .range(0.0..=359.0)

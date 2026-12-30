@@ -8,8 +8,8 @@ mod choices;
 use choices::Choices;
 
 use crate::tools_ui::{
-    action_button, dropdown, field, number, paint_cross, paint_step, paint_swap, quiet_button,
-    quiet_icon, section_heading,
+    action_button, count, dropdown, field, number, paint_cross, paint_step, paint_swap,
+    quiet_button, quiet_icon, section_heading,
 };
 
 /// `condition` with reference places replaced by the places they stand for.
@@ -49,12 +49,11 @@ fn amount(ui: &mut egui::Ui, test: &mut Test) {
         test.value = test.value.round();
     }
     let value = egui::DragValue::new(&mut test.value).range(0.0..=f64::MAX);
-    let value = if whole {
-        (value.speed(0.1).max_decimals(0)).custom_parser(crate::numbers::parse_count)
+    if whole {
+        count(ui, 1.0, value.speed(0.1).max_decimals(0));
     } else {
-        value.speed(1.0)
-    };
-    number(ui, value);
+        number(ui, 1.0, value.speed(1.0));
+    }
 }
 
 /// The button that puts another place or transition in place of the number, or a number back.

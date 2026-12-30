@@ -59,6 +59,7 @@ fn describe(net: &Net, most: usize) -> Value {
             if !p.coloured.is_empty() {
                 v["coloured"] = json!(p.coloured);
             }
+            super::numbers::describe_place(p, &mut v);
             if p.shared {
                 v["shared"] = json!(true);
             }
@@ -99,6 +100,7 @@ fn describe(net: &Net, most: usize) -> Value {
             if !t.by_colour.is_empty() {
                 v["by_colour"] = json!(t.by_colour);
             }
+            super::numbers::describe_transition(t, &mut v);
             if !t.symbols.is_empty() {
                 v["bind"] = json!(t.symbols);
             }
@@ -122,6 +124,7 @@ fn describe(net: &Net, most: usize) -> Value {
             if !a.colours.of.is_empty() {
                 v["coloured"] = json!(a.colours.of);
             }
+            super::numbers::describe_arc(a, &mut v);
             if let Some(name) = &a.weight_symbol {
                 v["bind"] = json!({ "weight": name });
             }
@@ -175,6 +178,9 @@ fn describe(net: &Net, most: usize) -> Value {
         "arcs": arcs,
         "objects": objects,
     });
+    if !net.token_times.is_empty() {
+        model["token_times"] = super::token_times::describe(net);
+    }
     if !net.colours.is_empty() {
         model["token_colours"] = json!(net.colours);
     }

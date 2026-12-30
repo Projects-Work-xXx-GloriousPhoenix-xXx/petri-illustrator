@@ -225,6 +225,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         p.coloured = tool_value(*node, OURS, "coloured")
             .and_then(|v| serde_json::from_str(&v).ok())
             .unwrap_or_default();
+        p.numbers = tool_value(*node, OURS, "numbers").and_then(|v| serde_json::from_str(&v).ok());
         p.shared = tool_value(*node, OURS, "shared").is_some_and(|v| v.trim() == "true");
         place_ids.insert(id, place);
     }
@@ -322,6 +323,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         {
             t.orientation = orientation;
         }
+        t.per_unit = tool_value(*node, OURS, "perUnit").and_then(|v| serde_json::from_str(&v).ok());
         t.by_colour = tool_value(*node, OURS, "byColour")
             .and_then(|v| serde_json::from_str(&v).ok())
             .unwrap_or_default();
@@ -335,6 +337,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
             priority: symbol_name(*node, "priorityParameter"),
             probability: symbol_name(*node, "probabilityParameter"),
             channels: tool_value(*node, OURS, "channelsParameter").filter(|v| !v.is_empty()),
+            per_unit: tool_value(*node, OURS, "perUnitParameter").filter(|v| !v.is_empty()),
         };
         t.object = object_of(*node);
         t.role = tool_value(*node, OURS, "role").and_then(|v| v.parse().ok());
@@ -347,6 +350,8 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
         read_arc(*node, &place_ids, &transition_ids, &mut net, &mut warnings)?;
     }
 
+    // Written with the numbers in the ids of the file.
+    net.move_number_sources(&|p| place_ids.get(format!("p{}", p.0).as_str()).copied());
     order_objects(&mut net, &order);
     give_missing_roles(&mut net);
     add_missing_symbols(&mut net, &mut warnings);
@@ -379,6 +384,19 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
                 net.stop_when = condition;
             }
             Err(e) => warnings.push(format!("The condition to wind to is skipped: {e}")),
+        }
+    }
+    if let Some(times) = tool_value(net_node, OURS, "tokenTimes") {
+        match serde_json::from_str::<Vec<petri_core::TokenTime>>(&times) {
+            // Written with the numbers in the ids of the file, too.
+            Ok(times) => {
+                net.token_times = (times.iter())
+                    .filter_map(|time| {
+                        time.moved(&|p| place_ids.get(format!("p{}", p.0).as_str()).copied())
+                    })
+                    .collect();
+            }
+            Err(e) => warnings.push(format!("The times of tokens are skipped: {e}")),
         }
     }
     Ok(Imported { net, warnings })

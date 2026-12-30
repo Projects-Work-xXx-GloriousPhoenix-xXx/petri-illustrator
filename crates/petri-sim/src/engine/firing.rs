@@ -54,19 +54,26 @@ impl Simulation {
         }
         let i = t.0 as usize;
         let inputs = Self::arcs(&self.net, &self.locals[i].inputs);
-        let taken = self.net.take(inputs, &mut self.tokens, registry)?;
+        let petri_core::Taken { tokens: taken, all } =
+            self.net.take(inputs, &mut self.tokens, registry)?;
         for &(place, tokens) in &taken {
             self.marking.take(self.original(place), tokens)?;
             self.changed(place);
         }
+        let single = self.take_single(&taken);
         self.just_ended = false;
         let rng = &mut self.rng;
         let delay = self.net.transition(t)?.delay.sample(&mut || rng.unit());
-        let end = self.time + delay;
+        let end = self.time + delay + self.delay_by_number(t, &single);
         if end <= self.time {
             self.due += 1;
         }
-        self.firings[i].push(Firing { end, taken });
+        self.firings[i].push(Firing {
+            end,
+            taken,
+            all,
+            single,
+        });
         self.record(t, EventKind::Start);
         self.interrupt_holders(registry)
     }
@@ -80,9 +87,17 @@ impl Simulation {
             if firing.end <= self.time {
                 self.due -= 1;
             }
+            let made = self.made_by(&firing);
             for k in 0..self.locals[t.0 as usize].outputs.len() {
                 let arc = &self.net.arcs[self.locals[t.0 as usize].outputs[k]];
-                self.put(arc.place, u64::try_from(arc.weight).unwrap_or(0))?;
+                let (place, count) = (arc.place, arc.puts(firing.all));
+                self.put(place, count)?;
+                if self.knows_tokens() {
+                    let arc = self.locals[t.0 as usize].outputs[k];
+                    for row in self.put_by(&firing, arc, count, &made) {
+                        self.arrive(place.0 as usize, row.count, row.token);
+                    }
+                }
             }
             if self.counting() {
                 self.ends[t.0 as usize] += 1;
@@ -257,6 +272,7 @@ impl Simulation {
                 for (place, tokens) in firing.taken {
                     self.put(place, tokens)?;
                 }
+                self.give_back_single(firing.single);
                 if self.counting() {
                     self.interrupts[i] += 1;
                 }

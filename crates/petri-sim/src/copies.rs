@@ -270,6 +270,7 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
         if place.reference.take().is_some() {
             place.initial_tokens = 0;
             place.coloured.clear();
+            place.numbers = None;
         }
         full.places.push(place);
     }
@@ -332,12 +333,46 @@ pub(crate) fn expand(net: &Net) -> Option<Expanded> {
             arcs.push(a);
         }
     }
+    find_number_sources(net, &mut full, &arcs);
     Some(Expanded {
         net: full,
         places,
         transitions,
         arcs,
     })
+}
+
+/// Makes the numbers of tokens in `full`, whose arcs are copies of the `arcs` of `net`, come from
+/// the places that each copy of a transition takes tokens from.
+fn find_number_sources(net: &Net, full: &mut Net, arcs: &[usize]) {
+    use petri_core::NumberSource::Of;
+    let chosen = net.arcs.iter().any(|a| matches!(a.number, Some(Of(_))))
+        || (net.transitions.iter()).any(|t| t.per_unit.as_ref().is_some_and(|p| p.of.is_some()));
+    if !chosen {
+        return;
+    }
+    // For each copy of a transition, the places of the net it takes from, and their copies.
+    let mut taken: HashMap<TransitionId, Vec<(PlaceId, PlaceId)>> = HashMap::new();
+    for (arc, &a) in full.arcs.iter().zip(arcs) {
+        if arc.takes_tokens() {
+            let of = net.resolve(net.arcs[a].place);
+            taken
+                .entry(arc.transition)
+                .or_default()
+                .push((of, arc.place));
+        }
+    }
+    let find = |t: TransitionId, p: PlaceId| {
+        let of = net.resolve(p);
+        (taken.get(&t)?.iter()).find_map(|&(place, copy)| (place == of).then_some(copy))
+    };
+    for arc in &mut full.arcs {
+        let t = arc.transition;
+        arc.move_number_source(&|p| find(t, p));
+    }
+    for (i, transition) in full.transitions.iter_mut().enumerate() {
+        transition.move_number_source(&|p| find(TransitionId(crate::id(i)), p));
+    }
 }
 
 #[cfg(test)]

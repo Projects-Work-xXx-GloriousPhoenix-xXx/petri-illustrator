@@ -1,6 +1,7 @@
 //! Places and transitions.
 
 use super::colours::ColourValues;
+use super::numbers::{Numbers, PerUnit};
 use super::object::ObjectId;
 use super::view::{LabelPosition, Layouts, LinkLine, NodeColors, Orientation, View};
 use crate::TransitionSymbols;
@@ -23,6 +24,9 @@ pub struct Place {
     /// Its tokens of each colour, by name; `initial_tokens` are the plain ones.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub coloured: BTreeMap<String, u64>,
+    /// If its tokens have a number each, what is known of them. Not for a reference place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<Numbers>,
     /// Where the place is drawn (centre, in diagram units) in the view shown. Not used by the
     /// firing rules.
     #[serde(default)]
@@ -209,6 +213,9 @@ pub struct Transition {
     /// How long a firing takes.
     #[serde(default)]
     pub delay: Delay,
+    /// What the number of the token it takes adds to the delay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_unit: Option<PerUnit>,
     /// What it has otherwise for tokens of a colour, by name: if it takes tokens of any colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub by_colour: BTreeMap<String, ColourValues>,

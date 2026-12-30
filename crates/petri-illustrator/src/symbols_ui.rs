@@ -12,7 +12,7 @@ pub(crate) fn parameters_section(ui: &mut egui::Ui, net: &mut Net) {
     } else {
         trf!("Parameters ({a})", a = net.symbols.len())
     };
-    egui::CollapsingHeader::new(title)
+    crate::tools_ui::section(title)
         .id_salt("net-parameters")
         .default_open(!net.symbols.is_empty())
         .show(ui, |ui| {
@@ -53,6 +53,7 @@ pub(crate) fn parameters_section(ui: &mut egui::Ui, net: &mut Net) {
                             }
                             crate::tools_ui::number(
                                 ui,
+                                1.0,
                                 egui::DragValue::new(&mut net.symbols[i].value)
                                     .speed(0.1)
                                     .max_decimals(6),
@@ -221,7 +222,11 @@ mod tests {
                 egui::Grid::new("g").num_columns(2).show(ui, |ui| {
                     ui.label("Delay");
                     bound_field(ui, "d", names, &mut binding, true, |ui| {
-                        crate::simulate::delay_editor(ui, &mut delay);
+                        crate::simulate::delay_editor(
+                            ui,
+                            &mut delay,
+                            &petri_core::Delay::default(),
+                        );
                     });
                     ui.end_row();
                     ui.label("Below");

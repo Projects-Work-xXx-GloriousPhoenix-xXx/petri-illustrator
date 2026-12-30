@@ -3,7 +3,9 @@
 use super::{App, MODE_SHORTCUTS, Mode, Pending};
 use crate::i18n::{tr, trf};
 use crate::numbers::{self, Notation};
-use crate::tools_ui::{action_button, paint_pause, paint_reset, paint_run, paint_step};
+use crate::tools_ui::{
+    action_button, paint_pause, paint_reset, paint_run, paint_step, paint_step_back,
+};
 use eframe::egui;
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
@@ -312,73 +314,130 @@ impl App {
         });
     }
 
-    pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             self.mode_switch(ui);
             self.view_switch(ui);
-            // In Edit the bar holds only the switch (the tools are in the rail): nothing to set
-            // apart from it.
-            if self.mode != Mode::Edit {
-                ui.separator();
-            }
-
-            match self.mode {
-                // The tools are in the rail beside the canvas.
-                Mode::Edit => {}
-                Mode::Play => {
-                    if action_button(ui, true, true, tr("Step"), paint_step)
-                        .on_hover_text(tr("Fire the most preferred enabled transition"))
-                        .clicked()
-                    {
-                        self.step();
-                    }
-                    if action_button(ui, true, false, tr("Reset"), paint_reset)
-                        .on_hover_text(tr("Back to the initial marking"))
-                        .clicked()
-                    {
-                        self.marking = petri_sim::initial_marking(&self.net, &self.registry);
-                        self.fired = 0;
-                        self.status = None;
-                    }
-                    ui.label(trf!("Fired: {fired}", fired = self.fired));
-                }
-                Mode::Simulate => {
-                    self.sim.settings(ui);
-                    ui.separator();
-                    let running = self.sim.is_running();
-                    if running {
-                        if action_button(ui, true, true, tr("Pause"), paint_pause)
-                            .on_hover_text(tr("Pause the run; Run goes on from here"))
-                            .clicked()
-                        {
-                            self.sim.stop();
-                        }
-                    } else if action_button(ui, true, true, tr("Run"), paint_run)
-                        .on_hover_text(tr("Go on to the end time"))
-                        .clicked()
-                    {
-                        let result = self.sim.run(&self.net, &self.registry);
-                        self.report(result.map(|()| true));
-                    }
-                    if action_button(ui, !running, false, tr("Step"), paint_step)
-                        .on_hover_text(tr("Do the next single thing: one firing starts or ends"))
-                        .clicked()
-                    {
-                        match self.sim.step(&self.net, &self.registry) {
-                            Ok(Some(what)) => self.info(format!("t = {what}")),
-                            other => self.report(other.map(|_| false)),
-                        }
-                    }
-                    if action_button(ui, true, false, tr("Reset"), paint_reset)
-                        .on_hover_text(tr("Back to time 0 (with the current seed and settings)"))
-                        .clicked()
-                    {
-                        self.sim.reset();
-                        self.status = None;
-                    }
-                }
-            }
         });
+    }
+
+    /// The bar under the canvas in the modes that run the net: what makes it go, and in the
+    /// simulation the times and the speed.
+    pub(crate) fn run_bar(&mut self, ui: &mut egui::Ui) {
+        let height = self.sim.bar_height;
+        if self.mode == Mode::Play {
+            ui.horizontal(|ui| {
+                self.buttons(ui, Self::game_buttons);
+                ui.label(trf!("Fired: {fired}", fired = self.fired));
+            });
+            return;
+        }
+        let row = ui.available_width();
+        if self.sim.bar_width > row {
+            // Where nothing can push them out of the window.
+            ui.horizontal(|ui| self.sim.settings(ui));
+            ui.horizontal(|ui| self.buttons(ui, Self::run_buttons));
+            return;
+        }
+        let bar = ui.horizontal(|ui| {
+            // All on one level: the buttons are the highest.
+            ui.set_min_height(height);
+            self.sim.settings(ui);
+            ui.separator();
+            self.buttons(ui, Self::run_buttons);
+        });
+        self.sim.bar_width = bar.response.rect.width();
+        // It has grown out of the window: the next pass puts it in rows.
+        if self.sim.bar_width > row {
+            ui.ctx().request_discard("the bar needs another row");
+        }
+    }
+
+    /// Buttons in a row, whose height is that of the bar.
+    fn buttons(&mut self, ui: &mut egui::Ui, buttons: fn(&mut Self, &mut egui::Ui)) {
+        let height = (ui.scope(|ui| buttons(self, ui))).response.rect.height();
+        if (height - self.sim.bar_height).abs() > 0.5 {
+            self.sim.bar_height = height;
+            ui.ctx()
+                .request_discard("the buttons are of another height");
+        }
+    }
+
+    /// Back, Forward and Reset of the token game.
+    fn game_buttons(&mut self, ui: &mut egui::Ui) {
+        if action_button(
+            ui,
+            !self.past.is_empty(),
+            false,
+            tr("Back"),
+            paint_step_back,
+        )
+        .on_hover_text(tr("Take the last firing back"))
+        .clicked()
+        {
+            self.unfire();
+        }
+        if action_button(ui, true, true, tr("Forward"), paint_step)
+            .on_hover_text(tr("Fire the most preferred enabled transition"))
+            .clicked()
+        {
+            self.step();
+        }
+        if action_button(ui, true, false, tr("Reset"), paint_reset)
+            .on_hover_text(tr("Back to the initial marking"))
+            .clicked()
+        {
+            self.restart_game();
+            self.status = None;
+        }
+    }
+
+    /// Back, Run or Pause, Forward and Reset.
+    fn run_buttons(&mut self, ui: &mut egui::Ui) {
+        let running = self.sim.is_running();
+        let back = self.sim.can_step_back();
+        if action_button(ui, back, false, tr("Back"), paint_step_back)
+            .on_hover_text(tr(
+                "Undo the last single thing: the run goes on from there as before",
+            ))
+            .clicked()
+        {
+            match self.sim.step_back(&self.net, &self.registry) {
+                Ok(Some(time)) => self.info(format!("t = {time:.3}")),
+                Ok(None) => {}
+                Err(e) => self.report(Err(e)),
+            }
+        }
+        if running {
+            if action_button(ui, true, true, tr("Pause"), paint_pause)
+                .on_hover_text(tr("Pause the run; Run goes on from here"))
+                .clicked()
+            {
+                self.sim.stop();
+            }
+        } else if action_button(ui, true, true, tr("Run"), paint_run)
+            .on_hover_text(tr("Go on to the end time"))
+            .clicked()
+        {
+            let result = self.sim.run(&self.net, &self.registry);
+            self.report(result.map(|()| true));
+        }
+        if action_button(ui, !running, false, tr("Forward"), paint_step)
+            .on_hover_text(tr("Do the next single thing: one firing starts or ends"))
+            .clicked()
+        {
+            match self.sim.step(&self.net, &self.registry) {
+                Ok(Some(what)) => self.info(format!("t = {what}")),
+                other => self.report(other.map(|_| false)),
+            }
+        }
+        if action_button(ui, true, false, tr("Reset"), paint_reset)
+            .on_hover_text(tr("Back to time 0 (with the current seed and settings)"))
+            .clicked()
+        {
+            self.sim.reset();
+            self.status = None;
+        }
     }
 }
 

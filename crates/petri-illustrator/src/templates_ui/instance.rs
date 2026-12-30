@@ -326,22 +326,23 @@ impl App {
                     reset = true;
                 }
             });
+            // Cleared, a field goes back to the template's value.
+            let base = crate::copies_ui::base_of(&default);
+            let usual = match &default {
+                ParameterValue::Delay(d) => d.clone(),
+                _ => petri_core::Delay::default(),
+            };
             // Two delays have a choice of the law each.
             ui.push_id((o, i), |ui| match &mut value {
-                ParameterValue::Delay(d) => crate::simulate::delay_editor(ui, d),
+                ParameterValue::Delay(d) => crate::simulate::delay_editor(ui, d, &usual),
                 ParameterValue::Number(n) => {
-                    crate::tools_ui::number(ui, egui::DragValue::new(n).speed(0.1));
+                    crate::tools_ui::number(ui, base, egui::DragValue::new(n).speed(0.1));
                 }
                 ParameterValue::Tokens(n) => {
-                    crate::tools_ui::number(
-                        ui,
-                        egui::DragValue::new(n)
-                            .speed(0.1)
-                            .custom_parser(crate::numbers::parse_count),
-                    );
+                    crate::tools_ui::count(ui, base, egui::DragValue::new(n).speed(0.1));
                 }
                 ParameterValue::Channels(c) => crate::simulate::channels_editor(ui, c),
-                ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, p),
+                ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, base, p),
             });
             if matches!(parameter.target, ParameterTarget::Weight { .. })
                 && let ParameterValue::Number(n) = &mut value

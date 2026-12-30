@@ -10,7 +10,7 @@ use crate::i18n::{tr, trf};
 const WIDTH: f32 = 440.0;
 
 /// How long ago `when` was, in words.
-fn ago(when: SystemTime) -> String {
+pub(crate) fn ago(when: SystemTime) -> String {
     let minutes = when.elapsed().unwrap_or(Duration::ZERO).as_secs() / 60;
     match minutes {
         0..60 => trf!("{n} min ago", n = minutes.max(1)),

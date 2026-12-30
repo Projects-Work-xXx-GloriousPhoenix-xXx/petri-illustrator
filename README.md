@@ -26,10 +26,12 @@
   pictures for papers and slides.
 - **Runs them**: the token game by hand, or a timed stochastic simulation with statistics, at any
   speed, to a time or until a condition comes true. Also builds the reachability tree.
+- **Studies them**: a series of runs over the values of up to three parameters with its errors in a
+  table and a chart, the time tokens take between two places, and the law that this time follows.
 - **Petri-object models**: objects that share places, templates with parameters, one object drawn
   for 200 equal ones, object priorities. A library of your templates, with more of them online. Views of the plain net, the objects and the folded model.
 - **Goes beyond plain nets**: inhibitor, information, holding and dynamic-priority arcs, coloured
-  tokens, channels, delays of six laws, probabilities, parameters.
+  tokens, tokens with a number, channels, delays of six laws, probabilities, parameters.
 - **Opens and saves PNML**, PetriObjModelPaint files included, or its own JSON.
 - **Works with AI assistants**: Claude or another MCP client edits and runs the net you see.
 - **Speaks eleven languages**: English, Ukrainian, German, Spanish, French, Italian, Polish, Czech,
@@ -69,6 +71,8 @@ Arc kinds are pluggable. Built in:
 - standard arcs (solid line, filled arrowhead);
 - inhibitor arcs (small circle) – the transition fires only while the place holds fewer tokens
   than the weight;
+- arcs of all tokens (two filled arrowheads) – take every token of the place; an output arc of that
+  kind puts as many;
 - information arcs (dashed line, filled arrowhead) – need the tokens but take none;
 - holding arcs (dashed line, double open arrowhead) – like information arcs, and in a timed
   run a firing in progress is interrupted when the place loses its tokens;

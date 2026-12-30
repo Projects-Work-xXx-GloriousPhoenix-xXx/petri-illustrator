@@ -88,6 +88,11 @@ pub(crate) fn paint_step(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::STEP, rect, ink);
 }
 
+/// Step back: the same the other way.
+pub(crate) fn paint_step_back(painter: &Painter, rect: Rect, ink: Color32) {
+    crate::icons::paint_turned(painter, crate::icons::STEP, rect, ink, 2);
+}
+
 /// Reset: a circular arrow.
 pub(crate) fn paint_reset(painter: &Painter, rect: Rect, ink: Color32) {
     crate::icons::paint(painter, crate::icons::RESET, rect, ink);

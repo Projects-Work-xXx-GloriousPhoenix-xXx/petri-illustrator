@@ -23,6 +23,9 @@ impl App {
                     let result = self.sim.wind(&self.net, &self.registry);
                     self.report(result.map(|()| true));
                 }
+                self.series_button(ui);
+                ui.separator();
+                self.token_times(ui);
                 self.sim.results(ui, &self.net);
             }
         });
@@ -121,12 +124,10 @@ impl App {
                         &mut place.tokens_symbol,
                         false,
                         |ui| {
-                            crate::tools_ui::number(
+                            crate::tools_ui::count(
                                 ui,
-                                egui::DragValue::new(tokens)
-                                    .speed(0.1)
-                                    .range(0..=u64::MAX)
-                                    .custom_parser(crate::numbers::parse_count),
+                                0.0,
+                                egui::DragValue::new(tokens).speed(0.1).range(0..=u64::MAX),
                             )
                             .on_hover_text(tr(
                                 "Any count; you can type 250k or 1.5M. On the canvas large counts \
@@ -136,6 +137,7 @@ impl App {
                     );
                     ui.end_row();
                     crate::token_colours::place_fields(ui, place, &colours);
+                    crate::token_numbers::place_fields(ui, place);
                     if in_template || (in_objects && place.object.is_some()) {
                         let hint = shared_hint();
                         ui.label(tr("Shared")).on_hover_text(hint);
@@ -175,9 +177,9 @@ impl App {
                 let names = self.symbol_names();
                 let (view, made) = (self.net.view, self.net.views_made());
                 let any = self.net.takes_any_colour(id, &self.registry);
+                let sources = crate::token_numbers::sources(&self.net, id);
                 let transition = &mut self.net.transitions[id.0 as usize];
                 properties_ui::header(ui, tr("Transition"), &transition.name, paint_transition);
-                let symbols = &mut transition.symbols;
                 properties_ui::group(ui, "transition", tr("General"), |ui| {
                     ui.label(tr("Name"));
                     crate::tools_ui::field(ui, |ui| ui.text_edit_singleline(&mut transition.name));
@@ -196,10 +198,18 @@ impl App {
                         .on_hover_text(tr("How long a firing takes in the timed simulation"));
                     let delay = &mut transition.delay;
                     // Bound, the delay keeps its law and takes the parameter as its mean.
-                    bound_field(ui, "t-delay", &names, &mut symbols.delay, true, |ui| {
-                        crate::simulate::delay_editor(ui, delay);
-                    });
+                    bound_field(
+                        ui,
+                        "t-delay",
+                        &names,
+                        &mut transition.symbols.delay,
+                        true,
+                        |ui| {
+                            crate::simulate::delay_editor(ui, delay, &petri_core::Delay::default());
+                        },
+                    );
                     ui.end_row();
+                    crate::token_numbers::transition_fields(ui, transition, &names, &sources);
                     ui.label(tr("Channels")).on_hover_text(tr(
                         "How many firings may be in progress at once in the timed simulation",
                     ));
@@ -208,7 +218,7 @@ impl App {
                         ui,
                         "t-channels",
                         &names,
-                        &mut symbols.channels,
+                        &mut transition.symbols.channels,
                         false,
                         |ui| {
                             crate::simulate::channels_editor(ui, channels);
@@ -227,10 +237,14 @@ impl App {
                         ui,
                         "t-priority",
                         &names,
-                        &mut symbols.priority,
+                        &mut transition.symbols.priority,
                         false,
                         |ui| {
-                            crate::tools_ui::number(ui, egui::DragValue::new(priority).speed(0.1));
+                            crate::tools_ui::number(
+                                ui,
+                                0.0,
+                                egui::DragValue::new(priority).speed(0.1),
+                            );
                         },
                     );
                     ui.end_row();
@@ -244,10 +258,10 @@ impl App {
                         ui,
                         "t-probability",
                         &names,
-                        &mut symbols.probability,
+                        &mut transition.symbols.probability,
                         false,
                         |ui| {
-                            crate::simulate::probability_editor(ui, probability);
+                            crate::simulate::probability_editor(ui, 1.0, probability);
                         },
                     );
                     ui.end_row();
@@ -291,6 +305,13 @@ impl App {
                     .to_owned();
                 let kinds: Vec<&'static str> = self.registry.ids().collect();
                 let names = self.symbol_names();
+                let sources =
+                    crate::token_numbers::sources(&self.net, self.net.arcs[index].transition);
+                let to_numbered = self.net.arcs[index].direction == Direction::Output
+                    && self.net[self.net.resolve(self.net.arcs[index].place)]
+                        .numbers
+                        .is_some();
+                let may_put_all = diagram::may_put_all(&self.net, self.net.arcs[index].transition);
                 let signed = self.net.arcs[index].direction == Direction::Input
                     && self
                         .registry
@@ -345,6 +366,7 @@ impl App {
                         |ui| {
                             crate::tools_ui::number(
                                 ui,
+                                if none { 0.0 } else { 1.0 },
                                 egui::DragValue::new(weight).speed(0.1).range(range),
                             )
                             .on_hover_text(if signed {
@@ -363,6 +385,9 @@ impl App {
                     }
                     ui.end_row();
                     crate::token_colours::arc_fields(ui, arc, &colours, signed);
+                    if to_numbered {
+                        crate::token_numbers::arc_fields(ui, arc, &sources);
+                    }
                     ui.label(tr("Kind"));
                     match arc.direction {
                         Direction::Input => {
@@ -379,18 +404,29 @@ impl App {
                             });
                         }
                         Direction::Output => {
-                            ui.add_enabled_ui(false, |ui| {
+                            ui.add_enabled_ui(may_put_all || arc.is_all(), |ui| {
                                 crate::tools_ui::field(ui, |ui| {
                                     crate::tools_ui::dropdown("selected-arc-kind")
-                                        .selected_text(crate::i18n::kind("standard"))
-                                        .show_ui(ui, |_| {});
+                                        .selected_text(crate::i18n::kind(&arc.kind))
+                                        .show_ui(ui, |ui| {
+                                            for kind in ["standard", petri_core::All::ID] {
+                                                if arc_kind_option(ui, arc.kind == kind, kind) {
+                                                    kind.clone_into(&mut arc.kind);
+                                                }
+                                            }
+                                        });
                                 });
                             })
                             .response
+                            .on_hover_text(tr(
+                                "An output arc puts tokens, so it is standard, or of all tokens \
+                                 if its transition takes all tokens of a place: then it puts as \
+                                 many as were taken, times its weight.",
+                            ))
                             .on_disabled_hover_text(tr(
-                                "An output arc (transition → place) only puts tokens, so it is \
-                                 always standard. Inhibitor and dynamic-priority arcs read a \
-                                 place before firing: reverse the arc to choose its kind.",
+                                "An output arc puts tokens, so it is standard, or of all tokens \
+                                 if its transition takes all tokens of a place: then it puts as \
+                                 many as were taken, times its weight.",
                             ));
                         }
                     }

@@ -99,7 +99,17 @@ impl App {
                                 .map_or_else(|| self.starting_dots(id), |m| self.dots_in(m, id))
                         }
                     };
+                    let numbers = match self.mode {
+                        Mode::Edit => self.starting_numbers(id).filter(|_| !dots.is_empty()),
+                        Mode::Play => None,
+                        Mode::Simulate if running.is_some() => self.running_numbers(id, place),
+                        Mode::Simulate => self.starting_numbers(id),
+                    };
                     match self.tokens_parameter(id) {
+                        _ if numbers.is_some() => {
+                            let numbers = numbers.unwrap_or_default();
+                            crate::token_numbers::draw(painter, tf, center, &numbers, mark);
+                        }
                         Some(name) if !(self.textbook && reference) => {
                             draw_in_place(painter, tf, center, name, mark);
                         }
@@ -168,11 +178,19 @@ impl App {
             // What the copies of its object differ in is called by the parameter's name, or in
             // a run, has the value of the copy shown.
             let (delay, priority, chance) = self.of_copies(id);
-            if let Some(delay) = delay.or_else(|| self.delay_parameter(transition)) {
-                lines.push((delay, true));
-            } else if all || transition.delay.mean() != 0.0 {
-                lines.push((delay_text(&transition.delay), true));
-            }
+            let delay = delay
+                .or_else(|| self.delay_parameter(transition))
+                .or_else(|| {
+                    let any = all || transition.delay.mean() != 0.0;
+                    any.then(|| delay_text(&transition.delay))
+                });
+            let by_number = self.per_unit(transition).map(|factor| {
+                crate::token_numbers::with_number(
+                    delay.clone().filter(|_| transition.delay.mean() != 0.0),
+                    &factor,
+                )
+            });
+            lines.extend(by_number.or(delay).map(|delay| (delay, true)));
             // A priority of 0 too where it decides a conflict, as against a higher one.
             if let Some(priority) = priority.or_else(|| self.priority_parameter(transition)) {
                 lines.push((priority, true));

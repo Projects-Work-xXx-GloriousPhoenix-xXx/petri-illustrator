@@ -32,6 +32,18 @@ pub(crate) fn next_copy_name(net: &Net, p: PlaceId) -> String {
     trf!("{place} of the next copy", place = net.place_name(p))
 }
 
+/// The number a field of `value` goes back to when it is cleared.
+pub(crate) fn base_of(value: &ParameterValue) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    match value {
+        ParameterValue::Delay(d) => d.mean(),
+        ParameterValue::Number(n) => *n as f64,
+        ParameterValue::Tokens(n) => *n as f64,
+        ParameterValue::Channels(c) => c.map_or(1.0, f64::from),
+        ParameterValue::Probability(p) => *p,
+    }
+}
+
 /// What a cell of a value was changed to.
 enum Change {
     Value(ParameterValue),
@@ -40,13 +52,16 @@ enum Change {
 }
 
 /// The field for one value, bound to a model parameter if `bound`; `symbols` are those there are.
+/// Cleared, it goes back to the `usual` value.
 fn cell(
     ui: &mut egui::Ui,
     mut value: ParameterValue,
+    usual: &ParameterValue,
     bound: Option<&String>,
     symbols: &[String],
 ) -> Option<Change> {
     let before = value.clone();
+    let base = base_of(usual);
     let more = if let Some(name) = bound {
         ui.button(name)
             .on_hover_text(tr("The value of this model parameter"))
@@ -59,7 +74,7 @@ fn cell(
                         .speed(0.1)
                         .range(0.0..=f64::MAX)
                         .max_decimals(4);
-                    if crate::tools_ui::number(ui, field).changed()
+                    if crate::tools_ui::number(ui, base, field).changed()
                         && let Some(new) = delay.with_mean(mean)
                     {
                         *delay = new;
@@ -67,16 +82,13 @@ fn cell(
                 }
             }
             ParameterValue::Number(n) => {
-                crate::tools_ui::number(ui, egui::DragValue::new(n).speed(0.1));
+                crate::tools_ui::number(ui, base, egui::DragValue::new(n).speed(0.1));
             }
             ParameterValue::Tokens(n) => {
-                let field = egui::DragValue::new(n)
-                    .speed(0.1)
-                    .custom_parser(crate::numbers::parse_count);
-                crate::tools_ui::number(ui, field);
+                crate::tools_ui::count(ui, base, egui::DragValue::new(n).speed(0.1));
             }
             ParameterValue::Channels(c) => crate::simulate::channels_editor(ui, c),
-            ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, p),
+            ParameterValue::Probability(p) => crate::simulate::probability_editor(ui, base, p),
         }
         let delay = match &value {
             ParameterValue::Delay(d) => Some(crate::canvas::delay_text(d)),
@@ -99,7 +111,11 @@ fn cell(
             if bound.is_none()
                 && let ParameterValue::Delay(delay) = &mut value
             {
-                crate::simulate::delay_editor(ui, delay);
+                let usual = match usual {
+                    ParameterValue::Delay(d) => d.clone(),
+                    _ => petri_core::Delay::default(),
+                };
+                crate::simulate::delay_editor(ui, delay, &usual);
             }
             if !symbols.is_empty() {
                 ui.label(RichText::new(tr("Model parameter")).strong());
@@ -322,7 +338,8 @@ fn copies_row(
                     let Some(now) = value(net, o, name, k) else {
                         return;
                     };
-                    match cell(ui, now, bound(net, o, name, k), symbols) {
+                    let usual = value(net, o, name, 0).unwrap_or_else(|| now.clone());
+                    match cell(ui, now, &usual, bound(net, o, name, k), symbols) {
                         Some(Change::Value(value)) => set_value(net, o, name, k, value),
                         Some(Change::Bound(symbol)) => bind(net, o, name, k, symbol.as_deref()),
                         None => {}

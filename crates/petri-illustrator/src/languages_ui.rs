@@ -62,7 +62,7 @@ pub(crate) fn language_box(ui: &mut egui::Ui, id: &str, shown: Language) -> Opti
     }
     flags::show(ui, shown.flag());
     let mut chosen = None;
-    egui::ComboBox::from_id_salt(id)
+    crate::tools_ui::dropdown(id)
         .selected_text(if readable {
             shown.name()
         } else {

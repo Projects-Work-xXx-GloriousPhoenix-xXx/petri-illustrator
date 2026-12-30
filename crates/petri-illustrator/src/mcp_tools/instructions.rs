@@ -16,7 +16,7 @@ and transitions only to test or count tokens, complement places, priority chains
 loops), say so and propose the special arcs that make it short, showing what each one saves. \
 Some tasks cannot be modelled faithfully without them (interrupting a service in progress, \
 choosing by a priority that depends on a queue's length): say that too. The kinds (input arcs \
-only; output arcs are always standard):
+only, all but the last; other output arcs are standard):
 - inhibitor: the transition may fire only while the place holds fewer than `weight` tokens; \
 takes nothing. For \"only when empty / below a limit\".
 - hold: like information, and a firing in progress is interrupted (its tokens are not put out) \
@@ -25,6 +25,10 @@ a shift ending, a timeout).
 - dynamic-priority: never blocks, takes nothing, adds weight × tokens to the transition's \
 priority (weight may be negative). For choosing by queue length or load, e.g. the shortest \
 queue.
+- all: may fire only while the place holds at least `weight` tokens, and takes every one of them. \
+An output arc of kind all, of a transition with such an input arc, puts as many tokens as were taken \
+by them, times its weight. For ordering as many as were sold, emptying a store, moving a whole \
+batch.
 
 Start with get_model. Elements have ids of the revision read: p3 (place), t0 (transition), \
 a5 (arc), o1 (Petri object). Pass that revision as expected_revision to edit_model: a batch \
@@ -90,6 +94,14 @@ counts all tokens of the place. The `color` of a node or an arc is only how it i
 nothing to do with tokens. PetriObjModelPaint has no coloured tokens: use them when the task \
 tells kinds apart and the user did not ask for a model for that program.
 
+NUMBERED TOKENS: the tokens of a place may have a number each (`numbers`): the length of a \
+message, the urgency of an order. The place says which is taken first (as they came, the smallest \
+or the largest number); a transition may take longer for a larger number (`per_unit`); an output \
+arc to such a place says where the number of the tokens it puts is from (`number`). If several \
+tokens are taken from the place, the first of them counts. Whether a transition may fire does not \
+depend on numbers, and the token game and the reachability tree do not know them. For a few \
+classes use colours; numbers are for values from a law. PetriObjModelPaint has none of it.
+
 Probability (of a transition, 0 to 1, default 1): among enabled transitions of the same \
 priority, one is chosen at random with these probabilities, as in PetriObjModelPaint (1 is an \
 equal share; others are taken in proportion). For a branch: a place followed by transitions \
@@ -123,6 +135,9 @@ render_model (a picture you can look at).\n\n\
 For many steps at once (a loop of edits, an edit then a simulation, reading only a few \
 numbers back), use run_script: one Rhai script that calls the tools, one call and one undo \
 step, all or nothing.
+
+To compare values of a model parameter (loads, numbers of servers) with their errors, use \
+run_series.
 
 For \"how long until\" questions simulate_model takes `until`, a condition to stop at (with \
 runs, the mean time to it). For what can happen at all, whatever the times (a deadlock, an \

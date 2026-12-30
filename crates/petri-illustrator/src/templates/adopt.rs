@@ -377,6 +377,13 @@ pub(crate) fn adopt_linked_copies(net: &mut Net) {
                 });
             }
         }
+        template.net.move_number_sources(&|p| {
+            let to = |p| map.get(&Node::Place(p));
+            match to(p).or_else(|| to(net.resolve(p)))? {
+                Node::Place(p) => Some(*p),
+                Node::Transition(_) => None,
+            }
+        });
         let center = pattern_center(&template.net);
         for place in &mut template.net.places {
             place.position = [place.position[0] - center.x, place.position[1] - center.y];

@@ -172,6 +172,7 @@ pub(crate) fn extract(net: &Net, items: &[Selection]) -> Net {
             });
         }
     }
+    fragment.move_number_sources(&|p| places.get(&net.resolve(p)).or(places.get(&p)).copied());
     fragment.crossings.clone_from(&net.crossings);
     fragment.move_crossings(&|p| places.get(&p).copied(), &|t| {
         transitions.get(&t).copied()
@@ -333,6 +334,9 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
             object,
             ..transition.clone()
         });
+        if let Some(own) = net.transitions.last_mut() {
+            own.move_number_source(&|p| Some(place_id(place_base + p.0 as usize)));
+        }
         added.push(Selection::Node(Node::Transition(transition_id(
             net.transitions.len() - 1,
         ))));
@@ -347,6 +351,9 @@ pub(crate) fn merge(net: &mut Net, fragment: &Net, offset: Vec2) -> Vec<Selectio
             transition: transition_id(transition_base + t),
             ..arc.clone()
         });
+        if let Some(own) = net.arcs.last_mut() {
+            own.move_number_source(&|p| Some(place_id(place_base + p.0 as usize)));
+        }
         added.push(Selection::Arc(net.arcs.len() - 1));
     }
     net.crossings

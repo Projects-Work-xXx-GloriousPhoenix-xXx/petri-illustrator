@@ -33,6 +33,7 @@ mod reading;
 mod statistics;
 #[cfg(test)]
 mod tests;
+mod tokens;
 pub use statistics::{
     KindStats, PlaceCopies, PlaceStats, Range, Statistics, TransitionCopies, TransitionStats,
 };
@@ -59,6 +60,10 @@ enum Phase {
 struct Firing {
     end: f64,
     taken: Vec<(PlaceId, u64)>,
+    /// How many were taken by the arcs that take all tokens of a place.
+    all: u64,
+    /// The tokens themselves, where something is known of each.
+    single: Vec<(PlaceId, Vec<tokens::Row>)>,
 }
 
 /// The arcs of a transition by index, and what is known of it in the current marking.
@@ -95,7 +100,11 @@ pub struct Simulation {
     tokens: Marking,
     /// The marking of the given net: the copies of a place together.
     marking: Marking,
+    /// The tokens one by one, where something is known of each.
+    single: tokens::Tokens,
     total_max: Vec<u64>,
+    /// How long each place of `marking` was empty.
+    empty: Vec<f64>,
     time: f64,
     phase: Phase,
     /// Firings in progress, per transition.
@@ -119,6 +128,9 @@ pub struct Simulation {
     due: usize,
     /// Firings started at the current time.
     starts_now: u64,
+    /// The steps done, and the time of the last one.
+    steps: u64,
+    stepped_at: f64,
 }
 
 impl Simulation {
@@ -128,6 +140,7 @@ impl Simulation {
     /// The net is not valid.
     pub fn new(net: &Net, registry: &ArcKindRegistry, seed: u64) -> Result<Self, SimError> {
         net.validate(registry)?;
+        let single = tokens::Tokens::new(net);
         let Expanded {
             net,
             places,
@@ -168,9 +181,11 @@ impl Simulation {
         for local in &mut locals {
             local.stale = true;
         }
-        Ok(Self {
+        let mut run = Self {
+            single,
             max: marking.as_slice().to_vec(),
             total_max: total.clone(),
+            empty: vec![0.0; total.len()],
             marking: Marking::new(total),
             tokens: marking,
             places,
@@ -195,7 +210,11 @@ impl Simulation {
             just_ended: false,
             due: 0,
             starts_now: 0,
-        })
+            steps: 0,
+            stepped_at: 0.0,
+        };
+        run.queue_tokens();
+        Ok(run)
     }
 
     /// Keep the events of the run (see [`Simulation::take_events`]).
@@ -225,6 +244,23 @@ impl Simulation {
     #[must_use]
     pub fn between_firings(&self) -> bool {
         self.just_ended && self.due == 0
+    }
+
+    fn stepped(&mut self) {
+        self.steps += 1;
+        self.stepped_at = self.time;
+    }
+
+    /// How many steps (see [`Simulation::step`]) were done, from the start of the run.
+    #[must_use]
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// Whether the clock has gone on since the last step, as at the end of a run.
+    #[must_use]
+    pub fn waited(&self) -> bool {
+        self.time > self.stepped_at
     }
 
     /// When the next firing ends, if any is in progress.
@@ -259,6 +295,7 @@ impl Simulation {
         max_steps: u64,
     ) -> Result<bool, SimError> {
         for _ in 0..max_steps {
+            self.ended_all();
             if self.phase == Phase::Starting
                 && self.candidates(registry)?.is_empty()
                 && self.next_time().is_none_or(|n| n > end)
@@ -310,6 +347,7 @@ impl Simulation {
             return Ok(Sought::Found);
         }
         for _ in 0..max_steps {
+            self.ended_all();
             if self.phase == Phase::Starting && self.candidates(registry)?.is_empty() {
                 // Nothing more happens before `next`.
                 let next = self.next_time().unwrap_or(f64::INFINITY);
@@ -334,6 +372,14 @@ impl Simulation {
         Ok(Sought::More)
     }
 
+    /// Goes on to starting firings if all those due now have ended: a step would do so only while
+    /// moving the clock on, past the end of a run that is asked for.
+    fn ended_all(&mut self) {
+        if self.phase == Phase::Ending && self.due == 0 {
+            self.phase = Phase::Starting;
+        }
+    }
+
     /// Does the next single thing: starts one firing, or ends one, moving the clock on when
     /// nothing more happens at the current moment. Returns `false` if nothing is firing and
     /// nothing can start (the net is dead).
@@ -346,6 +392,7 @@ impl Simulation {
                 Phase::Starting => {
                     if let Some(t) = self.choose(registry)? {
                         self.start(t, registry)?;
+                        self.stepped();
                         return Ok(true);
                     }
                     let Some(next) = self.next_time() else {
@@ -375,6 +422,7 @@ impl Simulation {
                     };
                     if let Some((i, j)) = due {
                         self.end(TransitionId(id(i)), j)?;
+                        self.stepped();
                         return Ok(true);
                     }
                     self.phase = Phase::Starting;

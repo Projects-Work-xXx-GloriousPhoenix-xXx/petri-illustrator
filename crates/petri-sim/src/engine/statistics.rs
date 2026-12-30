@@ -44,6 +44,8 @@ pub struct PlaceStats {
     pub mean: f64,
     /// Largest number of tokens.
     pub max: u64,
+    /// The share of the time with no tokens in it (in none of its copies).
+    pub empty: f64,
     /// The copies one by one, if there are several.
     pub copies: Option<PlaceCopies>,
 }
@@ -115,6 +117,7 @@ impl Simulation {
                         .map(|copy| mean(self.colours.place(copy, k)))
                         .sum(),
                     max: self.total_max[self.places.len() * (k + 1) + i],
+                    empty: share(self.empty[self.places.len() * (k + 1) + i]),
                     copies: None,
                 })
                 .collect(),
@@ -141,6 +144,7 @@ impl Simulation {
                     PlaceStats {
                         mean: copies.clone().map(mean).sum(),
                         max: self.total_max[i],
+                        empty: share(self.empty[i]),
                         copies: (copies.len() > 1).then(|| PlaceCopies {
                             count: id(copies.len()),
                             mean: Range::of(copies.clone().map(mean)),
@@ -187,6 +191,11 @@ impl Simulation {
                 #[allow(clippy::cast_precision_loss)]
                 let tokens = tokens as f64;
                 *area += tokens * dt;
+            }
+            for (empty, &tokens) in self.empty.iter_mut().zip(self.marking.as_slice()) {
+                if tokens == 0 {
+                    *empty += dt;
+                }
             }
             for (busy, firings) in self.busy.iter_mut().zip(&self.firings) {
                 #[allow(clippy::cast_precision_loss)]

@@ -7,6 +7,7 @@ mod links;
 mod looks;
 mod ring;
 mod scripts;
+mod series;
 mod templates;
 
 use super::pictures::export_files;
@@ -37,7 +38,7 @@ pub(crate) fn call(app: &mut App, tool: &str, args: Value) -> Result<Value, Stri
     })
 }
 
-fn rev(app: &App) -> String {
+pub(crate) fn rev(app: &App) -> String {
     revision(&app.document())
 }
 

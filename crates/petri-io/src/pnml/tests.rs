@@ -163,6 +163,36 @@ fn round_trip_keeps_probabilities_and_parameters() {
 }
 
 #[test]
+fn round_trip_keeps_the_numbers_of_tokens() {
+    use petri_core::{Delay, NumberSource, Numbers, PerUnit, Symbol, TakenFirst};
+    let mut net = Net::new("n");
+    let (p, q) = (net.add_place("queue", 2), net.add_place("done", 0));
+    let t = net.add_transition("serve", 0);
+    net.add_input(p, t, 1, "standard");
+    net.add_output(t, q, 1);
+    net.add_output(t, p, 1);
+    net[p].numbers = Some(Numbers {
+        first: TakenFirst::Largest,
+        initial: vec![2.5, 1.0],
+    });
+    net[q].numbers = Some(Numbers::default());
+    net.symbols.push(Symbol {
+        name: "k <1>".into(),
+        value: 0.5,
+    });
+    net[t].per_unit = Some(PerUnit {
+        factor: 0.5,
+        of: Some(p),
+    });
+    net[t].symbols.per_unit = Some("k <1>".into());
+    net.arcs[1].number = Some(NumberSource::Of(p));
+    net.arcs[2].number = Some(NumberSource::Law(Delay::Exponential { mean: 3.0 }));
+    let back = from_pnml(&to_pnml(&net)).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(back.net, net);
+}
+
+#[test]
 fn round_trip_keeps_coloured_tokens() {
     use petri_core::{ColourValues, Condition, Delay, Measure, Quantity, Rgb, Test, TokenColour};
     let mut net = Net::new("n");

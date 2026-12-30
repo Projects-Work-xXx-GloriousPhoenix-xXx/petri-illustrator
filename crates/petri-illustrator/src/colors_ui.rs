@@ -189,7 +189,7 @@ impl App {
             if !same {
                 field = field.custom_formatter(|_, _| "…".to_owned());
             }
-            if crate::tools_ui::number(ui, field).changed() {
+            if crate::tools_ui::number(ui, 0.0, field).changed() {
                 for &i in arcs {
                     self.net.arcs[i].order = order;
                 }

@@ -8,7 +8,8 @@ use petri_core::Net;
 use std::path::PathBuf;
 
 impl App {
-    /// Whether the net has unsaved changes. Which of its views is shown is not one.
+    /// Whether the net has unsaved changes. Which of its views is shown is not one, nor what is
+    /// measured in it: that is kept with the net when it is saved, but the model is the same.
     pub(super) fn dirty(&self) -> bool {
         let document = self.document();
         if document == self.saved {
@@ -20,7 +21,11 @@ impl App {
         {
             return *changed;
         }
-        let whole = crate::views::whichever_shown;
+        let whole = |net: &Net| {
+            let mut whole = crate::views::whichever_shown(net);
+            whole.token_times.clear();
+            whole
+        };
         let changed = whole(&document) != whole(&self.saved);
         self.changed.replace(Some((document, changed)));
         changed
@@ -151,6 +156,8 @@ impl App {
         crate::templates::derive_all(&mut net);
         self.new_document = None;
         self.repeats = None;
+        self.series = crate::series_ui::SeriesWindow::default();
+        self.distribution = None;
         self.colours_on = false;
         self.colours_off_asked = false;
         self.history = History::new(&net);
@@ -171,6 +178,7 @@ impl App {
         self.arc_from = None;
         self.sim.reset();
         self.fit_requested = true;
+        self.look_for_runs();
     }
 
     /// The document the program starts with: an empty net, with the question what to start over

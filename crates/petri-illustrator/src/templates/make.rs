@@ -214,6 +214,25 @@ pub(crate) fn from_object(net: &mut Net, object: ObjectId) -> Option<(usize, Car
             _ => {}
         }
     }
+    let inputs: HashMap<PlaceId, PlaceId> = (connections.iter())
+        .filter_map(|&(role, outside)| {
+            let of = |p: &petri_core::Place| p.object.is_none() && p.role == Some(role);
+            Some((
+                outside,
+                diagram::place_id(pattern.places.iter().position(of)?),
+            ))
+        })
+        .collect();
+    pattern.move_number_sources(&|p| {
+        let real = net.resolve(p);
+        [p, real]
+            .iter()
+            .find_map(|p| match map.get(&Node::Place(*p))? {
+                Node::Place(c) => Some(*c),
+                Node::Transition(_) => None,
+            })
+            .or_else(|| inputs.get(&real).copied())
+    });
     // The pattern is centred on the origin.
     let center = pattern_center(pattern);
     for place in &mut pattern.places {

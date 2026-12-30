@@ -14,10 +14,9 @@ pub(crate) fn place_fields(ui: &mut egui::Ui, place: &mut Place, colours: &[Toke
         let mut tokens = place.coloured.get(&colour.name).copied().unwrap_or(0);
         let field = egui::DragValue::new(&mut tokens)
             .speed(0.1)
-            .range(0..=u64::MAX)
-            .custom_parser(crate::numbers::parse_count);
+            .range(0..=u64::MAX);
         let hint = tr("Tokens of this colour at the start, besides the plain ones");
-        if (crate::tools_ui::number(ui, field).on_hover_text(hint)).changed() {
+        if (crate::tools_ui::count(ui, 0.0, field).on_hover_text(hint)).changed() {
             if tokens == 0 {
                 place.coloured.remove(&colour.name);
             } else {
@@ -155,7 +154,7 @@ pub(crate) fn arc_fields(ui: &mut egui::Ui, arc: &mut Arc, colours: &[TokenColou
         let field = egui::DragValue::new(&mut weight)
             .speed(0.1)
             .range(least..=i64::MAX);
-        if crate::tools_ui::number(ui, field).changed() {
+        if crate::tools_ui::number(ui, 0.0, field).changed() {
             if weight != 0 {
                 arc.colours.of.insert(colour.name.clone(), weight);
             } else if !first_only {
@@ -214,6 +213,45 @@ pub(crate) fn choose_of_colour(
     }
 }
 
+/// Tokens of which kind count: all (`None`), the plain ones (0) or those of a colour; a dropdown
+/// with the dot and the name.
+pub(crate) fn choose_kind(
+    ui: &mut egui::Ui,
+    salt: egui::Id,
+    now: &mut Option<usize>,
+    colours: &[TokenColour],
+) {
+    let ink = ui.visuals().text_color();
+    let all: Vec<Rgb> = colours.iter().map(|c| c.color).collect();
+    let paint = |p: &egui::Painter, at, r, kind: Option<usize>| match kind {
+        None => super::drawing::paint_any(p, at, r, &all, ink),
+        Some(k) => paint_dot(p, at, r, super::kind_color(colours, k), ink),
+    };
+    let text = |kind: Option<usize>| {
+        kind.map_or(tr("all colours"), |k| super::kind_name(colours, k))
+            .to_owned()
+    };
+    let shown = crate::tools_ui::field(ui, |ui| {
+        crate::tools_ui::dropdown(salt)
+            .width(120.0)
+            .height(360.0)
+            // Room for the dot, which is painted over it.
+            .selected_text(format!("\u{2003}\u{2002}{}", text(*now)))
+            .show_ui(ui, |ui| {
+                for kind in std::iter::once(None).chain((0..=colours.len()).map(Some)) {
+                    if option_row(ui, kind == *now, &text(kind), |p, at, r| {
+                        paint(p, at, r, kind);
+                    }) {
+                        *now = kind;
+                    }
+                }
+            })
+            .response
+    });
+    let at = shown.rect.left_center() + Vec2::new(14.0, 0.0);
+    paint(ui.painter(), at, 5.0, *now);
+}
+
 /// A row of a list with a dot before the text.
 fn option_row(
     ui: &mut egui::Ui,
@@ -267,7 +305,7 @@ pub(crate) fn transition_fields(
                         values.delay = own.then(|| transition.delay.clone());
                     }
                     if let Some(delay) = &mut values.delay {
-                        crate::simulate::delay_editor(ui, delay);
+                        crate::simulate::delay_editor(ui, delay, &transition.delay);
                     } else {
                         ui.weak(crate::canvas::delay_text(&transition.delay));
                     }
@@ -277,7 +315,13 @@ pub(crate) fn transition_fields(
                         values.priority = own.then_some(transition.priority);
                     }
                     if let Some(priority) = &mut values.priority {
-                        crate::tools_ui::number(ui, egui::DragValue::new(priority).speed(0.1));
+                        #[allow(clippy::cast_precision_loss)]
+                        let usual = transition.priority as f64;
+                        crate::tools_ui::number(
+                            ui,
+                            usual,
+                            egui::DragValue::new(priority).speed(0.1),
+                        );
                     } else {
                         ui.weak(transition.priority.to_string());
                     }

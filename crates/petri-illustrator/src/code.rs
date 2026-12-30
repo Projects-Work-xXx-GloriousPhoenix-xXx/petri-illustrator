@@ -6,6 +6,7 @@
 
 mod colours;
 mod names;
+mod numbers;
 mod writer;
 
 #[cfg(test)]

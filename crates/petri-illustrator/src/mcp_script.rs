@@ -17,7 +17,7 @@ use crate::app::App;
 use crate::mcp::Output;
 
 /// The tools a script may call: none that touch files or give a picture.
-pub(crate) const TOOLS: [&str; 12] = [
+pub(crate) const TOOLS: [&str; 13] = [
     "get_model",
     "edit_model",
     "apply_model",
@@ -26,6 +26,7 @@ pub(crate) const TOOLS: [&str; 12] = [
     "insert_template",
     "make_template",
     "simulate_model",
+    "run_series",
     "reachability_tree",
     "find_repeats",
     "make_repeats",
@@ -61,8 +62,8 @@ the tools, as Rhai maps and arrays:\n\
 - get_model(), get_model(#{..}); edit(operations) (edit_model with only `operations`), \
 edit_model(#{..}); apply_model(#{..}); validate_model(); list_templates(); \
 insert_template(#{..}); make_template(#{..}); simulate_model(#{time: ..}).\n\
-- tool(name, #{..}) for any of them by name, and for reachability_tree, find_repeats, \
-make_repeats, object_code.\n\
+- tool(name, #{..}) for any of them by name, and for run_series, reachability_tree, \
+find_repeats, make_repeats, object_code.\n\
 - print(..) adds a line to the answer.\n\
 A field that an answer does not have (a plain arc's color) is (): test it with \"color\" in \
 arc.\n\

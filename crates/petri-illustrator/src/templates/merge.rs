@@ -113,6 +113,12 @@ pub(crate) fn why_not_merged(net: &Net, objects: &[ObjectId]) -> Option<String> 
             tr("The condition to wind to looks at one of them: take it out first.").to_owned(),
         );
     }
+    let timed = |p| all.contains(&Node::Place(net.resolve(p)));
+    if (net.token_times.iter()).any(|t| timed(t.from) || timed(t.to)) {
+        return Some(
+            tr("A time of tokens is measured from or to one of them: remove it first.").to_owned(),
+        );
+    }
     let parts: Vec<Nodes> = objects.iter().map(|&o| by_key(net, o)).collect();
     let sample = &parts[0];
     let alike =

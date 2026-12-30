@@ -365,3 +365,33 @@ fn a_line_between_places_of_different_objects_joins_them() {
     assert_eq!(link(&mut net, a, c), Link::BothReal);
     assert_eq!(net.places[a.0 as usize].reference, None);
 }
+
+#[test]
+fn a_frame_has_room_for_all_that_is_written_under_a_transition() {
+    let mut net = Net::new("");
+    let o = net.add_object("", 0);
+    let [a, b] = [0.0, 200.0].map(|x| {
+        let p = net.add_place("", 0);
+        net.places[p.0 as usize].position = [x, 0.0];
+        net.places[p.0 as usize].object = Some(o);
+        p
+    });
+    let t = net.add_transition("Serve", 0);
+    net.add_input(a, t, 1, "standard");
+    net.add_output(t, b, 1);
+    let serve = &mut net.transitions[t.0 as usize];
+    serve.position = [100.0, 0.0];
+    serve.object = Some(o);
+    serve.delay = petri_core::Delay::Exponential { mean: 2.0 };
+    let bottom = |net: &Net| frames(net)[0].rect.bottom();
+    let usual = bottom(&net);
+    let own = petri_core::ColourValues {
+        priority: Some(1),
+        ..petri_core::ColourValues::default()
+    };
+    let serve = &mut net.transitions[t.0 as usize];
+    serve.by_colour.insert("red".into(), own);
+    assert_eq!(bottom(&net), usual + 20.0);
+    net.transitions[t.0 as usize].label = petri_core::LabelPosition::East;
+    assert_eq!(bottom(&net), usual, "beside it there is room");
+}

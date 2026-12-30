@@ -37,6 +37,7 @@ impl App {
         let mut last = None;
         let mut kinds: Vec<Vec<petri_sim::KindStats>> = Vec::new();
         let mut stats_last = petri_sim::Statistics::default();
+        let mut times = vec![petri_sim::Collected::default(); net.token_times.len()];
         for run in 0..runs {
             let mut sim = petri_sim::Simulation::new(&net, &self.registry, seed + run)
                 .map_err(|e| e.to_string())?;
@@ -70,6 +71,9 @@ impl App {
                      at one moment (a transition with no delay that needs no tokens)",
                     sim.time()
                 ));
+            }
+            for (all, own) in times.iter_mut().zip(sim.token_times()) {
+                all.append(own);
             }
             let stats = sim.statistics();
             for (i, s) in stats.places.iter().enumerate() {
@@ -188,6 +192,9 @@ impl App {
             "transitions": transitions,
             "notes": "mean_tokens is time-weighted; busy is the mean number of firings in progress (for one channel, the share of time firing); firings counts firings that ended in the measured time",
         });
+        if !times.is_empty() {
+            result["token_times"] = super::token_times::results(&net, &times);
+        }
         if until.is_some() {
             result["until"] = json!({ "came_true_in_runs": came_true.len() });
             if !came_true.is_empty() {

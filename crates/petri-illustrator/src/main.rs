@@ -7,6 +7,7 @@ mod app;
 mod app_icon;
 mod arc_wheel;
 mod canvas;
+mod chart;
 mod code;
 mod colors_ui;
 mod copies_ui;
@@ -36,14 +37,18 @@ mod recovery;
 mod repeats;
 mod repeats_ui;
 mod save_ui;
+mod series_ui;
 mod simulate;
 mod speed;
+mod spreadsheet;
 mod stop_ui;
 mod symbols_ui;
 mod templates;
 mod templates_ui;
 mod theme;
 mod token_colours;
+mod token_numbers;
+mod token_times_ui;
 mod tools_ui;
 mod tree_ui;
 mod update;
@@ -125,6 +130,10 @@ fn main() -> eframe::Result {
                 .and_then(|s| eframe::get_value::<String>(s, app::NOTATION_KEY))
                 .and_then(|id| numbers::Notation::from_id(&id));
             numbers::set_notation(notation.unwrap_or_default());
+            let colours = (cc.storage)
+                .and_then(|s| eframe::get_value::<String>(s, app::MAP_COLOURS_KEY))
+                .and_then(|id| chart::Colouring::from_id(&id));
+            colours.unwrap_or_default().choose();
             let mut app = app::App::new(theme, recent);
             app.export.language = language(app::EXPORT_LANGUAGE_KEY);
             let flag = |key| {

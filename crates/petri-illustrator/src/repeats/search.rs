@@ -2,7 +2,7 @@
 
 use super::{Link, Part, base};
 use crate::diagram::Node;
-use petri_core::{Direction, Net, PlaceId, TransitionId};
+use petri_core::{Direction, Net, NumberSource, PlaceId, TransitionId};
 use std::collections::HashSet;
 
 /// How many steps the search takes from one transition before it settles for the best so far.
@@ -50,16 +50,28 @@ impl<'a> Index<'a> {
         a.direction == link.direction && a.kind == link.kind
     }
 
-    /// The directions and kinds of the arcs of `t`, in order.
-    fn signature(&self, t: TransitionId) -> Vec<(bool, &'a str)> {
+    /// The directions and kinds of the arcs of `t`, in order, and where numbers of tokens are from.
+    fn signature(&self, t: TransitionId) -> Vec<(bool, &'a str, String)> {
+        let source = |p: Option<PlaceId>| {
+            let chosen = self.net.number_source(t, p);
+            (self.net.number_sources(t).iter()).position(|p| Some(*p) == chosen)
+        };
+        let per_unit = (self.net.transitions[t.0 as usize].per_unit.as_ref())
+            .map(|p| format!("{} {:?}", p.factor, source(p.of)));
         let mut arcs: Vec<_> = self.of_transition[t.0 as usize]
             .iter()
             .map(|&i| {
                 let a = &self.net.arcs[i];
-                (a.direction == Direction::Input, a.kind.as_str())
+                let number = match &a.number {
+                    Some(NumberSource::Law(law)) => format!("{law:?}"),
+                    Some(NumberSource::Of(p)) => format!("{:?}", source(Some(*p))),
+                    None => format!("{:?}", source(None)),
+                };
+                (a.direction == Direction::Input, a.kind.as_str(), number)
             })
             .collect();
         arcs.sort_unstable();
+        arcs.extend(per_unit.map(|p| (false, "", p)));
         arcs
     }
 }
@@ -120,7 +132,9 @@ impl Search<'_> {
         let (a, b) = (&net.places[id.0 as usize], &net.places[other.0 as usize]);
         if self.places.contains(&Some(other))
             || (self.selected[mine]
-                && (a.tokens_symbol != b.tokens_symbol || a.coloured != b.coloured))
+                && (a.tokens_symbol != b.tokens_symbol
+                    || a.coloured != b.coloured
+                    || a.numbers != b.numbers))
         {
             return None;
         }

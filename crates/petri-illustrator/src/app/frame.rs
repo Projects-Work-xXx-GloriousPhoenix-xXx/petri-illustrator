@@ -16,6 +16,9 @@ impl App {
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        if self.mode != Mode::Edit {
+            egui::Panel::bottom("run").show(ui, |ui| self.run_bar(ui));
+        }
         if !self.can_draw() {
             self.tool = Tool::Select;
             self.arc_from = None;
@@ -96,6 +99,8 @@ impl eframe::App for App {
             super::NOTATION_KEY,
             &crate::numbers::notation().id(),
         );
+        let colours = crate::chart::Colouring::chosen().id();
+        eframe::set_value(storage, super::MAP_COLOURS_KEY, &colours);
         if let Some(language) = self.export.language {
             eframe::set_value(storage, EXPORT_LANGUAGE_KEY, &language.code());
         }
@@ -129,6 +134,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        self.finish_keeping();
         // Closed with an answer about what is unsaved, or with nothing to ask about.
         if self.allow_close || !self.dirty() {
             self.end_recovery();
@@ -181,6 +187,8 @@ impl eframe::App for App {
         self.draft_window(&ctx);
         self.colours_off_window(&ctx);
         self.copies_window(&ctx);
+        self.distribution_window(&ctx);
+        self.series_window(&ctx);
         self.export_window(&ctx);
         self.code_window(&ctx);
         self.mcp_window(&ctx);

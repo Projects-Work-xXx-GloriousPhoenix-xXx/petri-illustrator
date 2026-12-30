@@ -60,6 +60,8 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
             color: place.color.unlike(own.color),
         };
     }
+    // The place a number is from, whichever of its copies is drawn there.
+    let whole = |p: PlaceId| (from.places.get(p.0 as usize)).map(|o| place_id(o.index));
     for (transition, o) in net.transitions.iter().zip(&from.transitions) {
         let own = &mut kept.transitions[o.index];
         if o.single() {
@@ -68,6 +70,7 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
                 role: own.role,
                 ..transition.clone()
             };
+            own.move_number_source(&whole);
             continue;
         }
         let name = usual_name(&own.name, o.copy);
@@ -88,6 +91,7 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
                 transition: own.transition,
                 ..arc.clone()
             };
+            own.move_number_source(&whole);
             continue;
         }
         let look = ArcLook {
@@ -121,7 +125,32 @@ pub(crate) fn kept(model: &Net, net: &Net, from: &Origins) -> Net {
     {
         kept.stop_when = condition;
     }
+    // Neither is a time from or to a single copy.
+    let shown = |t: &petri_core::TokenTime| times_drawn(model, t, from).is_some();
+    let mut times: Vec<_> = (model.token_times.iter())
+        .filter(|t| !shown(t))
+        .cloned()
+        .collect();
+    times.extend(net.token_times.iter().filter_map(|t| t.moved(&place)));
+    if times.len() != model.token_times.len()
+        || !times.iter().all(|t| model.token_times.contains(t))
+    {
+        kept.token_times = times;
+    }
     kept
+}
+
+/// `time` of the model in the net drawn, if both its places are there once.
+fn times_drawn(
+    model: &Net,
+    time: &petri_core::TokenTime,
+    from: &Origins,
+) -> Option<petri_core::TokenTime> {
+    time.moved(&|p| {
+        let p = model.resolve(p);
+        let at = (from.places.iter()).position(|o| o.index == p.0 as usize)?;
+        from.places[at].single().then(|| place_id(at))
+    })
 }
 
 /// Whether the condition of the model can be shown in the net drawn.

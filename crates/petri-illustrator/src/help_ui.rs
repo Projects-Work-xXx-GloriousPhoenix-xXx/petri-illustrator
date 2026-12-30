@@ -110,7 +110,7 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
     (
         "Modes",
         "The switch at the top (or Shift+E, Shift+T, Shift+S): Edit builds the net, Token game \
-         fires transitions by hand (enabled ones are green; click one, or Step), Simulation runs \
+         fires transitions by hand (enabled ones are green; click one, or Forward), Simulation runs \
          the net in time and gathers statistics.",
     ),
     (
@@ -133,7 +133,12 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
         "Standard arcs take tokens; information arcs only read a place. The special kinds: \
          inhibitor (fires only below the weight), hold (interrupts a firing when the place \
          drops), dynamic priority (adds weight × tokens to the priority). Choose the kind in the \
-         Arc tool's corner or by holding A. Output arcs are always standard.",
+         Arc tool's corner or by holding A. An arc of all tokens takes every token of its place; \
+         an output arc of that kind puts as many as were taken. Other output arcs are standard.",
+    ),
+    (
+        "Tokens with a number",
+        "Turn on Numbers of a place, and each of its tokens has one: the length of a message, the urgency of an order. The place says which is taken first; a transition may take longer for a larger number (Per unit of number); an output arc to such a place says where the number comes from: the token taken, or a law.",
     ),
     (
         "Petri objects",
@@ -162,6 +167,14 @@ pub(crate) const GUIDE: &[(&str, &str)] = &[
          transition; the Speed slider shows the run in model time, or Max for at once. Wind goes \
          at full speed until a condition comes true, say Done ≥ 3; conditions are joined by all \
          or any, in groups if need be, and are saved with the net.",
+    ),
+    (
+        "Measurements and series",
+        "In the panel of the simulation: Time of tokens measures how long tokens take from one place to another and fits a law to it; Series of runs goes through the values of a model parameter, runs the net several times with each and shows the means with their errors in a table and a chart, which can be saved.",
+    ),
+    (
+        "Best values and the warm-up",
+        "In a series several parameters, up to three, give a grid of their values, shown as a map; Look for finds where a quantity is the least or the greatest, with finer steps and more runs near it; Find the warm-up tells from when on the net no longer depends on how it began.",
     ),
     (
         "Reachability tree",

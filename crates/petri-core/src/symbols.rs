@@ -26,6 +26,9 @@ pub struct TransitionSymbols {
     pub probability: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channels: Option<String>,
+    /// How long each unit of a token's number takes (see [`crate::PerUnit`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_unit: Option<String>,
 }
 
 impl TransitionSymbols {
@@ -42,6 +45,7 @@ impl TransitionSymbols {
             &self.priority,
             &self.probability,
             &self.channels,
+            &self.per_unit,
         ]
         .into_iter()
         .flatten()
@@ -53,6 +57,7 @@ impl TransitionSymbols {
             &mut self.priority,
             &mut self.probability,
             &mut self.channels,
+            &mut self.per_unit,
         ]
         .into_iter()
     }
@@ -177,6 +182,23 @@ impl Net {
             if let Some(name) = &symbols.channels {
                 match self.bound(name, "channels", |v| whole::<u32>(v).filter(|&c| c > 0)) {
                     Ok(c) => self.transitions[i].channels = Some(c),
+                    Err(e) => note(Err(e)),
+                }
+            }
+        }
+        for i in 0..self.transitions.len() {
+            let transition = &self.transitions[i];
+            if let (Some(name), true) = (
+                transition.symbols.per_unit.clone(),
+                transition.per_unit.is_some(),
+            ) {
+                let fits = |v: f64| (v.is_finite() && v >= 0.0).then_some(v);
+                match self.bound(&name, "delay", fits) {
+                    Ok(factor) => {
+                        if let Some(per_unit) = &mut self.transitions[i].per_unit {
+                            per_unit.factor = factor;
+                        }
+                    }
                     Err(e) => note(Err(e)),
                 }
             }

@@ -9,6 +9,7 @@ use super::super::fields::{
 };
 use super::super::index;
 use super::super::looks::update_look;
+use super::super::numbers;
 use super::{guard, known_symbols};
 use crate::diagram;
 use eframe::egui::Vec2;
@@ -52,9 +53,18 @@ pub(super) fn update(
     }
     let was = item.node().map(|n| n.position(net));
     match item {
-        Item::Place(i) => update_place(net, item, i, op, known, kinds)?,
-        Item::Transition(i) => update_transition(net, i, op, known, kinds)?,
-        Item::Arc(i) => update_arc(net, i, op, registry, known, kinds)?,
+        Item::Place(i) => {
+            update_place(net, item, i, op, known, kinds)?;
+            numbers::place(op, &mut net.places[i])?;
+        }
+        Item::Transition(i) => {
+            update_transition(net, i, op, known, kinds)?;
+            numbers::transition(net, batch, op, i)?;
+        }
+        Item::Arc(i) => {
+            update_arc(net, i, op, registry, known, kinds)?;
+            numbers::arc(net, batch, op, i)?;
+        }
         Item::Object(i) => update_object(net, batch, i, op, whole)?,
     }
     if let (Some(was), Some(node)) = (was, item.node()) {
@@ -192,8 +202,11 @@ fn update_arc(
         if registry.get(kind).is_none() {
             return Err(format!("unknown arc kind `{kind}`"));
         }
-        if net.arcs[i].direction == Direction::Output && kind != "standard" {
-            return Err("output arcs are standard".to_owned());
+        if net.arcs[i].direction == Direction::Output
+            && kind != "standard"
+            && kind != petri_core::All::ID
+        {
+            return Err("output arcs are standard, or of kind all".to_owned());
         }
         kind.clone_into(&mut net.arcs[i].kind);
     }

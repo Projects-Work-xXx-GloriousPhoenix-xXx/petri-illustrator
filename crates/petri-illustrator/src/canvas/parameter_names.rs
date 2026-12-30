@@ -35,6 +35,13 @@ impl App {
         Some(delay_named(&[law], name))
     }
 
+    /// What each unit of the number of a token adds to the delay of `transition`.
+    pub(super) fn per_unit(&self, transition: &Transition) -> Option<String> {
+        let factor = transition.per_unit.as_ref()?.factor;
+        let name = self.named(transition.symbols.per_unit.as_ref());
+        Some(name.map_or_else(|| factor.to_string(), str::to_owned))
+    }
+
     /// The priority of `transition` by its parameter.
     pub(super) fn priority_parameter(&self, transition: &Transition) -> Option<String> {
         let name = self.named(transition.symbols.priority.as_ref())?;

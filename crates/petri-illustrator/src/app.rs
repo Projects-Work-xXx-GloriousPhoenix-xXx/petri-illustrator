@@ -102,6 +102,8 @@ pub(crate) enum Pending {
     Open,
     /// Open this file (from the recent list).
     OpenPath(PathBuf),
+    /// Open the net of the results of a series that are not of this one.
+    NetOfRuns,
     Quit,
 }
 
@@ -200,9 +202,15 @@ pub(crate) struct App {
     /// Marking during the token game.
     pub(crate) marking: Marking,
     pub(crate) fired: u64,
+    /// The markings before each firing by hand, for steps back.
+    pub(crate) past: Vec<petri_core::Marking>,
     /// Whether the table of the copies of the selected object is open.
     pub(crate) copies_open: bool,
     pub(crate) sim: crate::simulate::SimPanel,
+    /// The window of a series of runs.
+    pub(crate) series: crate::series_ui::SeriesWindow,
+    /// The window with the distribution of a time of tokens, while it is open.
+    pub(crate) distribution: Option<crate::token_times_ui::Distribution>,
     /// The reachability tree, while it takes the window.
     pub(crate) tree: Option<crate::tree_ui::TreeScreen>,
 
@@ -249,6 +257,7 @@ pub(crate) struct App {
     allow_close: bool,
     /// Unsaved work kept outside its file.
     pub(crate) recovery: crate::recovery::Recovery,
+    pub(crate) keeping: crate::series_ui::Keeping,
     title: String,
 }
 
@@ -301,8 +310,11 @@ impl Default for App {
             start_minimized: false,
             mode: Mode::Edit,
             fired: 0,
+            past: Vec::new(),
             copies_open: false,
             sim: crate::simulate::SimPanel::default(),
+            distribution: None,
+            series: crate::series_ui::SeriesWindow::default(),
             tree: None,
             view: View::default(),
             drag: None,
@@ -329,6 +341,7 @@ impl Default for App {
             recent: Vec::new(),
             allow_close: false,
             recovery: crate::recovery::Recovery::default(),
+            keeping: crate::series_ui::Keeping::default(),
             title: String::new(),
         }
     }
@@ -339,6 +352,9 @@ pub(crate) const THEME_KEY: &str = "theme";
 
 /// Storage key of how large numbers of tokens are written.
 pub(crate) const NOTATION_KEY: &str = "token-notation";
+
+/// Storage key of the colours of maps.
+pub(crate) const MAP_COLOURS_KEY: &str = "map-colours";
 
 /// Storage key of the recent files.
 pub(crate) const RECENT_KEY: &str = "recent-files";
@@ -409,7 +425,7 @@ impl App {
         match self.mode {
             Mode::Edit => self.tool_hint(),
             Mode::Play => tr("Click an enabled (green) transition to fire it."),
-            Mode::Simulate => tr("Run or Step; transitions firing now are green."),
+            Mode::Simulate => tr("Run or Forward; transitions firing now are green."),
         }
     }
 

@@ -26,7 +26,7 @@ impl App {
             return;
         }
         let names = object_names(&self.net);
-        ui.collapsing(tr("Object priorities"), |ui| {
+        crate::tools_ui::section(tr("Object priorities")).show(ui, |ui| {
             ui.label(
                 RichText::new(tr(
                     "Of objects competing for a token the one with the higher priority goes \
@@ -41,6 +41,7 @@ impl App {
                         ui.label(name);
                         crate::tools_ui::number(
                             ui,
+                            0.0,
                             egui::DragValue::new(&mut object.priority).speed(0.1),
                         );
                         ui.end_row();
@@ -302,6 +303,7 @@ impl App {
             ));
             crate::tools_ui::number(
                 ui,
+                1.0,
                 egui::DragValue::new(&mut object.count)
                     .speed(0.1)
                     .range(1..=MOST_COPIES),
@@ -317,7 +319,11 @@ impl App {
                 "When transitions of different objects compete for a token, the object with the \
                  higher priority goes first; then the transitions' own priorities decide",
             ));
-            crate::tools_ui::number(ui, egui::DragValue::new(&mut object.priority).speed(0.1));
+            crate::tools_ui::number(
+                ui,
+                0.0,
+                egui::DragValue::new(&mut object.priority).speed(0.1),
+            );
             ui.end_row();
         });
         properties_ui::group(ui, "petri-object", tr("Look"), |ui| {

@@ -5,6 +5,7 @@ mod editing;
 mod firing;
 mod marking;
 mod node;
+mod numbers;
 mod object;
 mod view;
 
@@ -17,8 +18,10 @@ use serde::{Deserialize, Serialize};
 pub use arc::{Arc, ArcBends, ArcEnds, ArcLook, Direction};
 pub use colours::{ArcColours, ColourValues, TokenColour, Unfolded};
 pub use crossing::{CrossingLook, CrossingStyle, LineId};
+pub use firing::Taken;
 pub use marking::Marking;
 pub use node::{Delay, Place, PlaceId, Transition, TransitionId};
+pub use numbers::{NumberSource, Numbers, PerUnit, TakenFirst};
 pub use object::{ObjectId, Parameter, ParameterTarget, ParameterValue, PetriObject, Template};
 pub use view::{
     CopyLook, LabelPosition, Layouts, LinkLine, NodeColors, Orientation, PortSpot, Route, Side,
@@ -47,6 +50,9 @@ pub struct Net {
     /// When a run that is wound on stops; empty if there is no such condition.
     #[serde(default, skip_serializing_if = "crate::Group::is_empty")]
     pub stop_when: crate::Group,
+    /// What a timed run collects of single tokens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub token_times: Vec<crate::TokenTime>,
     /// The view the nodes' positions are of.
     #[serde(default, skip_serializing_if = "is_objects")]
     pub view: View,
@@ -340,13 +346,15 @@ impl Net {
             .ok_or(Error::UnknownTransition(id))
     }
 
-    fn inputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
+    /// The input arcs of `t`, in the order of the net.
+    pub fn inputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
         self.arcs
             .iter()
             .filter(move |a| a.transition == t && a.direction == Direction::Input)
     }
 
-    fn outputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
+    /// The output arcs of `t`, in the order of the net.
+    pub fn outputs(&self, t: TransitionId) -> impl Iterator<Item = &Arc> {
         self.arcs
             .iter()
             .filter(move |a| a.transition == t && a.direction == Direction::Output)
