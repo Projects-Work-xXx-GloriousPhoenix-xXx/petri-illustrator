@@ -121,11 +121,14 @@ fn the_example_of_the_script_tool_runs() {
 #[test]
 fn a_script_error_about_a_reserved_word_says_what_to_do() {
     let mut app = built();
-    let err = call(
-        &mut app,
-        "run_script",
-        json!({ "script": "simulate_model(#{ time: 10, until: 1 })" }),
-    )
-    .unwrap_err();
-    assert!(err.contains("goes in quotes"), "{err}");
+    // The word after a constant, after a computed value and as the first key.
+    for keys in [
+        "time: 10, until: 1",
+        "time: 5 + get_model().revision, until: 1",
+        "until: 1",
+    ] {
+        let script = format!("simulate_model(#{{ {keys} }})");
+        let err = call(&mut app, "run_script", json!({ "script": script })).unwrap_err();
+        assert!(err.contains("goes in quotes"), "{keys}: {err}");
+    }
 }

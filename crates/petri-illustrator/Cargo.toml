@@ -23,7 +23,7 @@ resvg = "0.51.0"
 tiny_http = "0.12.0"
 flate2 = "1"
 ring = "0.17"
-rhai = { version = "1.27.0", features = ["serde"] }
+rhai = { version = "1.28.0", features = ["serde"] }
 ureq = { version = "3.6.1", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [lints]

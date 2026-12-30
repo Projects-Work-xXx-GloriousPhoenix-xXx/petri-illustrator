@@ -241,8 +241,9 @@ fn run(script: &str, requests: &mpsc::Sender<Request>, stop: &Arc<AtomicBool>, p
         .eval::<Dynamic>(script)
         .map_err(|e| {
             let e = e.to_string();
-            // What a key such as `until` without quotes gives.
-            if e.contains("name of a property") {
+            // What a key such as `until` without quotes gives: the second when no key before
+            // it has a value to be computed.
+            if e.contains("name of a property") || e.contains("to end this object map literal") {
                 format!("{e} (a key that is a word of Rhai goes in quotes: #{{\"until\": 1}})")
             } else {
                 e
