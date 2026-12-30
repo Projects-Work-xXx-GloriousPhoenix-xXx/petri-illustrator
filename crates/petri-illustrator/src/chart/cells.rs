@@ -3,7 +3,11 @@
 use super::view::fine;
 use super::{Chart, Colouring, Look, Plot, within};
 use crate::i18n::tr;
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Painter, Pos2, Rangef, Rect, Stroke, StrokeKind, Vec2,
+};
+use eframe::epaint::TextShape;
 
 /// A value over the piece of the two others around a point; later cells cover earlier ones.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,7 +104,7 @@ impl Chart {
     }
 
     /// What the colours mean, from `at` on, in one line; returns where it ends.
-    pub(super) fn draw_scale(&self, painter: &Painter, at: Pos2, look: &Look) -> f32 {
+    pub(super) fn draw_scale(&self, painter: &Painter, at: Pos2, look: &Look) {
         const PIECES: u8 = 24;
         const PIECE: Vec2 = Vec2::new(5.0, 9.0);
         let [least, most] = self.extent();
@@ -125,11 +129,33 @@ impl Chart {
         let end = write(Pos2::new(left + 6.0, at.y), most).right();
         if colouring.logarithm && least > 0.0 {
             let at = Pos2::new(end + 6.0, at.y);
-            return painter
-                .text(at, Align2::LEFT_CENTER, "(log)", font, look.weak)
-                .right();
+            painter.text(at, Align2::LEFT_CENTER, "(log)", font, look.weak);
         }
-        end
+    }
+
+    /// How wide the place of the name along the left axis is: that of a map only, as the title
+    /// over it says what the colours are.
+    pub(super) fn name_room(&self) -> f32 {
+        if self.cells.is_empty() { 0.0 } else { 20.0 }
+    }
+
+    /// The name of the left axis along its middle, read upwards, and cut if it is longer.
+    pub(super) fn draw_upright_name(
+        &self,
+        painter: &Painter,
+        left: f32,
+        along: Rangef,
+        look: &Look,
+    ) {
+        let font = FontId::proportional(12.0);
+        let mut job = LayoutJob::simple_singleline(self.y_name.clone(), font, look.ink);
+        job.wrap = TextWrapping::truncate_at_width(along.span());
+        let galley = painter.layout_job(job);
+        let middle = Pos2::new(left + galley.size().y / 2.0, along.center());
+        painter.add(
+            TextShape::new(middle - galley.size() / 2.0, galley, look.ink)
+                .with_angle_and_anchor(-std::f32::consts::FRAC_PI_2, Align2::CENTER_CENTER),
+        );
     }
 
     /// A dashed line around or through the point whose distribution is shown.
@@ -229,7 +255,11 @@ mod tests {
             svg = picture.svg(Some(Color32::WHITE));
         });
         out.textures_delta.clear();
-        for text in [">Queue<", ">servers<", "load<", ">11<", ">21<", ">12<"] {
+        // The name of the left axis is read upwards.
+        let load = svg.lines().find(|l| l.ends_with(">load</text>")).unwrap();
+        assert!(load.contains("transform=\"rotate(-90.00 "), "{load}");
+        assert_eq!(svg.matches("rotate(").count(), 1);
+        for text in [">Queue<", ">servers<", ">11<", ">21<", ">12<"] {
             assert!(svg.contains(text), "{text} in {svg}");
         }
         assert_eq!(ink_on(Color32::from_rgb(196, 224, 255)), Color32::BLACK);
