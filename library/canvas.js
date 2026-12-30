@@ -90,6 +90,24 @@ function canvasHtml(t, s) {
 
 let leaveCanvas = () => {};
 
+// The button `button` spreads `root`, the right part of a task, over the whole window; `then` is
+// called after each change.
+function fullWindow(root, button, then = () => {}) {
+  const full = () => root.classList.contains("full");
+  const setFull = (on) => {
+    root.classList.toggle("full", on);
+    document.body.classList.toggle("still", on);
+    for (const e of [document.getElementById("top"), ...document.querySelectorAll(".about, .rest")]) e.inert = on;
+    const title = on ? "Згорнути (Esc)" : "На весь екран";
+    button.innerHTML = icon(on ? ICONS.small : ICONS.full);
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    then();
+  };
+  setFull(false);
+  return { full, setFull };
+}
+
 function startCanvas(t, s) {
   const root = document.getElementById("canvas");
   const stage = root.querySelector(".stage");
@@ -145,18 +163,7 @@ function startCanvas(t, s) {
   img.addEventListener("load", () => { if (fitted) fit(); else draw(); img.style.visibility = ""; });
   img.addEventListener("error", () => { stage.querySelector("p").hidden = false; });
 
-  const full = () => root.classList.contains("full");
-  const setFull = (on) => {
-    root.classList.toggle("full", on);
-    document.body.classList.toggle("still", on);
-    for (const e of [document.getElementById("top"), ...document.querySelectorAll(".about, .rest")]) e.inert = on;
-    const title = on ? "Згорнути (Esc)" : "На весь екран";
-    part("full").innerHTML = icon(on ? ICONS.small : ICONS.full);
-    part("full").title = title;
-    part("full").setAttribute("aria-label", title);
-    fit();
-  };
-  setFull(false);
+  const { full, setFull } = fullWindow(root, part("full"), fit);
 
   root.addEventListener("click", (e) => {
     const button = e.target.closest("button");

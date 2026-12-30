@@ -45,7 +45,7 @@ function nearTheBest(runs) {
   return best.at.slice(0, 2).map((at, k) => [at - 4.5 * (best.steps[k] || 1), at + 4.5 * (best.steps[k] || 1)]);
 }
 
-function mapChart(runs, q, { palette, log, picked, slice, near, name }, width) {
+function mapChart(runs, q, { palette, log, picked, slice, near, name }, width, tall) {
   const half = (step) => (step > 0 ? step / 2 : 0.5);
   // One run again nearer still stands for all the piece it did in the grid.
   const all = runs.points.flatMap((p, i) => (q.known[i].runs && sliceOf(p) === slice
@@ -57,7 +57,7 @@ function mapChart(runs, q, { palette, log, picked, slice, near, name }, width) {
   const cells = all.filter((c) => box.every(([a, b], k) => c.at[k] + c.half[k] > a && c.at[k] - c.half[k] < b));
 
   const [L, T, R, B] = [66, 30, 4, 42];
-  const height = Math.round(Math.min(Math.max(width * 0.62, 270), 480));
+  const height = tall || Math.round(Math.min(Math.max(width * 0.62, 270), 480));
   const X = (v) => L + ((v - box[0][0]) / (box[0][1] - box[0][0])) * (width - L - R);
   const Y = (v) => T + ((box[1][1] - v) / (box[1][1] - box[1][0])) * (height - T - B);
   const means = cells.map((c) => c.of.mean);
@@ -97,11 +97,11 @@ function mapChart(runs, q, { palette, log, picked, slice, near, name }, width) {
   return chartOf(width, height, name || quantityTitle(q), out + over);
 }
 
-function lineChart(runs, q, { picked, name }, width) {
+function lineChart(runs, q, { picked, name }, width, tall) {
   const all = runs.points.map((p, i) => ({ i, x: p.at[0] ?? 0, of: q.known[i] })).filter((c) => c.of.runs);
   if (!all.length) return "";
   const [L, T, R, B] = [66, 12, 10, 42];
-  const height = Math.round(Math.min(Math.max(width * 0.55, 250), 420));
+  const height = tall || Math.round(Math.min(Math.max(width * 0.55, 250), 420));
   const [x0, x1] = [Math.min(...all.map((c) => c.x)), Math.max(...all.map((c) => c.x))];
   const pad = (x1 - x0 || 1) * 0.05;
   const top = Math.max(...all.map((c) => c.of.mean + c.of.error)) * 1.05 || 1;
@@ -123,9 +123,9 @@ function lineChart(runs, q, { picked, name }, width) {
   return chartOf(width, height, name || quantityTitle(q), out);
 }
 
-function histogram(times, width) {
+function histogram(times, width, tall) {
   const [L, T, R, B] = [46, 12, 8, 40];
-  const height = Math.round(Math.min(Math.max(width * 0.6, 210), 320));
+  const height = tall || Math.round(Math.min(Math.max(width * 0.6, 210), 320));
   // The longest hundredth would press all the others together.
   const sorted = Float64Array.from(times.values).sort();
   const most = sorted[Math.floor(sorted.length * 0.99)] || 1;

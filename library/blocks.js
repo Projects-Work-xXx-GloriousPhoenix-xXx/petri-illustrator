@@ -40,7 +40,8 @@ function studyForm(old) {
     const file = own.find((f) => f.name === b.file);
     const fileSelect = set("file", b.type === "picture" ? "Картинка" : "Прогони",
       `<select>${file ? "" : `<option value="">Виберіть файл</option>`}${optionsHtml(own.map((f) => [f.name, f.name]), b.file)}</select>`);
-    const caption = set("caption", "Підпис", `<input value="${escapeHtml(b.caption || "")}">`);
+    const caption = `<div class="row">${set("title", "Назва кнопки", `<input value="${escapeHtml(b.title || "")}" placeholder="${BLOCKS[b.type]}">`)}${
+      set("caption", "Підпис", `<input value="${escapeHtml(b.caption || "")}">`)}</div>`;
     const runs = known.get(file);
     if (b.type === "picture" || !runs) return `<div class="row">${fileSelect}</div>${caption}`;
     const all = Object.keys(KINDS).map((kind) => [KINDS[kind][0], runs.quantities.filter((q) => q.kind === kind)]).filter(([, list]) => list.length);
