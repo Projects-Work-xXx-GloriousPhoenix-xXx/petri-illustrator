@@ -43,13 +43,25 @@ const looksOf = (runs) => {
   const size = (steps) => steps.reduce((all, v) => all * (v || 1), 1);
   return [...new Map(runs.points.flatMap((p) => p.areas).map((steps) => [steps.join(" "), steps])).values()].sort((a, b) => size(b) - size(a));
 };
-// What is seen at a look: the piece around the best point, all at the first.
-const pieceOf = (runs, look) => (look > 0 ? runs.points[runs.found.best].at.slice(0, 2).map((at, k) => {
-  const reach = 4.5 * (looksOf(runs)[look][k] || 1);
-  return [at - reach, at + reach];
-}) : null);
+// What is seen at a look: all at the first, then the points of that look which lie together around
+// the best one, as [least, most] along each of the two parameters.
+function pieceOf(runs, look) {
+  if (!look) return null;
+  const steps = looksOf(runs)[look];
+  const best = runs.points[runs.found.best];
+  const far = (a, b) => Math.max(...[0, 1].slice(0, a.length).map((k) => Math.abs(a[k] - b[k]) / (steps[k] || 1)));
+  const rest = runs.points.filter((p) => sliceOf(p) === sliceOf(best) && p.areas.some((own) => sameSteps(own, steps))).map((p) => p.at);
+  const first = rest.reduce((a, b) => (far(b, best.at) < far(a, best.at) ? b : a));
+  const piece = [first];
+  for (const at of piece) for (const next of rest) if (!piece.includes(next) && far(at, next) < 1.01) piece.push(next);
+  return best.at.slice(0, 2).map((_, k) => {
+    const own = piece.map((at) => at[k]);
+    return [Math.min(...own) - (steps[k] || 1) / 2, Math.max(...own) + (steps[k] || 1) / 2];
+  });
+}
+const sameSteps = (a, b) => a.every((step, k) => step === b[k]);
 // Whether a piece run with these steps is seen at a look with those: finer ones would only cover it.
-const seenAt = (steps, look) => steps.every((step, k) => step >= look[k] * 0.999);
+const seenAt = (steps, look) => steps.every((step, k) => step >= look[k]);
 // Values `step` apart are told from one another.
 function valueText(v, step) {
   const digits = step > 0 ? Math.min(Math.max(1 - Math.floor(Math.log10(step)), 0), 10) : 4;
@@ -61,19 +73,21 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
   const looks = looksOf(runs);
   // One run again nearer still stands for all the piece it did in the grid.
   const all = runs.points.flatMap((p, i) => (q.known[i].runs && sliceOf(p) === slice
-    ? p.areas.filter((steps) => seenAt(steps, looks[look])).map((steps) => ({ i, at: p.at, half: steps.map(half), of: q.known[i] })) : []))
+    ? p.areas.filter((steps) => seenAt(steps, looks[look])).map((steps) => ({ i, at: p.at, half: steps.map(half), of: q.known[i], own: sameSteps(steps, looks[look]) })) : []))
     .sort((a, b) => b.half[0] * b.half[1] - a.half[0] * a.half[1]);
   if (!all.length) return "";
   const whole = [0, 1].map((k) => [Math.min(...all.map((c) => c.at[k] - c.half[k])), Math.max(...all.map((c) => c.at[k] + c.half[k]))]);
   const near = pieceOf(runs, look);
   const box = near ? near.map(([a, b], k) => [Math.max(a, whole[k][0]), Math.min(b, whole[k][1])]) : whole;
-  const cells = all.filter((c) => box.every(([a, b], k) => c.at[k] + c.half[k] > a && c.at[k] - c.half[k] < b));
+  const cells = all.filter((c) => box.every(([a, b], k) => c.at[k] + c.half[k] * 0.999 > a && c.at[k] - c.half[k] * 0.999 < b));
+  // Those of the look itself are told; the larger ones only fill the room between them.
+  const told = cells.filter((c) => c.own);
 
   const [L, T, R, B] = [66, 30, 4, 42];
   const height = tall || Math.round(Math.min(Math.max(width * 0.62, 270), 480));
   const X = (v) => L + ((v - box[0][0]) / (box[0][1] - box[0][0])) * (width - L - R);
   const Y = (v) => T + ((box[1][1] - v) / (box[1][1] - box[1][0])) * (height - T - B);
-  const means = cells.map((c) => c.of.mean);
+  const means = told.map((c) => c.of.mean);
   const [least, most] = [Math.min(...means), Math.max(...means)];
   const f = log && least > 0 ? Math.log : (v) => v;
   const part = (v) => (most > least ? (f(v) - f(least)) / (f(most) - f(least)) : 0.5);
@@ -91,8 +105,7 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
     const h = Math.min(Y(c.at[1] - c.half[1]), height - B) - y;
     const place = `x="${x + 0.75}" y="${y + 0.75}" width="${Math.max(w - 1.5, 0.5)}" height="${Math.max(h - 1.5, 0.5)}" rx="${Math.min(w, h) > 14 ? 2 : 0}"`;
     const { fill, ink } = paletteColour(palette, part(c.of.mean));
-    const covered = cells.some((o) => o.half[0] < c.half[0] && Math.abs(o.at[0] - c.at[0]) < o.half[0] + 1e-12 && Math.abs(o.at[1] - c.at[1]) < o.half[1] + 1e-12);
-    out += `<g class="mark" data-point="${c.i}"><rect ${place} fill="${fill}"/>${w > longest * 7 + 6 && h > 17 && !covered
+    out += `<g class="mark${c.own ? "" : " behind"}" data-point="${c.i}">${c.own && look ? `<rect class="under" x="${x}" y="${y}" width="${w}" height="${h}"/>` : ""}<rect ${place} fill="${fill}"/>${w > longest * 7 + 6 && h > 16 && c.own
       ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" fill="${ink}">${shortNumber(c.of.mean)}</text>` : ""}</g>`;
     if (c === best) over += `<rect class="best" ${place}/>`;
     if (c === chosen) over += `<rect class="picked" ${place}/>`;
@@ -105,7 +118,7 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
   }
   // The values of the grid stand under it; of a part of it, round numbers.
   const values = (k, room) => {
-    const own = [...new Set(cells.map((c) => c.at[k]))].filter((v) => v >= box[k][0] && v <= box[k][1]).sort((a, b) => a - b);
+    const own = [...new Set(told.map((c) => c.at[k]))].filter((v) => v >= box[k][0] && v <= box[k][1]).sort((a, b) => a - b);
     return own.length <= room ? own : roundNumbers(...box[k], room);
   };
   for (const v of values(0, (width - L) / 48)) out += textAt("tick", X(v), height - B + 16, "middle", valueText(v, looks[look][0]));
@@ -123,7 +136,8 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
 
 function lineChart(runs, q, { picked, look, name }, width, tall) {
   const looks = looksOf(runs);
-  const [least, most] = pieceOf(runs, look)?.[0] || [-Infinity, Infinity];
+  // On a line nothing covers anything, so there is room for some of the points around.
+  const [least, most] = pieceOf(runs, look)?.[0].map((v, k) => v + (k ? 3 : -3) * looks[look][0]) || [-Infinity, Infinity];
   const all = runs.points.map((p, i) => ({ i, x: p.at[0] ?? 0, of: q.known[i] }))
     .filter((c) => c.of.runs && c.x >= least && c.x <= most && runs.points[c.i].areas.some((steps) => seenAt(steps, looks[look])));
   if (!all.length) return "";

@@ -100,7 +100,7 @@ h2 { font-size: 1.1rem; line-height: 1.3; margin: 0 0 0.6rem; }
 .link { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 2.25rem; padding: 0.2rem 0.85rem; line-height: 1.3; text-decoration: none; }
 .back::before { content: ""; width: 0.45rem; height: 0.45rem; border: solid var(--muted); border-width: 0 0 1.5px 1.5px; transform: translateX(2px) rotate(45deg); }
 .back:hover::before { border-color: var(--accent); }
-.icon:hover, .theme:hover, .link:hover, .chip:hover, .menu summary:hover, .zoom button:hover { background: var(--accent-soft); border-color: var(--accent); }
+.icon:hover, .theme:hover, .link:hover, .chip:hover, .menu summary:hover, .zoom button:enabled:hover { background: var(--accent-soft); border-color: var(--accent); }
 .danger { color: var(--error); }
 .button {
   display: inline-block; font: inherit; font-weight: 600; padding: 0.45rem 0.95rem; border: 0; border-radius: 8px;
@@ -245,7 +245,7 @@ h2.card-title { margin: 0; }
 .task .caption { margin: 0; padding: 0.25rem 1rem 0; min-height: 1.6em; font-size: 0.875rem; color: var(--muted); }
 .zoom { display: flex; }
 .zoom button { height: 2.25rem; min-width: 2.375rem; border-radius: 0; margin-left: -1px; font-variant-numeric: tabular-nums; }
-.zoom button:hover { position: relative; }
+.zoom button:enabled:hover { position: relative; }
 .zoom button:first-child { border-radius: 8px 0 0 8px; }
 .zoom button:last-child { border-radius: 0 8px 8px 0; }
 .zoom [data-do="fit"] { min-width: 3.75rem; }
@@ -326,6 +326,8 @@ figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap
 .mark:hover rect:not([fill="transparent"]) { filter: brightness(1.12); }
 .picked, .best { fill: none; stroke: var(--text); stroke-width: 2.5; pointer-events: none; }
 .picked { stroke-dasharray: 5 3; }
+.behind { opacity: 0.22; }
+.under { fill: var(--panel); }
 .next { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 9 4; pointer-events: none; }
 .line { fill: none; stroke: var(--series); stroke-width: 2; }
 .error-bar { stroke: var(--series); stroke-width: 1.5; }
