@@ -3,7 +3,7 @@
 // the results of the runs kept with it.
 // A study is { files: [{ name, path }], blocks: [{ type, … }] }; path is that in the bucket. Blocks:
 //   text, result   text
-//   chart          file, quantity, names, palette, log, picked (the values of a point), caption
+//   chart          file, quantity, names, palette, log, picked (the values of a point), look (how near), caption
 //   table          file, quantities, names, rows, caption
 //   picture        file, caption
 // names are those the reader sees in place of the program's, by the keys of the quantities; title is
@@ -48,17 +48,21 @@ function chartBlock(block, file, runs, onChange = () => {}) {
   const pointAt = (at) => (at ? runs.points.findIndex((p) => p.at.every((v, i) => v === at[i])) : -1);
   const now = {
     q: quantityOf(runs, block.quantity), palette: block.palette || "blue", log: Boolean(block.log),
-    picked: pointAt(block.picked), near: null,
+    picked: pointAt(block.picked), look: 0,
   };
   now.slice = sliceOf(runs.points[now.picked] || runs.points[runs.found?.best] || runs.points[0]);
-  const near = map && nearTheBest(runs);
+  // How many times the runs went nearer to the best point.
+  const nearest = runs.found ? looksOf(runs).length - 1 : 0;
+  now.look = Math.min(Math.max(Number(block.look) || 0, 0), nearest);
   root.innerHTML = `
     <div class="chart-bar"><select class="pick" data-is="quantity" aria-label="Величина">${
       optionsHtml(choicesOf(runs, keyOf(now.q)).map((q) => [keyOf(q), nameIn(block, q) || quantityTitle(q)]), keyOf(now.q))}</select>
       ${map && slices.length > 1 ? `<select class="pick" data-is="slice" aria-label="Значення третього параметра">${
         optionsHtml(slices.map((p) => [sliceOf(p), pointText({ parameters: runs.parameters.slice(2) }, { at: p.at.slice(2) })]), now.slice)}</select>` : ""}
       ${map ? `<button type="button" class="chip" data-do="log" aria-pressed="${now.log}" title="Коли кілька значень значно більші за решту">Логарифм</button>` : ""}
-      ${near ? `<button type="button" class="chip" data-do="near" aria-pressed="false">Біля найкращої</button>` : ""}</div>
+      ${nearest ? `<div class="zoom looks" role="group" aria-label="Уточнення">
+        <button type="button" data-do="wider" aria-label="Ширше" title="Ширше">−</button><output></output>
+        <button type="button" data-do="nearer" aria-label="Ближче до найкращої точки" title="Ближче до найкращої точки">+</button></div>` : ""}</div>
     <div class="pair"><div class="plot"></div><div class="spread" aria-live="polite"></div></div>
     <p class="found"></p>
     <figcaption><span>${inline(block.caption || "")}</span>
@@ -85,15 +89,24 @@ function chartBlock(block, file, runs, onChange = () => {}) {
   const draw = () => {
     if (!plot.clientWidth) return;
     const best = runs.found && runs.goal && keyOf(runs.goal.quantity) === keyOf(now.q) && runs.points[runs.found.best];
-    root.querySelector(".found").textContent = best
-      ? `${runs.goal.greatest ? "Найбільше" : "Найменше"}: ${estimateText(now.q.known[runs.found.best])}, при ${pointText(runs, best)}.` : "";
+    const told = best
+      ? [`${runs.goal.greatest ? "Найбільше" : "Найменше"}: ${estimateText(now.q.known[runs.found.best])}, при ${pointText(runs, best)}.`] : [];
+    if (best && runs.found.alike) told.push(`Через похибку від неї не відрізнити інших точок останнього уточнення: ${runs.found.alike}.`);
+    if (nearest) {
+      const steps = looksOf(runs)[now.look];
+      told.push(`Крок на графіку: ${runs.parameters.slice(0, 2).map((name, k) => `${name} ${valueText(steps[k], steps[k])}`).join(", ")}.`);
+      root.querySelector(".looks output").textContent = now.look ? `Уточнення ${now.look} з ${nearest}` : `Уточнень: ${nearest}`;
+      root.querySelector("[data-do=wider]").disabled = now.look === 0;
+      root.querySelector("[data-do=nearer]").disabled = now.look === nearest;
+    }
+    root.querySelector(".found").textContent = told.join(" ");
     // Before the chart, which has the height it leaves.
     drawSpread();
     plot.innerHTML = (map ? mapChart : lineChart)(runs, now.q, { ...now, name: nameIn(block, now.q) }, plot.clientWidth, room(plot));
   };
   const changed = () => {
     draw();
-    onChange({ quantity: keyOf(now.q), log: now.log, picked: runs.points[now.picked]?.at || null });
+    onChange({ quantity: keyOf(now.q), log: now.log, look: now.look, picked: runs.points[now.picked]?.at || null });
   };
   root.addEventListener("change", (e) => {
     if (e.target.dataset.is === "quantity") now.q = quantityOf(runs, e.target.value);
@@ -106,9 +119,14 @@ function chartBlock(block, file, runs, onChange = () => {}) {
     const what = e.target.dataset.do;
     if (mark) now.picked = Number(mark.dataset.point);
     else if (what === "log") now.log = !now.log;
-    else if (what === "near") now.near = now.near ? null : near;
-    else return;
-    if (what) e.target.setAttribute("aria-pressed", Boolean(now[what]));
+    else if (what === "wider" || what === "nearer") {
+      now.look += what === "nearer" ? 1 : -1;
+      // The best point is in one of the maps.
+      now.slice = sliceOf(runs.points[runs.found.best]);
+      const slice = root.querySelector("[data-is=slice]");
+      if (slice) slice.value = now.slice;
+    } else return;
+    if (what === "log") e.target.setAttribute("aria-pressed", Boolean(now[what]));
     changed();
   });
   let size = "";

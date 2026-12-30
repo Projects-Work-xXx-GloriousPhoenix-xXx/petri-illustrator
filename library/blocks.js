@@ -103,7 +103,7 @@ function studyForm(old) {
       if (name === "quantity") draw();
       if (name === "file") {
         // The quantities and the points are of the other runs.
-        for (const key of ["quantity", "quantities", "names", "picked"]) delete at.b[key];
+        for (const key of ["quantity", "quantities", "names", "picked", "look"]) delete at.b[key];
         draw();
       }
     }

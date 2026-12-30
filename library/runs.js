@@ -147,4 +147,4 @@ function estimateText({ runs, mean, error }) {
   const text = (v) => v.toLocaleString("uk", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return `${text(mean)} ± ${text(error)}`;
 }
-const pointText = (runs, p) => runs.parameters.map((name, i) => `${name} = ${shortNumber(p.at[i])}`).join(", ") || "Як є";
+const pointText = (runs, p) => runs.parameters.map((name, i) => `${name} = ${valueText(p.at[i], p.steps?.[i])}`).join(", ") || "Як є";

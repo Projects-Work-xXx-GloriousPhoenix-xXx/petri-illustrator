@@ -249,6 +249,8 @@ h2.card-title { margin: 0; }
 .zoom button:first-child { border-radius: 8px 0 0 8px; }
 .zoom button:last-child { border-radius: 0 8px 8px 0; }
 .zoom [data-do="fit"] { min-width: 3.75rem; }
+.zoom button:disabled { opacity: 0.45; cursor: default; }
+.looks output { display: grid; place-items: center; min-width: 9.5rem; padding: 0 0.6rem; border-block: 1px solid var(--line); background: var(--canvas); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 
 .answers { margin: 0 0 0.8rem; }
 .answers > div { display: flex; justify-content: space-between; gap: 1.25rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
@@ -324,6 +326,7 @@ figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap
 .mark:hover rect:not([fill="transparent"]) { filter: brightness(1.12); }
 .picked, .best { fill: none; stroke: var(--text); stroke-width: 2.5; pointer-events: none; }
 .picked { stroke-dasharray: 5 3; }
+.next { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 9 4; pointer-events: none; }
 .line { fill: none; stroke: var(--series); stroke-width: 2; }
 .error-bar { stroke: var(--series); stroke-width: 1.5; }
 .dot { fill: var(--series); stroke: var(--panel); stroke-width: 2; }

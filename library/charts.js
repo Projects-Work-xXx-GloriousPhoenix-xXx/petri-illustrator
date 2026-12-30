@@ -38,21 +38,34 @@ function roundNumbers(least, most, about) {
 // The points of one map: with a third parameter there is one for each of its values.
 const sliceOf = (p) => p.at.slice(2).join(" ");
 
-// Around the best point where the runs went nearer to it, or null where they did not.
-function nearTheBest(runs) {
-  const best = runs.points[runs.found?.best];
-  if (!best || !best.round || best.steps.length < 2) return null;
-  return best.at.slice(0, 2).map((at, k) => [at - 4.5 * (best.steps[k] || 1), at + 4.5 * (best.steps[k] || 1)]);
+// The steps of the grid, then those of each look nearer to the best point: half as long every time.
+const looksOf = (runs) => {
+  const size = (steps) => steps.reduce((all, v) => all * (v || 1), 1);
+  return [...new Map(runs.points.flatMap((p) => p.areas).map((steps) => [steps.join(" "), steps])).values()].sort((a, b) => size(b) - size(a));
+};
+// What is seen at a look: the piece around the best point, all at the first.
+const pieceOf = (runs, look) => (look > 0 ? runs.points[runs.found.best].at.slice(0, 2).map((at, k) => {
+  const reach = 4.5 * (looksOf(runs)[look][k] || 1);
+  return [at - reach, at + reach];
+}) : null);
+// Whether a piece run with these steps is seen at a look with those: finer ones would only cover it.
+const seenAt = (steps, look) => steps.every((step, k) => step >= look[k] * 0.999);
+// Values `step` apart are told from one another.
+function valueText(v, step) {
+  const digits = step > 0 ? Math.min(Math.max(1 - Math.floor(Math.log10(step)), 0), 10) : 4;
+  return v.toLocaleString("uk", { maximumFractionDigits: digits, useGrouping: Math.abs(v) >= 1e4 });
 }
 
-function mapChart(runs, q, { palette, log, picked, slice, near, name }, width, tall) {
+function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, tall) {
   const half = (step) => (step > 0 ? step / 2 : 0.5);
+  const looks = looksOf(runs);
   // One run again nearer still stands for all the piece it did in the grid.
   const all = runs.points.flatMap((p, i) => (q.known[i].runs && sliceOf(p) === slice
-    ? p.areas.map((steps, k) => ({ i, at: p.at, half: steps.map(half), of: q.known[i], last: k === p.areas.length - 1 })) : []))
+    ? p.areas.filter((steps) => seenAt(steps, looks[look])).map((steps) => ({ i, at: p.at, half: steps.map(half), of: q.known[i] })) : []))
     .sort((a, b) => b.half[0] * b.half[1] - a.half[0] * a.half[1]);
   if (!all.length) return "";
   const whole = [0, 1].map((k) => [Math.min(...all.map((c) => c.at[k] - c.half[k])), Math.max(...all.map((c) => c.at[k] + c.half[k]))]);
+  const near = pieceOf(runs, look);
   const box = near ? near.map(([a, b], k) => [Math.max(a, whole[k][0]), Math.min(b, whole[k][1])]) : whole;
   const cells = all.filter((c) => box.every(([a, b], k) => c.at[k] + c.half[k] > a && c.at[k] - c.half[k] < b));
 
@@ -65,6 +78,11 @@ function mapChart(runs, q, { palette, log, picked, slice, near, name }, width, t
   const f = log && least > 0 ? Math.log : (v) => v;
   const part = (v) => (most > least ? (f(v) - f(least)) / (f(most) - f(least)) : 0.5);
   const longest = Math.max(...means.map((v) => shortNumber(v).length));
+  // The smallest piece a point is in: that of the best one may have been run only nearer.
+  const holder = (p) => cells.findLast((c) => [0, 1].every((k) => Math.abs(p.at[k] - c.at[k]) <= c.half[k] * 1.001));
+  const found = runs.found && runs.points[runs.found.best];
+  const best = found && sliceOf(found) === slice ? holder(found) : null;
+  const chosen = cells.findLast((c) => c.i === picked);
   let out = "";
   let over = "";
   for (const c of cells) {
@@ -76,16 +94,22 @@ function mapChart(runs, q, { palette, log, picked, slice, near, name }, width, t
     const covered = cells.some((o) => o.half[0] < c.half[0] && Math.abs(o.at[0] - c.at[0]) < o.half[0] + 1e-12 && Math.abs(o.at[1] - c.at[1]) < o.half[1] + 1e-12);
     out += `<g class="mark" data-point="${c.i}"><rect ${place} fill="${fill}"/>${w > longest * 7 + 6 && h > 17 && !covered
       ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" fill="${ink}">${shortNumber(c.of.mean)}</text>` : ""}</g>`;
-    if (c.last && runs.found?.best === c.i) over += `<rect class="best" ${place}/>`;
-    if (c.last && picked === c.i) over += `<rect class="picked" ${place}/>`;
+    if (c === best) over += `<rect class="best" ${place}/>`;
+    if (c === chosen) over += `<rect class="picked" ${place}/>`;
+  }
+  // Where the next look goes.
+  if (best && look + 1 < looks.length) {
+    const [[a, b], [c, d]] = pieceOf(runs, look + 1);
+    const [x, y] = [Math.max(X(a), L), Math.max(Y(d), T)];
+    over += `<rect class="next" x="${x}" y="${y}" width="${Math.min(X(b), width - R) - x}" height="${Math.min(Y(c), height - B) - y}" rx="3"/>`;
   }
   // The values of the grid stand under it; of a part of it, round numbers.
   const values = (k, room) => {
     const own = [...new Set(cells.map((c) => c.at[k]))].filter((v) => v >= box[k][0] && v <= box[k][1]).sort((a, b) => a - b);
     return own.length <= room ? own : roundNumbers(...box[k], room);
   };
-  for (const v of values(0, (width - L) / 48)) out += textAt("tick", X(v), height - B + 16, "middle", shortNumber(v));
-  for (const v of values(1, (height - T) / 24)) out += textAt("tick", L - 7, Y(v) + 4, "end", shortNumber(v));
+  for (const v of values(0, (width - L) / 48)) out += textAt("tick", X(v), height - B + 16, "middle", valueText(v, looks[look][0]));
+  for (const v of values(1, (height - T) / 24)) out += textAt("tick", L - 7, Y(v) + 4, "end", valueText(v, looks[look][1]));
   out += textAt("axis", (L + width - R) / 2, height - 6, "middle", runs.parameters[0]);
   out += uprightName((T + height - B) / 2, runs.parameters[1]);
   // What the colours mean.
@@ -97,27 +121,33 @@ function mapChart(runs, q, { palette, log, picked, slice, near, name }, width, t
   return chartOf(width, height, name || quantityTitle(q), out + over);
 }
 
-function lineChart(runs, q, { picked, name }, width, tall) {
-  const all = runs.points.map((p, i) => ({ i, x: p.at[0] ?? 0, of: q.known[i] })).filter((c) => c.of.runs);
+function lineChart(runs, q, { picked, look, name }, width, tall) {
+  const looks = looksOf(runs);
+  const [least, most] = pieceOf(runs, look)?.[0] || [-Infinity, Infinity];
+  const all = runs.points.map((p, i) => ({ i, x: p.at[0] ?? 0, of: q.known[i] }))
+    .filter((c) => c.of.runs && c.x >= least && c.x <= most && runs.points[c.i].areas.some((steps) => seenAt(steps, looks[look])));
   if (!all.length) return "";
   const [L, T, R, B] = [66, 12, 10, 42];
   const height = tall || Math.round(Math.min(Math.max(width * 0.55, 250), 420));
   const [x0, x1] = [Math.min(...all.map((c) => c.x)), Math.max(...all.map((c) => c.x))];
   const pad = (x1 - x0 || 1) * 0.05;
-  const top = Math.max(...all.map((c) => c.of.mean + c.of.error)) * 1.05 || 1;
+  // Near the best point the differences are small: from nought they would not be seen.
+  const low = look > 0 ? Math.min(...all.map((c) => c.of.mean - c.of.error)) : 0;
+  const high = Math.max(...all.map((c) => c.of.mean + c.of.error));
+  const top = high + (high - low) * 0.05 || 1;
   const X = (v) => L + ((v - x0 + pad) / (x1 - x0 + 2 * pad)) * (width - L - R);
-  const Y = (v) => T + (1 - v / top) * (height - T - B);
+  const Y = (v) => T + (1 - (v - low) / (top - low)) * (height - T - B);
   let out = "";
-  for (const v of roundNumbers(0, top, 6)) out += `<line class="grid" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/>${textAt("tick", L - 7, Y(v) + 4, "end", shortNumber(v))}`;
+  for (const v of roundNumbers(low, top, 6)) out += `<line class="grid" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/>${textAt("tick", L - 7, Y(v) + 4, "end", shortNumber(v))}`;
   const room = (width - L) / 48;
-  for (const v of all.length <= room ? all.map((c) => c.x) : roundNumbers(x0, x1, room)) out += textAt("tick", X(v), height - B + 16, "middle", shortNumber(v));
+  for (const v of all.length <= room ? all.map((c) => c.x) : roundNumbers(x0, x1, room)) out += textAt("tick", X(v), height - B + 16, "middle", valueText(v, looks[look][0]));
   if (runs.parameters.length) out += textAt("axis", (L + width - R) / 2, height - 6, "middle", runs.parameters[0]);
   out += uprightName((T + height - B) / 2, name || KINDS[q.kind][0]);
   out += `<polyline class="line" points="${all.map((c) => `${X(c.x)},${Y(c.of.mean)}`).join(" ")}"/>`;
   const reach = Math.max(...all.slice(1).map((c, k) => X(c.x) - X(all[k].x)), 12);
   for (const { i, x, of } of all) {
     out += `<g class="mark" data-point="${i}"><rect x="${X(x) - reach / 2}" y="${T}" width="${reach}" height="${height - T - B}" fill="transparent"/>
-      <line class="error-bar" x1="${X(x)}" x2="${X(x)}" y1="${Y(of.mean + of.error)}" y2="${Y(Math.max(of.mean - of.error, 0))}"/>
+      <line class="error-bar" x1="${X(x)}" x2="${X(x)}" y1="${Y(of.mean + of.error)}" y2="${Y(Math.max(of.mean - of.error, low))}"/>
       <circle class="dot${i === picked ? " on" : ""}" cx="${X(x)}" cy="${Y(of.mean)}" r="${i === picked ? 6.5 : 4.5}"/></g>`;
   }
   return chartOf(width, height, name || quantityTitle(q), out);
