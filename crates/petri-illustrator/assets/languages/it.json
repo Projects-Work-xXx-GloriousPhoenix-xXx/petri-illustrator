@@ -521,6 +521,7 @@
     "Places": "Posti",
     "Of an object ×N a row is for all its copies together; the one below it is for one copy: the mean and, in brackets, the least and the most.": "Di un oggetto ×N una riga vale per tutte le sue copie insieme; quella sotto per una copia: la media e, tra parentesi, il minimo e il massimo.",
     "one copy": "una copia",
+    "Of one copy of the object ×N, on average (of the most tokens, the greatest). Without it, of all the copies together": "Di una copia dell’oggetto ×N, in media (per il massimo di token, il maggiore). Senza spunta, di tutte le copie insieme",
     "File → Code (also in the menu of the canvas) shows the function in Rust that builds the selected Petri object with petri-core, the library of this program: its places, transitions, input and output arcs. Places it shares with other objects and the parameters are its arguments. With nothing selected it is the function of the whole net.": "File → Codice (anche nel menu del disegno) mostra la funzione in Rust che costruisce l’oggetto di Petri selezionato con petri-core, la libreria di questo programma: i suoi posti, transizioni, archi in entrata e in uscita. I posti condivisi con altri oggetti e i parametri sono i suoi argomenti. Senza selezione è la funzione dell’intera rete.",
     "Code": "Codice",
     "The function in Rust that builds the selected object, or the whole net": "La funzione in Rust che costruisce l’oggetto selezionato, o l’intera rete",

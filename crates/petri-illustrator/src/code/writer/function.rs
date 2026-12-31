@@ -83,8 +83,10 @@ pub(crate) fn function(net: &Net, object: Option<ObjectId>) -> String {
                 "    let {name} = net.add_object({:?}, {});",
                 made.name, made.priority
             );
-            if made.count != 1 {
-                let _ = writeln!(body, "    net[{name}].count = {};", made.count);
+            if made.count != 1 || made.count_symbol.is_some() {
+                let symbol = made.count_symbol.as_ref();
+                let count = w.field(None, symbol, "u32", made.count.to_string());
+                let _ = writeln!(body, "    net[{name}].count = {count};");
             }
             let mut own: Vec<&str> = (net.copy_values(o).iter())
                 .map(|(parameter, _)| parameter.name.as_str())

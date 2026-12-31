@@ -155,6 +155,9 @@ fn describe(net: &Net, most: usize) -> Value {
                 "parent": o.parent.map(|p| format!("o{}", p.0)),
                 "members": members,
             });
+            if let Some(name) = &o.count_symbol {
+                v["bind"] = json!({ "count": name });
+            }
             if !o.copies.is_empty() {
                 v["copies"] = json!(o.copies);
             }

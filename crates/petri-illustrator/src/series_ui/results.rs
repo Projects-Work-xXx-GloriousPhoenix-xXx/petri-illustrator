@@ -3,7 +3,7 @@
 use super::Quantity;
 use super::job::named;
 use super::search::{Axis, Found, Goal, Point};
-use super::settings::Wanted;
+use super::settings::{Wanted, title};
 use crate::chart::{Cell, Chart, Line, short, within};
 use crate::i18n::{tr, trf};
 use eframe::egui::{self, RichText};
@@ -160,13 +160,14 @@ impl Results {
         });
     }
 
-    /// The best point found, in words.
+    /// The best point found, in words, and of what: the chart may show another quantity.
     pub(super) fn found_text(&self) -> Option<String> {
         let (goal, found) = (self.goal?, self.found?);
         let of = self.estimates(goal.quantity)[found.best];
         let at = named(&self.parameters, &self.points[found.best].at);
         let value = within(of.mean, of.error);
-        let mut text = if goal.greatest {
+        let mut text = title(goal.quantity, &self.net) + ". ";
+        text += &if goal.greatest {
             trf!("The greatest is {value}, with {at}", value, at)
         } else {
             trf!("The least is {value}, with {at}", value, at)

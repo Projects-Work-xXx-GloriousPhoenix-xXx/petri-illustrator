@@ -112,6 +112,7 @@ pub(crate) fn derive(net: &mut Net, object: ObjectId, origin: Option<Pos2>) -> R
         to.name.clone_from(&from.name);
         to.priority = from.priority;
         to.count = from.count;
+        to.count_symbol.clone_from(&from.count_symbol);
         to.role = from.role;
         to.parent = Some(parent);
         to.template.clone_from(&from.template);

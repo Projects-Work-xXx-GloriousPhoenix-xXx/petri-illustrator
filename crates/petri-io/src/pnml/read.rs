@@ -150,6 +150,7 @@ pub fn from_pnml(text: &str) -> Result<Imported, PnmlError> {
                 _ => warnings.push(format!("The count of a page is skipped: {count}")),
             }
         }
+        o.count_symbol = tool_value(*page, OURS, "countParameter").filter(|name| !name.is_empty());
         o.folded_offset =
             tool_value(*page, OURS, "foldedOffset").and_then(|v| serde_json::from_str(&v).ok());
         o.folded_size = tool_value(*page, OURS, "foldedSize")

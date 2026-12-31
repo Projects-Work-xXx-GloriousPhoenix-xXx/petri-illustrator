@@ -2678,7 +2678,7 @@ dependencies = [
 
 [[package]]
 name = "petri-core"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2686,7 +2686,7 @@ dependencies = [
 
 [[package]]
 name = "petri-illustrator"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "eframe",
  "flate2",
@@ -2705,7 +2705,7 @@ dependencies = [
 
 [[package]]
 name = "petri-io"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "petri-core",
  "roxmltree",
@@ -2715,7 +2715,7 @@ dependencies = [
 
 [[package]]
 name = "petri-sim"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "petri-core",
 ]
@@ -3102,9 +3102,9 @@ dependencies = [
 
 [[package]]
 name = "rhai"
-version = "1.27.0"
+version = "1.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3925b784c0bee6542637e425ed7511a63257bf11b7ecf51ffd845e2d24d9163"
+checksum = "3aa4688994398e7e4728b71be5b0f419b0e98c44fcf62316968268047cc8156d"
 dependencies = [
  "ahash",
  "bitflags 2.13.2",

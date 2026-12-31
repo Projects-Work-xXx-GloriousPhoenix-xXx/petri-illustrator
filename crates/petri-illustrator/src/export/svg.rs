@@ -291,6 +291,15 @@ fn write_galley(out: &mut String, text: &TextShape, light: bool) {
             .filter(|c| *c != Color32::PLACEHOLDER)
             .unwrap_or(text.fallback_color)
     });
+    let turned = if text.angle == 0.0 {
+        String::new()
+    } else {
+        let (degrees, at) = (text.angle.to_degrees(), text.pos);
+        format!(
+            " transform=\"rotate({degrees:.2} {:.2} {:.2})\"",
+            at.x, at.y
+        )
+    };
     for placed in &text.galley.rows {
         let (Some(first), Some(last)) = (placed.row.glyphs.first(), placed.row.glyphs.last())
         else {
@@ -301,7 +310,7 @@ fn write_galley(out: &mut String, text: &TextShape, light: bool) {
         let half = (last.pos.x + last.advance_width - first.pos.x) / 2.0;
         out.push_str(&format!(
             "<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{size}\" font-weight=\"{}\"{} \
-             text-anchor=\"middle\" xml:space=\"preserve\">{}</text>\n",
+             text-anchor=\"middle\" xml:space=\"preserve\"{turned}>{}</text>\n",
             at.x + half,
             at.y,
             if light { "300" } else { "normal" },

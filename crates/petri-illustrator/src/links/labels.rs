@@ -64,7 +64,11 @@ pub(super) fn name_width(net: &Net, object: ObjectId) -> f32 {
         o.template.as_deref().unwrap_or(""),
         o.priority
     );
-    let width = text_width(&o.label(), NAME_SIZE).max(text_width(&under, SMALL_SIZE));
+    // Its count may be written by the name of its parameter.
+    let by_name = o.count_symbol.as_ref().map(|s| o.label_with(s));
+    let width = text_width(&o.label(), NAME_SIZE)
+        .max(by_name.map_or(0.0, |name| text_width(&name, NAME_SIZE)))
+        .max(text_width(&under, SMALL_SIZE));
     if in_ring(net, object) {
         width.max(RING_SIZE.x)
     } else {

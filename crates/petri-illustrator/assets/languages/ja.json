@@ -521,6 +521,7 @@
     "Places": "プレース",
     "Of an object ×N a row is for all its copies together; the one below it is for one copy: the mean and, in brackets, the least and the most.": "オブジェクト ×N では、行は全コピーの合計です。その下の行は 1 コピー分で、平均と、かっこ内に最小と最大を示します。",
     "one copy": "1 コピー",
+    "Of one copy of the object ×N, on average (of the most tokens, the greatest). Without it, of all the copies together": "オブジェクト ×N の 1 コピーあたりの平均（最大トークン数は最大値）。オフのときは全コピーの合計",
     "File → Code (also in the menu of the canvas) shows the function in Rust that builds the selected Petri object with petri-core, the library of this program: its places, transitions, input and output arcs. Places it shares with other objects and the parameters are its arguments. With nothing selected it is the function of the whole net.": "「ファイル」→「コード」（キャンバスのメニューにもあります）は、選択したペトリオブジェクトをこのプログラムのライブラリ petri-core で組み立てる Rust の関数を表示します。プレース、トランジション、入力アークと出力アークを含みます。ほかのオブジェクトと共有するプレースとパラメーターは引数になります。何も選択していなければ、ネット全体の関数です。",
     "Code": "コード",
     "The function in Rust that builds the selected object, or the whole net": "選択したオブジェクト、またはネット全体を組み立てる Rust の関数",

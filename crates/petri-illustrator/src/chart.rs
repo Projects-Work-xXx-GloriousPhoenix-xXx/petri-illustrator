@@ -272,7 +272,7 @@ impl Chart {
             })
             .fold(0.0, f32::max);
         let area = Rect::from_min_max(
-            Pos2::new(rect.left() + widest + 8.0, top),
+            Pos2::new(rect.left() + self.name_room() + widest + 8.0, top),
             Pos2::new(rect.right() - 12.0, rect.bottom() - 36.0),
         );
         if area.width() < 40.0 || area.height() < 40.0 {
@@ -306,14 +306,8 @@ impl Chart {
             write(rect.left_top(), Align2::LEFT_TOP, &self.y_name, look.ink);
         } else {
             write(rect.left_top(), Align2::LEFT_TOP, &self.title, look.ink);
-            let scale = self.draw_scale(painter, rect.left_top() + Vec2::new(0.0, 26.0), look);
-            // What the values of the other axis are, over it.
-            write(
-                Pos2::new(scale + 24.0, rect.top() + 26.0),
-                Align2::LEFT_CENTER,
-                &format!("↑ {}", self.y_name),
-                look.ink,
-            );
+            self.draw_scale(painter, rect.left_top() + Vec2::new(0.0, 26.0), look);
+            self.draw_upright_name(painter, rect.left(), area.y_range(), look);
         }
         let below = Pos2::new(area.center().x, rect.bottom());
         write(below, Align2::CENTER_BOTTOM, &self.x_name, look.ink);

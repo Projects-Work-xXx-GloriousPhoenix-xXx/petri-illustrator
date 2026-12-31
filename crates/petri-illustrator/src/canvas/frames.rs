@@ -201,7 +201,7 @@ impl App {
         }
         for frame in frames.iter().filter(|f| f.collapsed == collapsed) {
             let object = &self.net.objects[frame.object.0 as usize];
-            let name = object.label();
+            let name = self.object_title(object);
             let selected = self.is_selected(Selection::Object(frame.object));
             let color = if selected {
                 palette.accent

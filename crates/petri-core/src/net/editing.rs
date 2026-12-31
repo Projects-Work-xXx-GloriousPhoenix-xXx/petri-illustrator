@@ -136,6 +136,7 @@ impl Net {
             name: name.into(),
             priority,
             count: 1,
+            count_symbol: None,
             parent: None,
             role: None,
             collapsed: false,

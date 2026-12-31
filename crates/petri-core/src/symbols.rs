@@ -1,5 +1,5 @@
 //! Symbolic parameters: named numbers of a model (an arrival rate, a number of machines) that
-//! fields of places, transitions and arcs are bound to. A bound field takes the symbol's value
+//! fields of places, transitions, arcs and objects are bound to. A bound field takes the symbol's value
 //! whenever [`Net::apply_symbols`] runs, so changing one number changes the model everywhere it
 //! is used; everything that reads the fields (simulation, files) needs nothing else.
 
@@ -212,6 +212,12 @@ impl Net {
             }
         }
         for i in 0..self.objects.len() {
+            if let Some(name) = self.objects[i].count_symbol.clone() {
+                match self.bound(&name, "count", |v| whole::<u32>(v).filter(|&n| n > 0)) {
+                    Ok(n) => self.objects[i].count = n,
+                    Err(e) => note(Err(e)),
+                }
+            }
             for (k, bound) in self.objects[i].copy_symbols.clone().iter().enumerate() {
                 for (parameter, name) in bound {
                     let object = &self.objects[i];
@@ -261,7 +267,8 @@ impl Net {
         self.places.iter().any(|p| p.tokens_symbol.is_some())
             || self.transitions.iter().any(|t| !t.symbols.is_empty())
             || self.arcs.iter().any(|a| a.weight_symbol.is_some())
-            || (self.objects.iter()).any(|o| o.copy_symbols.iter().any(|c| !c.is_empty()))
+            || (self.objects.iter())
+                .any(|o| o.count_symbol.is_some() || o.copy_symbols.iter().any(|c| !c.is_empty()))
     }
 
     /// The fields bound to the symbol `name`, for showing where it is used.
@@ -283,7 +290,8 @@ impl Net {
             objects: (0..self.objects.len())
                 .filter(|&i| {
                     let mut bound = self.objects[i].copy_symbols.iter();
-                    bound.any(|c| c.values().any(|n| n == name))
+                    is(&self.objects[i].count_symbol)
+                        || bound.any(|c| c.values().any(|n| n == name))
                 })
                 .map(|i| ObjectId(crate::net::index(i)))
                 .collect(),
@@ -327,6 +335,9 @@ impl Net {
         for arc in &mut self.arcs {
             f(&mut arc.weight_symbol);
         }
+        for object in &mut self.objects {
+            f(&mut object.count_symbol);
+        }
         for bound in self.objects.iter_mut().flat_map(|o| &mut o.copy_symbols) {
             for (parameter, name) in std::mem::take(bound) {
                 let mut name = Some(name);
@@ -349,7 +360,7 @@ pub struct SymbolUses {
     pub transitions: Vec<TransitionId>,
     /// Indices into [`Net::arcs`].
     pub arcs: Vec<usize>,
-    /// Objects whose copies have values bound to it.
+    /// Objects whose count, or a value of whose copies, is bound to it.
     pub objects: Vec<ObjectId>,
 }
 
@@ -466,6 +477,25 @@ mod tests {
         // The fields keep the last value.
         assert_eq!(net.places[0].initial_tokens, 4);
         assert_eq!(net.transitions[0].priority, 4);
+    }
+
+    #[test]
+    fn a_count_follows_its_symbol() {
+        let (mut net, ..) = sample();
+        let o = net.add_object("Desk", 0);
+        symbol(&mut net, "n", 5.0);
+        net[o].count_symbol = Some("n".into());
+        net.apply_symbols().unwrap();
+        assert_eq!(net[o].count, 5);
+        assert_eq!(net.uses_of_symbol("n").objects, [o]);
+        assert!(net.rename_symbol("n", "desks"));
+        assert_eq!(net[o].count_symbol.as_deref(), Some("desks"));
+        for bad in [0.0, 2.5, -1.0] {
+            net.symbols[0].value = bad;
+            assert!(net.apply_symbols().is_err(), "{bad}");
+        }
+        net.remove_symbol("desks");
+        assert_eq!((net[o].count, net.has_bindings()), (5, false));
     }
 
     #[test]

@@ -43,6 +43,11 @@ pub(super) fn add_missing_symbols(net: &mut Net, warnings: &mut Vec<String>) {
             found.push((name.clone(), arc.weight as f64));
         }
     }
+    for object in &net.objects {
+        if let Some(name) = &object.count_symbol {
+            found.push((name.clone(), f64::from(object.count)));
+        }
+    }
     for (name, value) in found {
         if net.symbol(&name).is_none() {
             warnings.push(format!(

@@ -111,6 +111,9 @@ pub(crate) struct Quantity {
     pub(crate) of: usize,
     /// Of the tokens of this kind only: 0 the plain ones, then the colours of the net.
     pub(crate) colour: Option<usize>,
+    /// Of one copy of an object ×N, on average; else of all its copies together.
+    #[serde(default)]
+    pub(crate) one_copy: bool,
 }
 
 impl Quantity {
@@ -120,6 +123,7 @@ impl Quantity {
             kind,
             of,
             colour: None,
+            one_copy: false,
         }
     }
 
@@ -135,7 +139,16 @@ impl Quantity {
                 };
                 (0..of).map(move |of| (kind, of))
             })
-            .flat_map(|(kind, of)| colours().map(move |colour| Self { kind, of, colour }))
+            .flat_map(|(kind, of)| {
+                colours().flat_map(move |colour| {
+                    [false, true].map(|one_copy| Self {
+                        kind,
+                        of,
+                        colour,
+                        one_copy,
+                    })
+                })
+            })
             .filter(|q| q.exists(net))
             .collect()
     }
@@ -143,7 +156,8 @@ impl Quantity {
     /// Of a node in the net, or in a way of tokens.
     pub(crate) fn exists(self, net: &Net) -> bool {
         let coloured = net.has_coloured_tokens();
-        (self.colour).is_none_or(|k| coloured && k <= net.colours.len())
+        (!self.one_copy || self.may_be_of_one_copy(net))
+            && (self.colour).is_none_or(|k| coloured && k <= net.colours.len())
             && match self.kind.of() {
                 Of::Place => (net.places.get(self.of)).is_some_and(|p| p.reference.is_none()),
                 Of::Transition => self.of < net.transitions.len(),
@@ -161,6 +175,39 @@ impl Quantity {
                         && a.direction == Direction::Input
                         && a.colours.any
                 }))
+    }
+
+    /// Whether it may be told of one copy: it is of something in an object ×N, or in one whose
+    /// count is a parameter.
+    pub(crate) fn may_be_of_one_copy(self, net: &Net) -> bool {
+        let object = match self.kind {
+            // The most of one colour is not known for each copy.
+            Kind::MostTokens if self.colour.is_some() => return false,
+            Kind::MeanTokens | Kind::MostTokens => net.places.get(self.of).and_then(|p| p.object),
+            Kind::Busy | Kind::Ended | Kind::Interrupted => {
+                net.transitions.get(self.of).and_then(|t| t.object)
+            }
+            _ => return false,
+        };
+        // A shared place is one for all the copies of its object.
+        let shared = self.kind.of() == Of::Place && net.places[self.of].shared;
+        object.is_some_and(|object| {
+            (std::iter::once(object).chain(net.ancestors(object)))
+                .skip(usize::from(shared))
+                .filter_map(|o| net.objects.get(o.0 as usize))
+                .any(|o| o.count > 1 || o.count_symbol.is_some())
+        })
+    }
+
+    /// How many copies of what it is of there were in a run.
+    fn copies(self, run: &RunOutcome) -> f64 {
+        let all = &run.statistics;
+        let count = match self.kind.of() {
+            Of::Place => all.places.get(self.of).and_then(|p| Some(p.copies?.count)),
+            Of::Transition => (all.transitions.get(self.of)).and_then(|t| Some(t.copies?.count)),
+            Of::Way => None,
+        };
+        f64::from(count.unwrap_or(1))
     }
 
     /// What it is in a run; not a number if there is nothing to tell.
@@ -182,7 +229,10 @@ impl Quantity {
             };
             times.get(self.of).filter(|t| t.count > 0)
         };
-        match self.kind {
+        let value = match self.kind {
+            Kind::MostTokens if self.one_copy => {
+                return place().map_or(f64::NAN, |p| p.copies.map_or(p.max, |c| c.max) as f64);
+            }
             Kind::MeanTokens => place().map(|p| p.mean),
             Kind::MostTokens => place().map(|p| p.max as f64),
             Kind::Empty => place().map(|p| p.empty),
@@ -194,7 +244,12 @@ impl Quantity {
             Kind::ShortestTime => time().map(|t| t.least),
             Kind::LongestTime => time().map(|t| t.most),
         }
-        .unwrap_or(f64::NAN)
+        .unwrap_or(f64::NAN);
+        if self.one_copy {
+            value / self.copies(run)
+        } else {
+            value
+        }
     }
 
     /// What a run has come to by now, as a sum and the weight it is divided by for the mean: the
@@ -232,9 +287,14 @@ impl Quantity {
                 (net.token_times.get(self.of)).map_or(String::new(), |t| net.token_time_name(t))
             }
         };
-        match self.colour {
+        let name = match self.colour {
             Some(k) => format!("{name}, {}", kind_name(&net.colours, k)),
             None => name,
+        };
+        if self.one_copy {
+            format!("{name}, {}", tr("one copy"))
+        } else {
+            name
         }
     }
 }

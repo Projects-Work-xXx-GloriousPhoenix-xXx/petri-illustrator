@@ -28,6 +28,12 @@ impl App {
         self.named(arc.weight_symbol.as_ref())
     }
 
+    /// The name of `object`, with its count by its parameter: `Cashier ×n`.
+    pub(super) fn object_title(&self, object: &petri_core::PetriObject) -> String {
+        self.named(object.count_symbol.as_ref())
+            .map_or_else(|| object.label(), |name| object.label_with(name))
+    }
+
     /// The delay of `transition` by its parameter: `d = exp(t)`.
     pub(super) fn delay_parameter(&self, transition: &Transition) -> Option<String> {
         let name = self.named(transition.symbols.delay.as_ref())?;
@@ -131,6 +137,16 @@ mod tests {
         // A field with a number of its own keeps it.
         app.net.arcs[0].weight_symbol = None;
         assert_eq!(app.weight_parameter(&app.net.arcs[0]), None);
+    }
+
+    #[test]
+    fn an_object_is_called_with_the_parameter_of_its_count() {
+        let mut app = app();
+        let o = app.net.add_object("Desk", 0);
+        (app.net[o].count, app.net[o].count_symbol) = (25, Some("n".into()));
+        assert_eq!(app.object_title(&app.net[o]), "Desk ×25");
+        app.parameter_names = true;
+        assert_eq!(app.object_title(&app.net[o]), "Desk ×n");
     }
 
     #[test]

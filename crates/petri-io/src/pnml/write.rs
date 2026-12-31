@@ -241,6 +241,7 @@ impl Pages<'_> {
             if let Some(object) = page.map(|o| &net.objects[o.0 as usize])
                 && (object.template.is_some()
                     || object.count != 1
+                    || object.count_symbol.is_some()
                     || object.role.is_some()
                     || object.folded_offset.is_some()
                     || object.folded_size.is_some())
@@ -251,6 +252,10 @@ impl Pages<'_> {
                 }
                 if object.count != 1 {
                     line(4, &format!("<count>{}</count>", object.count));
+                }
+                if let Some(name) = &object.count_symbol {
+                    let name = escape(name);
+                    line(4, &format!("<countParameter>{name}</countParameter>"));
                 }
                 if !object.values.is_empty()
                     && let Ok(json) = serde_json::to_string(&object.values)

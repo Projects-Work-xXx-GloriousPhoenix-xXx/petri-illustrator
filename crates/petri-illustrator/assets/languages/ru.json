@@ -521,6 +521,7 @@
     "Places": "Позиции",
     "Of an object ×N a row is for all its copies together; the one below it is for one copy: the mean and, in brackets, the least and the most.": "Для объекта ×N строка показывает все его копии вместе, а строка под ней – одну копию: среднее, а в скобках наименьшее и наибольшее.",
     "one copy": "одна копия",
+    "Of one copy of the object ×N, on average (of the most tokens, the greatest). Without it, of all the copies together": "Для одной копии объекта ×N, в среднем (для наибольшего числа маркеров – наибольшее). Без отметки – для всех копий вместе",
     "File → Code (also in the menu of the canvas) shows the function in Rust that builds the selected Petri object with petri-core, the library of this program: its places, transitions, input and output arcs. Places it shares with other objects and the parameters are its arguments. With nothing selected it is the function of the whole net.": "Файл → Код (также в меню холста) показывает функцию на Rust, которая строит выделенный Петри-объект с помощью petri-core, библиотеки этой программы: его позиции, переходы, входные и выходные дуги. Позиции, общие с другими объектами, и параметры – её аргументы. Если ничего не выделено, это функция всей сети.",
     "Code": "Код",
     "The function in Rust that builds the selected object, or the whole net": "Функция на Rust, которая строит выделенный объект или всю сеть",

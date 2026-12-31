@@ -135,6 +135,7 @@ pub(crate) fn drawn(model: &Net, ends: bool) -> Option<(Net, Origins)> {
     net.symbols.clone_from(&model.symbols);
     for object in &mut net.objects {
         object.count = 1;
+        object.count_symbol = None;
         object.template = None;
         object.values.clear();
         object.copies.clear();

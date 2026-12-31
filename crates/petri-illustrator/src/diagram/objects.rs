@@ -331,6 +331,7 @@ pub(crate) fn duplicate_object(net: &mut Net, o: ObjectId, offset: Vec2) -> Opti
         };
         let copy = net.add_object(name, object.priority);
         net.objects[copy.0 as usize].count = object.count;
+        net.objects[copy.0 as usize].count_symbol = object.count_symbol;
         net.objects[copy.0 as usize].parent = if old == o {
             object.parent
         } else {
