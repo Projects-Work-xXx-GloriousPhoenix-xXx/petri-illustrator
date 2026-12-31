@@ -110,7 +110,8 @@ with probabilities 0.3 and 0.7.
 Model parameters are named numbers (an arrival rate, a number of machines): \
 set_model_parameter adds one, and `bind` ties a field to it, so one change of the value changes \
 the model everywhere. Bound fields: tokens of a place, the delay's mean, priority, probability \
-and channels of a transition, the weight of an arc. get_model lists them under `parameters` \
+and channels of a transition, the weight of an arc, the count of an object ×N (to compare 3 \
+cash desks with 8). get_model lists them under `parameters` \
 and each element's `bind`. Prefer them when the user's task names quantities (N clients, λ, \
 μ) or asks to try several values.
 

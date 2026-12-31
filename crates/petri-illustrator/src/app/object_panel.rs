@@ -4,6 +4,7 @@ use super::App;
 use super::pickers::{object_names, object_picker, view_label_picker};
 use crate::diagram::{Node, Selection};
 use crate::i18n::{tr, trf};
+use crate::symbols_ui::bound_field;
 use crate::tools_ui::{paint_object, paint_place};
 use crate::{diagram, properties_ui};
 use eframe::egui;
@@ -283,6 +284,7 @@ impl App {
             .collect();
         let mut reset_size = false;
         let can_draw = self.can_draw();
+        let names = self.symbol_names();
         let object = &mut self.net.objects[o.0 as usize];
         properties_ui::header(ui, tr("Petri object"), &object.name, paint_object);
         properties_ui::group(ui, "petri-object", tr("General"), |ui| {
@@ -301,13 +303,12 @@ impl App {
                 "How many of this object there are. A run has as many copies of it, each with \
                  its own tokens and random delays",
             ));
-            crate::tools_ui::number(
-                ui,
-                1.0,
-                egui::DragValue::new(&mut object.count)
-                    .speed(0.1)
-                    .range(1..=MOST_COPIES),
-            );
+            let count = &mut object.count;
+            let binding = &mut object.count_symbol;
+            bound_field(ui, "object-count", &names, binding, false, |ui| {
+                let field = egui::DragValue::new(count).speed(0.1);
+                crate::tools_ui::number(ui, 1.0, field.range(1..=MOST_COPIES));
+            });
             ui.end_row();
         });
         if object.count > 1 {

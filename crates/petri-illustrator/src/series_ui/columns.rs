@@ -3,7 +3,7 @@
 use super::{Kind, Of, Quantity, SeriesWindow};
 use crate::i18n::tr;
 use crate::token_times_ui::{pick, places, way};
-use crate::tools_ui::{dropdown, field, paint_cross, quiet_button, quiet_icon};
+use crate::tools_ui::{check, dropdown, field, paint_cross, quiet_button, quiet_icon};
 use eframe::egui;
 use petri_core::{Net, TokenTime};
 
@@ -23,6 +23,14 @@ impl SeriesWindow {
                     choose_node(ui, i, net, &mut column);
                 }
                 choose_colour(ui, i, net, &mut column);
+                if column.may_be_of_one_copy(net) {
+                    check(ui, &mut column.one_copy, tr("one copy")).on_hover_text(tr(
+                        "Of one copy of the object ×N, on average (of the most tokens, the \
+                         greatest). Without it, of all the copies together",
+                    ));
+                } else {
+                    column.one_copy = false;
+                }
                 if quiet_icon(ui, paint_cross, tr("Remove")).clicked() {
                     remove = Some(i);
                 }
@@ -149,7 +157,10 @@ pub(super) fn next_quantity(net: &Net, columns: &[Quantity]) -> Option<Quantity>
     };
     let mut all = (kinds.iter())
         .flat_map(|&kind| {
-            (kind.choices(net).into_iter()).map(move |(of, _)| Quantity { kind, of, colour })
+            (kind.choices(net).into_iter()).map(move |(of, _)| Quantity {
+                colour,
+                ..Quantity::new(kind, of)
+            })
         })
         .peekable();
     let first = all.peek().copied();

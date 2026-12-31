@@ -58,19 +58,30 @@ fn quantities(
     told: &[(&str, Kind)],
     runs: &[RunOutcome],
 ) -> Map<String, Value> {
-    let all = |colour: Option<usize>| -> Map<String, Value> {
-        let of = |&(name, kind): &(&str, Kind)| {
-            (
-                name.to_owned(),
-                estimate(Quantity { kind, of, colour }, runs),
-            )
-        };
-        told.iter().map(of).filter(|(_, v)| !v.is_null()).collect()
+    let all = |colour: Option<usize>, one_copy: bool| -> Map<String, Value> {
+        (told.iter())
+            .map(|&(name, kind)| {
+                let quantity = Quantity {
+                    kind,
+                    of,
+                    colour,
+                    one_copy,
+                };
+                (name, quantity)
+            })
+            .filter(|(_, quantity)| !one_copy || quantity.may_be_of_one_copy(net))
+            .map(|(name, quantity)| (name.to_owned(), estimate(quantity, runs)))
+            .filter(|(_, v)| !v.is_null())
+            .collect()
     };
-    let mut row = all(None);
+    let mut row = all(None, false);
+    let one = all(None, true);
+    if !one.is_empty() {
+        row.insert("one_copy".into(), Value::Object(one));
+    }
     if Quantity::new(told[0].1, of).may_be_of_a_colour(net) {
         let kinds = (0..=net.colours.len()).filter_map(|k| {
-            let row = all(Some(k));
+            let row = all(Some(k), false);
             let name = crate::mcp_tools::colours::kind_name(net, k).to_owned();
             (!row.is_empty()).then_some((name, Value::Object(row)))
         });
@@ -242,12 +253,21 @@ fn goal(net: &Net, find: &Value) -> Result<Goal, String> {
             u32::try_from(n).unwrap_or(most).clamp(least, most)
         })
     };
+    let quantity = Quantity {
+        kind: *kind,
+        of,
+        colour,
+        one_copy: find.get("one_copy").and_then(Value::as_bool) == Some(true),
+    };
+    if quantity.one_copy && !quantity.may_be_of_one_copy(net) {
+        return Err(
+            "`one_copy` of `find` is for the tokens, firings and load of an object ×N, \
+                    not for the most tokens of one colour"
+                .to_owned(),
+        );
+    }
     Ok(Goal {
-        quantity: Quantity {
-            kind: *kind,
-            of,
-            colour,
-        },
+        quantity,
         greatest,
         rounds: whole("rounds", 2, 0, 100),
         runs: whole("runs", 40, 2, 100_000),

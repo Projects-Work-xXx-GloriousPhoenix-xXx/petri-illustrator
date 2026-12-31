@@ -130,8 +130,9 @@ count as 0), Erlang (the sum of `shape` exponential phases with the mean in all)
 draws as many uniform numbers as its law needs from the engine's generator.
 
 Symbolic parameters (`Net::symbols`, `petri_core::Symbol`): named numbers of the model. A place's
-initial tokens, a transition's delay mean, priority, probability and channels, and an arc's weight
-can be bound to one by name (`Place::tokens_symbol`, `Transition::symbols`, `Arc::weight_symbol`).
+initial tokens, a transition's delay mean, priority, probability and channels, an arc's weight and
+the count of an object ×N can be bound to one by name (`Place::tokens_symbol`,
+`Transition::symbols`, `Arc::weight_symbol`, `PetriObject::count_symbol`).
 `Net::apply_symbols` writes the values into the bound fields, so the simulation, the files and
 everything else read plain fields; the editor runs it after every edit with the templates
 (`templates::derive_all`), after the instances' own values. `validate` reports a missing

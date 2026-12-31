@@ -521,6 +521,7 @@
     "Places": "库所",
     "Of an object ×N a row is for all its copies together; the one below it is for one copy: the mean and, in brackets, the least and the most.": "对于对象 ×N，一行表示其所有副本合计；其下一行表示一个副本：均值，括号中为最小值和最大值。",
     "one copy": "一个副本",
+    "Of one copy of the object ×N, on average (of the most tokens, the greatest). Without it, of all the copies together": "对象 ×N 的一个副本的平均值（最大托肯数取最大值）。不勾选时为所有副本合计",
     "File → Code (also in the menu of the canvas) shows the function in Rust that builds the selected Petri object with petri-core, the library of this program: its places, transitions, input and output arcs. Places it shares with other objects and the parameters are its arguments. With nothing selected it is the function of the whole net.": "“文件”→“代码”（画布菜单中也有）显示用本程序的库 petri-core 构建所选 Petri 对象的 Rust 函数：它的库所、变迁、输入弧和输出弧。与其他对象共享的库所和参数是它的参数。未选择任何内容时，则为整个网的函数。",
     "Code": "代码",
     "The function in Rust that builds the selected object, or the whole net": "构建所选对象或整个网的 Rust 函数",

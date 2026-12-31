@@ -47,6 +47,37 @@ fn a_series_compares_the_values_of_a_parameter() {
     }
     assert_eq!(app.document(), before);
 
+    // Of an object ×N, by a parameter; without one, a mistake is told of.
+    let plain = app.net.clone();
+    app.net.symbols.push(petri_core::Symbol {
+        name: "n".into(),
+        value: 2.0,
+    });
+    let made = json!([{ "op": "add_object", "name": "Pair", "members": ["Queue", "Serve", "Rest", "Back"], "bind": { "count": "n" } }]);
+    let r = rev(&app);
+    let args = json!({ "expected_revision": r, "operations": made });
+    call(&mut app, "edit_model", args).unwrap();
+    assert_eq!(app.net.objects[0].count, 2);
+    let model = call(&mut app, "get_model", json!({})).unwrap();
+    assert_eq!(model["objects"][0]["bind"]["count"], "n");
+    let args =
+        json!({ "parameter": "n", "values": [1, 4], "time": 300, "runs": 4, "items": ["t0"] });
+    let found = call(&mut app, "run_series", args).unwrap();
+    let of = |i: usize| {
+        let row = &found["results"][i]["transitions"][0];
+        [&row["busy"]["mean"], &row["one_copy"]["busy"]["mean"]].map(|v| v.as_f64().unwrap())
+    };
+    let ([one, same], [four, each]) = (of(0), of(1));
+    assert!(one == same && (four / 4.0 - each).abs() < 1e-3 && four > 2.0 * one);
+    let r = rev(&app);
+    let free = json!([{ "op": "update", "item": "o0", "bind": { "count": null }, "count": 1 }]);
+    let args = json!({ "expected_revision": r, "operations": free });
+    call(&mut app, "edit_model", args).unwrap();
+    let find = json!({ "extreme": "least", "quantity": "busy", "of": "t0", "one_copy": true });
+    let args = json!({ "parameter": "mean", "values": [1, 2], "time": 10, "find": find });
+    assert!(call(&mut app, "run_series", args).is_err());
+    app.net = plain;
+
     // The slower it serves, the more of the time it is busy.
     let args = json!({
         "parameters": [{ "name": "mean", "from": 1, "to": 3, "step": 1 }],

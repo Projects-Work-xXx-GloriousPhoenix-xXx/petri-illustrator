@@ -43,7 +43,7 @@ pub(super) fn apply(
         "update" => update(net, batch, op, registry, whole)?,
         "move" => move_items(net, batch, op)?,
         "remove" => remove_items(net, batch, op)?,
-        "add_object" => add_object(net, batch, op)?,
+        "add_object" => add_object(net, batch, op, &known_symbols(net, whole))?,
         "set_owner" => set_owner(net, batch, op)?,
         "crossing" => {
             let lines = crossing_lines(op)?;

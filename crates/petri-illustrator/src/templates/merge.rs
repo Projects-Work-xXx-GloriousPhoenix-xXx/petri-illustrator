@@ -404,6 +404,7 @@ pub(crate) fn take_in(net: &mut Net, objects: &[ObjectId]) -> Result<Vec<ObjectI
     }
     let object = &mut net.objects[first.0 as usize];
     object.count = count;
+    object.count_symbol = None;
     object.copies = copies;
     object.copy_symbols = symbols;
     object.name = name;

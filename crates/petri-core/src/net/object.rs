@@ -30,6 +30,9 @@ pub struct PetriObject {
     /// for all the copies. Inside another counted object, as many in each copy of that.
     #[serde(default = "one_object", skip_serializing_if = "is_one_object")]
     pub count: u32,
+    /// The symbol its count is bound to (see [`Net::apply_symbols`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count_symbol: Option<String>,
     /// The object this one lies inside; `None` at the top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ObjectId>,
@@ -91,8 +94,14 @@ impl PetriObject {
         if self.count == 1 {
             self.name.clone()
         } else {
-            format!("{} ×{}", self.name, self.count)
+            self.label_with(&self.count.to_string())
         }
+    }
+
+    /// The same with `count` for how many there are: the name of a symbol, say.
+    #[must_use]
+    pub fn label_with(&self, count: &str) -> String {
+        format!("{} ×{count}", self.name)
     }
 }
 

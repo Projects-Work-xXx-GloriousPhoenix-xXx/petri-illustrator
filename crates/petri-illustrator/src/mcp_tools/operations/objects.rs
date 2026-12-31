@@ -2,7 +2,7 @@
 
 use super::super::batch::{Batch, Item};
 use super::super::copies::link_copies;
-use super::super::fields::{at, count, integer, names, number, required, text};
+use super::super::fields::{at, bindings, count, integer, names, number, required, text};
 use super::super::index;
 use super::super::reading::unconnected_input;
 use super::{guard, owner};
@@ -13,7 +13,12 @@ use petri_core::{Net, ObjectId};
 use serde_json::Value;
 
 /// Makes a Petri object.
-pub(super) fn add_object(net: &mut Net, batch: &mut Batch, op: &Value) -> Result<(), String> {
+pub(super) fn add_object(
+    net: &mut Net,
+    batch: &mut Batch,
+    op: &Value,
+    known: &[String],
+) -> Result<(), String> {
     let mut nodes = Vec::new();
     let members = match op.get("members") {
         None => Vec::new(),
@@ -36,6 +41,9 @@ pub(super) fn add_object(net: &mut Net, batch: &mut Batch, op: &Value) -> Result
     }
     if let Some(n) = count(op)? {
         net.objects[o.0 as usize].count = n;
+    }
+    for (_, name) in bindings(op, &["count"], known)? {
+        net.objects[o.0 as usize].count_symbol = name;
     }
     if let Some(name) = text(op, "parent") {
         net.objects[o.0 as usize].parent = Some(ObjectId(index(batch.object(net, name)?)));

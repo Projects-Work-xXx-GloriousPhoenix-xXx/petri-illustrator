@@ -27,6 +27,7 @@ pub fn write_out_ends(net: &Net, most: usize) -> Option<WrittenOut> {
         pick(&mut object.copies, last(object.count));
         pick(&mut object.copy_symbols, last(object.count));
         object.count = SHOWN;
+        object.count_symbol = None;
     }
     for place in &mut small.places {
         if let Some(o) = net.counted_around(place.object).filter(|&o| many(o)) {

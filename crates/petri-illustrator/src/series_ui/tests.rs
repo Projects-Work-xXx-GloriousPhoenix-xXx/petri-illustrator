@@ -141,7 +141,10 @@ fn what_a_net_has_can_be_told_by_colour() {
     assert_eq!(app.series.problem, None);
     let results = app.series.results.as_ref().unwrap();
     let of = |kind, of, colour| {
-        let quantity = Quantity { kind, of, colour };
+        let quantity = Quantity {
+            colour,
+            ..Quantity::new(kind, of)
+        };
         assert!(quantity.exists(&results.net));
         results.estimates(quantity)[0]
     };
@@ -379,6 +382,48 @@ fn what_is_counted_keeps_whole_values() {
     assert!(results.points.iter().any(|p| p.at[1] == 0.55));
     // The third parameter has one value: one map.
     assert_eq!(results.slices(), [[0.5]]);
+}
+
+/// Work that comes every 1 on average to `n` desks, each with a line of its own copy: a desk
+/// takes 0.8 for a client and gets the next one by itself.
+#[test]
+fn the_count_of_an_object_goes_through_its_values() {
+    let mut app = app();
+    let net = &mut app.net;
+    let desk = net.add_object("Desk", 0);
+    net[petri_core::PlaceId(2)].object = Some(desk);
+    net[petri_core::TransitionId(1)].object = Some(desk);
+    net[petri_core::TransitionId(1)].symbols.delay = None;
+    net[petri_core::TransitionId(1)].delay = Delay::Exponential { mean: 0.8 };
+    net[desk].count_symbol = Some("n".into());
+    net.symbols.push(Symbol {
+        name: "n".into(),
+        value: 1.0,
+    });
+    app.series.axes = vec![Axis::of(&app.net, "n")];
+    over(&mut app, 0, [1.0, 4.0, 1.0]);
+    app.series.runs = 8;
+    app.start_series();
+    finish(&mut app);
+    assert_eq!(app.series.problem, None);
+    let results = app.series.results().unwrap();
+    let all = Quantity::new(Kind::Busy, 1);
+    let one = Quantity {
+        one_copy: true,
+        ..all
+    };
+    assert!(one.exists(&results.net) && !Quantity { of: 0, ..one }.exists(&results.net));
+    assert_eq!(one.name(&results.net), "Desk.Serve, one copy");
+    let desks = [1.0, 2.0, 3.0, 4.0];
+    for ((n, all), one) in (desks.iter())
+        .zip(results.estimates(all).iter())
+        .zip(results.estimates(one).iter())
+    {
+        assert!((all.mean - 0.8).abs() < 0.05, "{n}: {all:?}");
+        assert!((one.mean * n - all.mean).abs() < 1e-9, "{n}: {one:?}");
+    }
+    // The model keeps its own number of desks.
+    assert_eq!(app.net[desk].count, 1);
 }
 
 #[test]

@@ -65,7 +65,7 @@ pub(super) fn update(
             update_arc(net, i, op, registry, known, kinds)?;
             numbers::arc(net, batch, op, i)?;
         }
-        Item::Object(i) => update_object(net, batch, i, op, whole)?,
+        Item::Object(i) => update_object(net, batch, i, op, known, whole)?,
     }
     if let (Some(was), Some(node)) = (was, item.node()) {
         let by = node.position(net) - was;
@@ -220,6 +220,7 @@ fn update_object(
     batch: &Batch,
     i: usize,
     op: &Value,
+    known: &[String],
     whole: &Net,
 ) -> Result<(), String> {
     if let Some(name) = text(op, "name") {
@@ -230,6 +231,9 @@ fn update_object(
     }
     if let Some(n) = count(op)? {
         net.objects[i].count = n;
+    }
+    for (_, name) in bindings(op, &["count"], known)? {
+        net.objects[i].count_symbol = name;
     }
     if let Some(folded) = op.get("folded").and_then(Value::as_bool) {
         net.objects[i].collapsed = folded;

@@ -163,6 +163,31 @@ fn round_trip_keeps_probabilities_and_parameters() {
 }
 
 #[test]
+fn round_trip_keeps_the_parameter_of_a_count() {
+    let mut net = Net::new("n");
+    let (one, many) = (net.add_object("One", 0), net.add_object("Many", 0));
+    for (o, count) in [(one, 1), (many, 5)] {
+        let p = net.add_place("p", 0);
+        net[p].object = Some(o);
+        net[o].count = count;
+        net[o].count_symbol = Some(format!("n<{count}>"));
+        net.symbols.push(Symbol {
+            name: format!("n<{count}>"),
+            value: f64::from(count),
+        });
+    }
+    let text = to_pnml(&net);
+    let back = from_pnml(&text).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(back.net, net);
+    // Without the values of the parameters it starts at the count there is.
+    let start = text.find("<symbols>").unwrap();
+    let end = text.find("</symbols>").unwrap() + "</symbols>".len();
+    let back = from_pnml(&(text[..start].to_owned() + &text[end..])).unwrap();
+    assert_eq!(back.net.symbol("n<5>").unwrap().value, 5.0);
+}
+
+#[test]
 fn round_trip_keeps_the_numbers_of_tokens() {
     use petri_core::{Delay, NumberSource, Numbers, PerUnit, Symbol, TakenFirst};
     let mut net = Net::new("n");
