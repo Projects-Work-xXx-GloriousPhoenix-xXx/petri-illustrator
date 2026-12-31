@@ -37,7 +37,7 @@ impl Default for Wanted {
 }
 
 /// How a quantity is called where only its text tells which it is.
-fn title(quantity: Quantity, net: &Net) -> String {
+pub(super) fn title(quantity: Quantity, net: &Net) -> String {
     format!("{}: {}", quantity.kind.name(), quantity.name(net))
 }
 

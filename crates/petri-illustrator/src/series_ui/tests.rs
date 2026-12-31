@@ -354,12 +354,10 @@ fn the_greatest_is_looked_for_too() {
     assert_eq!(results.points[found.best].at, [0.9]);
     let busy = results.estimates(app.series.columns[0])[found.best].mean;
     assert!((busy - 0.9).abs() < 0.05, "{busy}");
-    assert!(
-        results
-            .found_text()
-            .unwrap()
-            .starts_with("The greatest is 0.")
-    );
+    // It says of what, as the chart may show another quantity.
+    let text = results.found_text().unwrap();
+    let start = "Mean firings in progress: a. The greatest is 0.";
+    assert!(text.starts_with(start), "{text}");
 }
 
 #[test]
