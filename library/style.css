@@ -433,6 +433,10 @@ figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap
 .link[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 .handle { cursor: grab; color: var(--muted); }
 .fields { display: grid; gap: 0.8rem; padding: 0.9rem; min-width: 0; }
+.fields .marks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.2rem; }
+.fields .marks > span { font-weight: 600; }
+.fields .marks .check { font-weight: 400; }
+.fields .marks input { margin: 2px 0 0; }
 .fields .chart-box { border: 0; padding: 0; }
 .form .pick { width: auto; padding-block: 0; font-size: 0.9rem; }
 .form .columns select { width: auto; max-width: 16rem; }

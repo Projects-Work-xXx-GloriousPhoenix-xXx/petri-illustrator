@@ -50,7 +50,9 @@ function studyForm(old) {
     if (b.type === "chart") {
       return `<div class="row">${fileSelect}${set("quantity", "Величина", `<select>${quantities(keyOf(quantityOf(runs, b.quantity)))}</select>`)}${
         runs.parameters.length > 1 ? set("palette", "Кольори", `<select>${optionsHtml(Object.entries(PALETTES).map(([id, p]) => [id, p.name]), b.palette || "blue")}</select>`) : ""}</div>
-        ${nameField(keyOf(quantityOf(runs, b.quantity)), "Назва величини для читача")}${caption}<small>Величину, логарифм і точку з розподілом можна вибрати просто в перегляді: з ними графік і відкриється.</small>`;
+        ${nameField(keyOf(quantityOf(runs, b.quantity)), "Назва величини для читача")}${runs.parameters.length > 1 ? "" : `<div class="marks" role="group" aria-label="Позначити на графіку"><span>Позначити</span>${
+          Object.entries(LINE_MARKS).filter(([id]) => id !== "sure" || runs.found).map(([id, title]) =>
+            `<label class="check"><input type="checkbox" data-mark="${id}"${marksOn(b).includes(id) ? " checked" : ""}>${title}</label>`).join("")}</div>`}${caption}<small>Величину, логарифм і точку з розподілом можна вибрати просто в перегляді: з ними графік і відкриється.</small>`;
     }
     return `<div class="row">${fileSelect}${set("rows", "Скільки рядків", `<input type="number" min="1" max="1000" value="${b.rows || 10}">`)}</div>
       <div class="columns">${(b.quantities || []).map((key) => `<button type="button" class="chip" data-column="${escapeHtml(key)}" title="Прибрати стовпець">${escapeHtml(quantityTitle(quantityOf(runs, key)))} ${icon(ICONS.close, "0.8rem")}</button>`).join("")}
@@ -89,7 +91,8 @@ function studyForm(old) {
 
   root.addEventListener("input", (e) => {
     const at = blockAt(e);
-    const { set: name, name: named } = e.target.dataset;
+    const { set: name, name: named, mark } = e.target.dataset;
+    if (at && mark) at.b.marks = Object.keys(LINE_MARKS).filter((id) => (id === mark ? e.target.checked : marksOn(at.b).includes(id)));
     if (at && named) {
       at.b.names = { ...at.b.names, [named]: e.target.value.trim() };
       if (!at.b.names[named]) delete at.b.names[named];

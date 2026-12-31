@@ -143,24 +143,30 @@ function mapChart(runs, q, { palette, log, picked, slice, look, name }, width, t
   return chartOf(width, height, name || quantityTitle(q), out + over);
 }
 
-function lineChart(runs, q, { picked, look, name }, width, tall) {
+function lineChart(runs, q, { picked, look, name, marks }, width, tall) {
   const looks = looksOf(runs);
   // On a line nothing covers anything, so there is room for some of the points around.
   const [from, to] = pieceOf(runs, look)?.[0].map((v, k) => v + (k ? 3 : -3) * looks[look][0]) || [-Infinity, Infinity];
   const all = runs.points.map((p, i) => ({ i, x: p.at[0] ?? 0, of: q.known[i] }))
     .filter((c) => c.of.runs && c.x >= from && c.x <= to && runs.points[c.i].areas.some((steps) => seenAt(steps, looks[look])));
   if (!all.length) return "";
-  // The least and the greatest of the points at a look are told at the right, beyond the frame.
+  // The least and the greatest of the points shown are told at the right, beyond the frame.
   const means = all.map((c) => c.of.mean);
-  const ends = looks.length > 1 && all.length > 1 ? [["макс.", Math.max(...means)], ["мін.", Math.min(...means)]] : [];
+  const [fewest, most] = [Math.min(...means), Math.max(...means)];
+  const ends = marks.includes("ends") && all.length > 1 ? [["макс.", most], ["мін.", fewest]] : [];
+  // How sure the best of these points is: one within the band may well be as good.
+  const best = marks.includes("sure") && runs.found && runs.goal && keyOf(runs.goal.quantity) === keyOf(q)
+    ? all[means.indexOf(runs.goal.greatest ? most : fewest)] : null;
+  // An error takes room only where it is drawn.
+  const errorOf = (c) => (marks.includes("error") || c === best ? c.of.error : 0);
   const wide = width > 520;
   const [L, T, R, B] = [66, 12, ends.length ? (wide ? 84 : 48) : 10, 42];
   const height = tall || Math.round(Math.min(Math.max(width * 0.55, 250), 420));
   const [x0, x1] = [Math.min(...all.map((c) => c.x)), Math.max(...all.map((c) => c.x))];
   const pad = (x1 - x0 || 1) * 0.05;
   // From nought where the values come near it; else round them, with the same room above and below.
-  const least = Math.min(...all.map((c) => c.of.mean - c.of.error));
-  const high = Math.max(...all.map((c) => c.of.mean + c.of.error));
+  const least = Math.min(...all.map((c) => c.of.mean - errorOf(c)));
+  const high = Math.max(...all.map((c) => c.of.mean + errorOf(c)));
   const fromNought = least < high * 0.35 && all.every((c) => c.of.mean >= 0);
   const room = (high - (fromNought ? 0 : least)) * 0.07 || Math.abs(high) * 0.07 || 1;
   const [low, top] = [fromNought ? 0 : least - room, high + room];
@@ -168,10 +174,8 @@ function lineChart(runs, q, { picked, look, name }, width, tall) {
   const Y = (v) => T + (1 - (v - low) / (top - low)) * (height - T - B);
   let out = "";
   const levels = roundNumbers(low, top, 6);
-  // How sure the best of these points is: one within the band may well be as good.
-  if (ends.length && runs.goal && keyOf(runs.goal.quantity) === keyOf(q)) {
-    const best = all[means.indexOf(runs.goal.greatest ? ends[0][1] : ends[1][1])].of;
-    const [over, under] = [Y(best.mean + best.error), Y(Math.max(best.mean - best.error, low))];
+  if (best) {
+    const [over, under] = [Y(best.of.mean + best.of.error), Y(Math.max(best.of.mean - best.of.error, low))];
     out += `<rect class="sure" x="${L}" y="${over}" width="${width - L - R}" height="${under - over}"/>`;
   }
   out += `<rect class="frame" x="${L}" y="${T}" width="${width - L - R}" height="${height - T - B}"/>`;
@@ -198,7 +202,7 @@ function lineChart(runs, q, { picked, look, name }, width, tall) {
   const reach = Math.max(...all.slice(1).map((c, k) => X(c.x) - X(all[k].x)), 12);
   for (const { i, x, of } of all) {
     out += `<g class="mark" data-point="${i}"><rect x="${X(x) - reach / 2}" y="${T}" width="${reach}" height="${height - T - B}" fill="transparent"/>
-      <line class="error-bar" x1="${X(x)}" x2="${X(x)}" y1="${Y(of.mean + of.error)}" y2="${Y(Math.max(of.mean - of.error, low))}"/>
+      ${marks.includes("error") ? `<line class="error-bar" x1="${X(x)}" x2="${X(x)}" y1="${Y(of.mean + of.error)}" y2="${Y(Math.max(of.mean - of.error, low))}"/>` : ""}
       <circle class="dot${i === picked ? " on" : ""}" cx="${X(x)}" cy="${Y(of.mean)}" r="${i === picked ? 6.5 : 4.5}"/></g>`;
   }
   return chartOf(width, height, name || quantityTitle(q), out);

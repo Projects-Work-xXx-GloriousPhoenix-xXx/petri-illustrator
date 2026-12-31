@@ -3,7 +3,8 @@
 // the results of the runs kept with it.
 // A study is { files: [{ name, path }], blocks: [{ type, … }] }; path is that in the bucket. Blocks:
 //   text, result   text
-//   chart          file, quantity, names, palette, log, picked (the values of a point), look (how near), caption
+//   chart          file, quantity, names, palette, log, picked (the values of a point), look (how near),
+//                  marks (what is marked on a line, see LINE_MARKS), caption
 //   table          file, quantities, names, rows, caption
 //   picture        file, caption
 // names are those the reader sees in place of the program's, by the keys of the quantities; title is
@@ -11,6 +12,9 @@
 "use strict";
 
 const BLOCKS = { text: "Текст", chart: "Графік", table: "Таблиця", picture: "Картинка", result: "Висновок" };
+// What the author may have marked on a line; the errors alone if nothing was chosen.
+const LINE_MARKS = { error: "Похибки", ends: "Мінімум і максимум", sure: "Похибка найкращої точки" };
+const marksOn = (block) => block.marks || ["error"];
 const hasStudy = (s) => Boolean(s.study?.blocks?.length || s.study?.files?.length);
 const isRuns = (file) => /\.runs$/i.test(file.name);
 
@@ -92,7 +96,7 @@ function chartBlock(block, file, runs, onChange = () => {}) {
     const told = best
       ? [`${runs.goal.greatest ? "Найбільше" : "Найменше"}: ${estimateText(now.q.known[runs.found.best])}, при ${pointText(runs, best)}.`] : [];
     if (best && runs.found.alike) told.push(`Через похибку від неї не відрізнити інших точок останнього уточнення: ${runs.found.alike}.`);
-    if (best && nearest && runs.parameters.length === 1) told.push(`Смуга – похибка ${runs.goal.greatest ? "найбільшої" : "найменшої"} точки на графіку.`);
+    if (best && !map && marksOn(block).includes("sure")) told.push(`Смуга – похибка ${runs.goal.greatest ? "найбільшої" : "найменшої"} точки на графіку.`);
     if (nearest) {
       const steps = looksOf(runs)[now.look];
       told.push(`Крок на графіку: ${runs.parameters.slice(0, 2).map((name, k) => `${name} ${valueText(steps[k], steps[k])}`).join(", ")}.`);
@@ -103,7 +107,7 @@ function chartBlock(block, file, runs, onChange = () => {}) {
     root.querySelector(".found").textContent = told.join(" ");
     // Before the chart, which has the height it leaves.
     drawSpread();
-    plot.innerHTML = (map ? mapChart : lineChart)(runs, now.q, { ...now, name: nameIn(block, now.q) }, plot.clientWidth, room(plot));
+    plot.innerHTML = (map ? mapChart : lineChart)(runs, now.q, { ...now, name: nameIn(block, now.q), marks: marksOn(block) }, plot.clientWidth, room(plot));
   };
   const changed = () => {
     draw();
