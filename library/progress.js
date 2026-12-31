@@ -14,9 +14,13 @@ function loadPlan() {
 const placesOf = (t) => (t.section === "exam" ? t.tickets : t.section === "labs" ? labPlaces(t).map((p) => p.join("."))
   : t.level && t.number ? [`${t.level}${t.number}`] : []);
 
-// The coursework lies in a row for each level, the easy one first; the rest in one row.
+// The coursework lies in a row for each level, the easy one first; the exam's tickets by ten.
 const LEVELS = ["D", "B", "A"];
-const rowOf = (section, mark) => (section.id === "coursework" ? LEVELS.indexOf(mark[0]) : 0);
+const rowOf = {
+  labs: () => 0,
+  coursework: (mark) => LEVELS.indexOf(mark[0]),
+  exam: (mark) => Math.ceil(parseInt(mark, 10) / 10),
+};
 const byMark = (a, b) => a.mark.localeCompare(b.mark, "en", { numeric: true });
 
 // The cells of a section: the plan's places, and those of tasks the plan does not tell of.
@@ -65,7 +69,7 @@ async function showProgress() {
     const done = cells.filter((c) => c.task).length;
     const rows = new Map();
     for (const c of cells) {
-      const row = rowOf(section, c.mark);
+      const row = rowOf[section.id](c.mark);
       rows.set(row, (rows.get(row) || "") + tileHtml(c, all.push(c) - 1));
     }
     return `<section class="plan-part" id="plan-${section.id}">

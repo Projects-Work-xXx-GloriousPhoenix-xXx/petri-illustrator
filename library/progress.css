@@ -10,10 +10,10 @@
 .done-of b { color: var(--text); font-size: 2.4rem; font-weight: 600; line-height: 1.15; }
 .share { display: block; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
 .share i { display: block; height: 100%; background: var(--accent); }
-.rows { display: grid; gap: 0.5rem; align-content: center; }
-.tiles { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+.rows { display: grid; gap: 0.7rem; align-content: center; }
+.tiles { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .tile {
-  width: 2.5rem; aspect-ratio: 1; padding: 0; display: grid; place-items: center; font: inherit; font-size: 0.84rem;
+  width: 2.75rem; aspect-ratio: 1; padding: 0; display: grid; place-items: center; font: inherit; font-size: 0.92rem;
   font-variant-numeric: tabular-nums; text-decoration: none; cursor: default;
   color: var(--muted); background: var(--raised); border: 1px solid transparent; border-radius: 6px;
 }
@@ -37,9 +37,4 @@ a.tile.done:hover { filter: brightness(1.12); }
   .plan-part { grid-template-columns: 1fr; padding: 1.1rem; }
   .tiles { gap: 0.35rem; }
   .told { padding: 0.6rem 1.1rem; }
-}
-/* The longest row, 34 places of the exam, fits in one line; the tiles of all rows are as wide. */
-@media (min-width: 85em) {
-  .tiles { display: grid; grid-template-columns: repeat(34, minmax(0, 2.5rem)); }
-  .tiles .tile { width: auto; }
 }
