@@ -288,7 +288,7 @@ async function showEditor(id, part) {
       <label>Умова<textarea name="condition" rows="8" required></textarea>
         <small>Markdown: **жирний**, списки з «-», таблиці з «|». Абзаци розділяє порожній рядок.</small></label>
       <div class="glyph-form"><label>Значок<textarea name="glyph" rows="5" spellcheck="false" placeholder="line 4,22 22,22 38,10&#10;dot 4,22 38,10"></textarea>
-        <small>Силует схеми в квадраті 64 на 64. Кожен рядок – фігура й точки: line – лінія, dot і big – малі та великі позиції, run – шлях маркера (без нього маркери йдуть лініями).</small></label>
+        <small>Силует схеми в квадраті 64 на 64. Кожен рядок – фігура й точки: line – лінія, dot і big – малі та великі позиції, run – шлях маркера (без нього маркери йдуть лініями). У run можна вказати секунди: «run 4,22@0 22,22@1 22,22@3» – дійшов за секунду і дві чекає.</small></label>
         <span class="glyph-shown" id="glyph-shown"></span></div>
       </div>
       <div id="solutions-form"></div>

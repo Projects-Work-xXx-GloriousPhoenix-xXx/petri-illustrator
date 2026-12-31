@@ -187,6 +187,13 @@ a.card-title:focus-visible::after { outline: 2px solid var(--accent); outline-of
 .glyph:hover .runner, .glyph-shown .runner { animation: run 2.6s linear infinite; }
 .drawn .glyph .runner { animation: run 4.5s linear infinite; }
 .about .glyph:not(:hover) .runner { animation: run 2.6s linear 2; }
+/* A drawing with seconds: how far each token is and whether it is seen, by its own easings. */
+.timed:hover .runner, .glyph-shown .timed .runner, .drawn .timed .runner, .about .timed:not(:hover) .runner {
+  animation: go var(--cycle) var(--go, linear) infinite, show var(--cycle) var(--show, linear(1, 1)) infinite;
+}
+.about .timed:not(:hover) .runner { animation-iteration-count: 2; }
+@keyframes go { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+@keyframes show { from { opacity: 0; } to { opacity: 1; } }
 @keyframes run {
   from { offset-distance: 0%; opacity: 1; }
   99% { opacity: 1; }

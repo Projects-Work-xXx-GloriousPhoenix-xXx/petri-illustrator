@@ -4,35 +4,62 @@
 // A glyph is text, drawn in a square of 64 by 64, a figure on each line:
 //   line 4,22 22,22 38,10   a line through these points
 //   run 4,22 22,22          the way of a token when pointed at; without any, the lines are the ways
+//   run 4,22@0.5 22,22@2    the same with the seconds at which it is there: it is seen from the first
+//                           to the last, waits where a point is told twice, and all begin again
+//                           together after the latest second of the drawing
 //   dot 4,22 22,22          places at these points
 //   big 32,32               the same, larger
 // Only numbers get into the drawing, whatever the text is.
 const FIGURES = ["line", "run", "dot", "big"];
+const MOST_SECONDS = 60;
+const wayOf = (points) => `M${points.map((p) => p.join(" ")).join("L")}`;
 function readGlyph(text) {
   const glyph = { line: [], run: [], dot: [], big: [] };
   for (const row of String(text || "").split("\n").map((r) => r.trim()).filter(Boolean)) {
     const [kind, ...points] = row.split(/\s+/);
-    const read = points.map((p) => p.split(",").map(Number));
+    const [places, times] = [points.map((p) => p.split("@")[0]), points.map((p) => p.split("@")[1])];
+    const read = places.map((p) => p.split(",").map(Number));
     const least = kind === "line" || kind === "run" ? 2 : 1;
     if (!FIGURES.includes(kind) || read.length < least ||
-      !points.every((p) => /^\d+(\.\d+)?,\d+(\.\d+)?$/.test(p)) || read.flat().some((n) => n > 64)) {
+      !places.every((p) => /^\d+(\.\d+)?,\d+(\.\d+)?$/.test(p)) || read.flat().some((n) => n > 64)) {
       throw new Error(`Значок: рядок «${row}» має бути як «line 4,22 38,10» або «dot 4,22», числа від 0 до 64`);
     }
-    if (least === 2) glyph[kind].push(`M${read.map((p) => p.join(" ")).join("L")}`);
+    if (times.some((t) => t !== undefined)) {
+      const told = times.filter((t) => t !== undefined);
+      if (kind !== "run" || times[0] === undefined || times.at(-1) === undefined ||
+        !points.every((p) => /^[^@]+(@\d+(\.\d+)?)?$/.test(p)) || told.some((t, i) => t > MOST_SECONDS || (i && Number(t) < Number(told[i - 1])))) {
+        throw new Error(`Значок: у рядку «${row}» час потрібен у першій і останній точках, від 0 до ${MOST_SECONDS} с, і не має йти назад`);
+      }
+    }
+    if (kind === "run") glyph.run.push({ points: read, times: times.map((t) => (t === undefined ? null : Number(t))) });
+    else if (kind === "line") glyph.line.push(wayOf(read));
     else glyph[kind].push(...read);
   }
   return glyph;
 }
 
+// How far along its way a token is and whether it is seen, as easings of the whole time.
+function timing({ points, times }, cycle) {
+  if (times[0] === null) return "";
+  let length = 0;
+  const far = points.map((p, i) => (length += i ? Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) : 0));
+  const at = (t) => `${Number(((t / cycle) * 100).toFixed(3))}%`;
+  const stops = points.flatMap((_, i) => (times[i] === null ? [] : [`${Number((length ? far[i] / length : 0).toFixed(4))} ${at(times[i])}`]));
+  const [from, to] = [at(times[0]), at(times.at(-1))];
+  return `;--go:linear(0 0%,${stops.join()},1 100%);--show:linear(${from === "0%" ? "" : `0 0%,0 ${from},`}1 ${from},1 ${to}${to === "100%" ? "" : `,0 ${to},0 100%`})`;
+}
+
 function glyphHtml(text) {
   let glyph;
   try { glyph = readGlyph(text); } catch { return ""; }
-  const ways = glyph.run.length ? glyph.run : glyph.line;
   if (!glyph.line.length) return "";
+  const ways = glyph.run.length ? glyph.run.map((run) => [wayOf(run.points), run]) : glyph.line.map((way) => [way]);
+  const cycle = Math.max(0, ...glyph.run.map((run) => run.times.at(-1)));
   const dots = (list, r) => list.map(([x, y]) => `<circle class="place" cx="${x}" cy="${y}" r="${r}"/>`).join("");
-  return `<svg class="glyph" viewBox="0 0 64 64" aria-hidden="true"><path d="${glyph.line.join("")}"/>${
-    ways.map((way) => `<circle class="runner" r="3" style="offset-path:path('${way}')"/>`).join("")}${
-    dots(glyph.dot, 3.6)}${dots(glyph.big, 6)}</svg>`;
+  // A token waits in its place, so it is drawn over it.
+  return `<svg class="glyph${cycle ? " timed" : ""}" viewBox="0 0 64 64" aria-hidden="true"${cycle ? ` style="--cycle:${cycle}s"` : ""}><path d="${glyph.line.join("")}"/>${
+    dots(glyph.dot, 3.6)}${dots(glyph.big, 6)}${
+    ways.map(([way, run]) => `<circle class="runner" r="2" style="offset-path:path('${way}')${cycle && run ? timing(run, cycle) : ""}"/>`).join("")}</svg>`;
 }
 
 // Hearts: one a browser for each task. Which are given is remembered here, how many there are in
