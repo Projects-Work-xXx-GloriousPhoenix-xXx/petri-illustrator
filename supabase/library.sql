@@ -117,6 +117,8 @@ create table if not exists public.library_templates (
     and length(file::text) <= 2000000),
   -- SVG, shown by the site; the program draws its own.
   picture text not null default '' check (length(picture) <= 2000000),
+  -- A small drawing of the net, as of a task: see library/glyph.js.
+  glyph text not null default '' check (length(glyph) <= 2000),
   created_at timestamptz not null default now()
 );
 
