@@ -92,6 +92,7 @@ function chartBlock(block, file, runs, onChange = () => {}) {
     const told = best
       ? [`${runs.goal.greatest ? "Найбільше" : "Найменше"}: ${estimateText(now.q.known[runs.found.best])}, при ${pointText(runs, best)}.`] : [];
     if (best && runs.found.alike) told.push(`Через похибку від неї не відрізнити інших точок останнього уточнення: ${runs.found.alike}.`);
+    if (best && nearest && runs.parameters.length === 1) told.push(`Смуга – похибка ${runs.goal.greatest ? "найбільшої" : "найменшої"} точки на графіку.`);
     if (nearest) {
       const steps = looksOf(runs)[now.look];
       told.push(`Крок на графіку: ${runs.parameters.slice(0, 2).map((name, k) => `${name} ${valueText(steps[k], steps[k])}`).join(", ")}.`);
