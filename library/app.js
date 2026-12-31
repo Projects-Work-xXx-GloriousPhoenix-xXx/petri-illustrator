@@ -54,8 +54,9 @@ function inline(text) {
 
 function markdown(source) {
   const out = [];
-  for (const block of String(source || "").trim().split(/\n\s*\n/)) {
-    const lines = block.split("\n");
+  // A heading ends at its line, with or without an empty one after it.
+  for (const block of String(source || "").trim().replace(/^(#{1,6}\s.*)$/gm, "$1\n").split(/\n\s*\n/)) {
+    const lines = block.trim().split("\n");
     if (/^#{1,6}\s/.test(lines[0])) {
       const level = Math.min(lines[0].match(/^#+/)[0].length + 1, 6);
       out.push(`<h${level}>${inline(lines[0].replace(/^#+\s*/, ""))}</h${level}>`);
@@ -261,26 +262,19 @@ async function showTask(id, chosen, part) {
   const at = Math.min(Math.max(Number(chosen) || 1, 1), t.solutions.length) - 1;
   const solution = t.solutions[at];
   const tabs = several(t) ? `
-      <nav class="segments" aria-label="Розв'язки">${t.solutions.map((s, i) =>
+      <nav class="segments solutions-of" aria-label="Розв'язки">${t.solutions.map((s, i) =>
         `<a${i === at ? ` aria-current="page"` : ""} href="#/${encodeURIComponent(id)}/${i + 1}">${escapeHtml(s.name || `Розв'язок ${i + 1}`)}</a>`).join("")}</nav>` : "";
   showSections(section, all);
   const address = `#/${encodeURIComponent(id)}/${at + 1}`;
   const study = part === "study" && solution && hasStudy(solution);
   const parts = solution && hasStudy(solution) ? `
-      <nav class="segments" aria-label="Частини розв'язку"><a href="${address}"${study ? "" : ` aria-current="page"`}>Модель</a><a href="${address}/study"${study ? ` aria-current="page"` : ""}>Дослідження</a></nav>` : "";
-  if (study) {
-    view.className = "study-page";
+      <nav class="segments parts-of" aria-label="Частини розв'язку"><a href="${address}">Модель</a><a href="${address}/study">Дослідження</a></nav>` : "";
+  // The other part of the same solution comes under the same head.
+  const of = `${id}/${at}`;
+  let about = view.querySelector(".about");
+  if (about?.dataset.of !== of) {
+    view.className = "task";
     view.innerHTML = `
-      <p class="crumbs"><a class="link back" href="${address}">До моделі</a>
-        ${session.get() ? `<a class="link" href="#/edit/${encodeURIComponent(id)}/${at + 1}">Змінити</a>` : ""}</p>
-      ${markHtml(t)}<h1>${escapeHtml(t.title)}</h1>
-      ${several(t) ? `<p class="muted">${escapeHtml(solution.name || `Розв'язок ${at + 1}`)}</p>` : ""}
-      ${parts}<div class="study"></div>`;
-    showStudy(view.querySelector(".study"), solution.study);
-    return;
-  }
-  view.className = "task";
-  view.innerHTML = `
     <div class="about">
       <p class="crumbs"><a class="link back" href="${listAddress(section.id, left[section.id].asked)}">${escapeHtml(section.title)}</a>
         ${session.get() ? `<a class="link" href="#/edit/${encodeURIComponent(id)}${chosen && several(t) ? `/${at + 1}` : ""}">Змінити</a>` : ""}</p>
@@ -292,21 +286,41 @@ async function showTask(id, chosen, part) {
         ${heartHtml(t)}
       </div>${glyphHtml(t.glyph)}</div>
       ${tabs}${parts}
-      <section><h2>Умова</h2>${markdown(t.condition)}</section>
-    </div>
-    ${solution ? `${canvasHtml(t, solution)}<div class="rest">${solutionHtml(solution)}</div>` : ""}`;
-  if (solution) startCanvas(t, solution);
-  showHearts();
+      <div class="words-of"></div>
+    </div>`;
+    about = view.querySelector(".about");
+    about.dataset.of = of;
+    showHearts();
+  }
+  about.querySelectorAll(".parts-of a").forEach((a, i) => (i === Number(study) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  about.querySelectorAll(".solutions-of a").forEach((a, i) => { a.hash = `/${encodeURIComponent(id)}/${i + 1}${study && hasStudy(t.solutions[i]) ? "/study" : ""}`; });
+  while (about.nextSibling) about.nextSibling.remove();
+  const words = about.querySelector(".words-of");
+  if (study) {
+    const pane = document.createElement("section");
+    pane.className = "canvas charts";
+    pane.setAttribute("aria-label", "Дослідження");
+    about.after(pane);
+    words.className = "words-of study";
+    showStudy(words, pane, solution.study);
+    return;
+  }
+  words.className = "words-of";
+  words.innerHTML = `<section><h2>Умова</h2>${markdown(t.condition)}</section>`;
+  if (!solution) return;
+  about.insertAdjacentHTML("afterend", `${canvasHtml(t, solution)}<div class="rest">${solutionHtml(solution)}</div>`);
+  startCanvas(t, solution);
 }
 
 let page = "";
+let pagePart;
 let beforeLogin = "#";
 async function route() {
   const [id, more, part] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const section = SECTIONS.find((s) => s.id === id);
   // Another solution of the same task: the page stays where it is.
-  const same = id === page && more && id !== "templates" && !section && part !== "study" && !view.matches(".study-page");
-  page = id;
+  const same = id === page && more && id !== "templates" && !section && part === pagePart;
+  [page, pagePart] = [id, part];
   if (id !== "login") beforeLogin = location.hash || "#";
   leaveCanvas();
   if (["login", "new", "edit", "new-template"].includes(id)) {

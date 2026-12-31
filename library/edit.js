@@ -90,7 +90,7 @@ function solutionForm(old, onAbout) {
     const row = document.createElement("div");
     row.className = "answer";
     row.innerHTML = input("question", "Що визначити", a.question) + input("answer", "Результат", a.answer) +
-      input("check", "Перевірка", a.check) + `<button type="button" class="theme" aria-label="Прибрати рядок">×</button>`;
+      input("check", "Перевірка", a.check) + `<button type="button" class="theme" aria-label="Прибрати рядок">${icon(ICONS.close, "1rem")}</button>`;
     row.querySelector("button").addEventListener("click", () => row.remove());
     answers.append(row);
   };

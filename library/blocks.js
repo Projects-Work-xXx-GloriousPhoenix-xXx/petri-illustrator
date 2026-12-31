@@ -40,7 +40,8 @@ function studyForm(old) {
     const file = own.find((f) => f.name === b.file);
     const fileSelect = set("file", b.type === "picture" ? "Картинка" : "Прогони",
       `<select>${file ? "" : `<option value="">Виберіть файл</option>`}${optionsHtml(own.map((f) => [f.name, f.name]), b.file)}</select>`);
-    const caption = set("caption", "Підпис", `<input value="${escapeHtml(b.caption || "")}">`);
+    const caption = `<div class="row">${set("title", "Назва кнопки", `<input value="${escapeHtml(b.title || "")}" placeholder="${BLOCKS[b.type]}">`)}${
+      set("caption", "Підпис", `<input value="${escapeHtml(b.caption || "")}">`)}</div>`;
     const runs = known.get(file);
     if (b.type === "picture" || !runs) return `<div class="row">${fileSelect}</div>${caption}`;
     const all = Object.keys(KINDS).map((kind) => [KINDS[kind][0], runs.quantities.filter((q) => q.kind === kind)]).filter(([, list]) => list.length);
@@ -49,10 +50,12 @@ function studyForm(old) {
     if (b.type === "chart") {
       return `<div class="row">${fileSelect}${set("quantity", "Величина", `<select>${quantities(keyOf(quantityOf(runs, b.quantity)))}</select>`)}${
         runs.parameters.length > 1 ? set("palette", "Кольори", `<select>${optionsHtml(Object.entries(PALETTES).map(([id, p]) => [id, p.name]), b.palette || "blue")}</select>`) : ""}</div>
-        ${nameField(keyOf(quantityOf(runs, b.quantity)), "Назва величини для читача")}${caption}<small>Величину, логарифм і точку з розподілом можна вибрати просто в перегляді: з ними графік і відкриється.</small>`;
+        ${nameField(keyOf(quantityOf(runs, b.quantity)), "Назва величини для читача")}${runs.parameters.length > 1 ? "" : `<div class="marks" role="group" aria-label="Позначити на графіку"><span>Позначити</span>${
+          Object.entries(LINE_MARKS).filter(([id]) => id !== "sure" || runs.found).map(([id, title]) =>
+            `<label class="check"><input type="checkbox" data-mark="${id}"${marksOn(b).includes(id) ? " checked" : ""}>${title}</label>`).join("")}</div>`}${caption}<small>Величину, логарифм і точку з розподілом можна вибрати просто в перегляді: з ними графік і відкриється.</small>`;
     }
     return `<div class="row">${fileSelect}${set("rows", "Скільки рядків", `<input type="number" min="1" max="1000" value="${b.rows || 10}">`)}</div>
-      <div class="columns">${(b.quantities || []).map((key) => `<button type="button" class="chip" data-column="${escapeHtml(key)}" title="Прибрати стовпець">${escapeHtml(quantityTitle(quantityOf(runs, key)))} ×</button>`).join("")}
+      <div class="columns">${(b.quantities || []).map((key) => `<button type="button" class="chip" data-column="${escapeHtml(key)}" title="Прибрати стовпець">${escapeHtml(quantityTitle(quantityOf(runs, key)))} ${icon(ICONS.close, "0.8rem")}</button>`).join("")}
         <select data-set="column" aria-label="Додати стовпець"><option value="">＋ Стовпець</option>${quantities()}</select></div>
       ${b.quantities?.length ? `<div class="row">${b.quantities.map((key, i) => nameField(key, `Назва стовпця ${i + 1}`)).join("")}</div>` : ""}
       <small>Рядки впорядковано за першим стовпцем, від більшого.</small>${caption}`;
@@ -63,16 +66,16 @@ function studyForm(old) {
     part("study-files").innerHTML = files.map((f, i) => {
       const runs = known.get(f);
       return `<span class="file">${escapeHtml(f.name)}${runs ? ` <small>${runs.parameters.length ? `${escapeHtml(runs.parameters.join(", "))}: ${runs.points.length}` : "без параметрів"}</small>` : ""}
-        <button type="button" class="quiet danger" data-drop="${i}" aria-label="Прибрати ${escapeHtml(f.name)}">✕</button></span>`;
+        <button type="button" class="quiet danger" data-drop="${i}" aria-label="Прибрати ${escapeHtml(f.name)}">${icon(ICONS.close, "1rem")}</button></span>`;
     }).join("");
     part("blocks").replaceChildren(...blocks.map((b, i) => {
       const card = document.createElement("div");
       card.className = "block";
       card.innerHTML = `<div class="block-head"><span class="handle" draggable="true" title="Перетягніть, щоб переставити" aria-hidden="true">⠿</span><strong>${BLOCKS[b.type]}</strong>
         <span class="block-buttons"><button type="button" class="link" data-do="view" aria-pressed="${open.has(b)}">Перегляд</button>
-          <button type="button" class="icon" data-do="up" aria-label="Вище" title="Вище"${i ? "" : " disabled"}>↑</button>
-          <button type="button" class="icon" data-do="down" aria-label="Нижче" title="Нижче"${i < blocks.length - 1 ? "" : " disabled"}>↓</button>
-          <button type="button" class="icon danger" data-do="remove" aria-label="Прибрати блок" title="Прибрати блок">✕</button></span></div><div class="fields"></div>`;
+          <button type="button" class="icon" data-do="up" aria-label="Вище" title="Вище"${i ? "" : " disabled"}>${icon(ICONS.up, "1rem")}</button>
+          <button type="button" class="icon" data-do="down" aria-label="Нижче" title="Нижче"${i < blocks.length - 1 ? "" : " disabled"}>${icon(ICONS.down, "1rem")}</button>
+          <button type="button" class="icon danger" data-do="remove" aria-label="Прибрати блок" title="Прибрати блок">${icon(ICONS.close, "1rem")}</button></span></div><div class="fields"></div>`;
       const fields = card.querySelector(".fields");
       if (open.has(b)) fields.append(blockHtml(b, files, (now) => Object.assign(b, now)));
       else fields.innerHTML = fieldsHtml(b);
@@ -88,7 +91,8 @@ function studyForm(old) {
 
   root.addEventListener("input", (e) => {
     const at = blockAt(e);
-    const { set: name, name: named } = e.target.dataset;
+    const { set: name, name: named, mark } = e.target.dataset;
+    if (at && mark) at.b.marks = Object.keys(LINE_MARKS).filter((id) => (id === mark ? e.target.checked : marksOn(at.b).includes(id)));
     if (at && named) {
       at.b.names = { ...at.b.names, [named]: e.target.value.trim() };
       if (!at.b.names[named]) delete at.b.names[named];
@@ -102,7 +106,7 @@ function studyForm(old) {
       if (name === "quantity") draw();
       if (name === "file") {
         // The quantities and the points are of the other runs.
-        for (const key of ["quantity", "quantities", "names", "picked"]) delete at.b[key];
+        for (const key of ["quantity", "quantities", "names", "picked", "look"]) delete at.b[key];
         draw();
       }
     }

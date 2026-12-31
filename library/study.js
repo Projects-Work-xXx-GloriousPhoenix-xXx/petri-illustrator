@@ -1,14 +1,20 @@
-// The study of a solution (#/<id>/1/study): blocks of text, charts, tables and pictures. The charts
-// are drawn from the results of the runs kept with it.
+// The study of a solution (#/<id>/1/study): its words stand where those of the model do, and in the
+// place of the drawing are its charts, tables and pictures, one at a time. The charts are drawn from
+// the results of the runs kept with it.
 // A study is { files: [{ name, path }], blocks: [{ type, … }] }; path is that in the bucket. Blocks:
 //   text, result   text
-//   chart          file, quantity, names, palette, log, picked (the values of a point), caption
+//   chart          file, quantity, names, palette, log, picked (the values of a point), look (how near),
+//                  marks (what is marked on a line, see LINE_MARKS), caption
 //   table          file, quantities, names, rows, caption
-// names are those the reader sees in place of the program's, by the keys of the quantities.
 //   picture        file, caption
+// names are those the reader sees in place of the program's, by the keys of the quantities; title is
+// that of the button which shows a chart, a table or a picture.
 "use strict";
 
 const BLOCKS = { text: "Текст", chart: "Графік", table: "Таблиця", picture: "Картинка", result: "Висновок" };
+// What the author may have marked on a line; the errors alone if nothing was chosen.
+const LINE_MARKS = { error: "Похибки", ends: "Мінімум і максимум", sure: "Похибка найкращої точки" };
+const marksOn = (block) => block.marks || ["error"];
 const hasStudy = (s) => Boolean(s.study?.blocks?.length || s.study?.files?.length);
 const isRuns = (file) => /\.runs$/i.test(file.name);
 
@@ -46,17 +52,21 @@ function chartBlock(block, file, runs, onChange = () => {}) {
   const pointAt = (at) => (at ? runs.points.findIndex((p) => p.at.every((v, i) => v === at[i])) : -1);
   const now = {
     q: quantityOf(runs, block.quantity), palette: block.palette || "blue", log: Boolean(block.log),
-    picked: pointAt(block.picked), near: null,
+    picked: pointAt(block.picked), look: 0,
   };
   now.slice = sliceOf(runs.points[now.picked] || runs.points[runs.found?.best] || runs.points[0]);
-  const near = map && nearTheBest(runs);
+  // How many times the runs went nearer to the best point.
+  const nearest = runs.found ? looksOf(runs).length - 1 : 0;
+  now.look = Math.min(Math.max(Number(block.look) || 0, 0), nearest);
   root.innerHTML = `
     <div class="chart-bar"><select class="pick" data-is="quantity" aria-label="Величина">${
       optionsHtml(choicesOf(runs, keyOf(now.q)).map((q) => [keyOf(q), nameIn(block, q) || quantityTitle(q)]), keyOf(now.q))}</select>
       ${map && slices.length > 1 ? `<select class="pick" data-is="slice" aria-label="Значення третього параметра">${
         optionsHtml(slices.map((p) => [sliceOf(p), pointText({ parameters: runs.parameters.slice(2) }, { at: p.at.slice(2) })]), now.slice)}</select>` : ""}
       ${map ? `<button type="button" class="chip" data-do="log" aria-pressed="${now.log}" title="Коли кілька значень значно більші за решту">Логарифм</button>` : ""}
-      ${near ? `<button type="button" class="chip" data-do="near" aria-pressed="false">Біля найкращої</button>` : ""}</div>
+      ${nearest ? `<div class="zoom looks" role="group" aria-label="Уточнення">
+        <button type="button" data-do="wider" aria-label="Ширше" title="Ширше">−</button><output></output>
+        <button type="button" data-do="nearer" aria-label="Ближче до найкращої точки" title="Ближче до найкращої точки">+</button></div>` : ""}</div>
     <div class="pair"><div class="plot"></div><div class="spread" aria-live="polite"></div></div>
     <p class="found"></p>
     <figcaption><span>${inline(block.caption || "")}</span>
@@ -65,27 +75,43 @@ function chartBlock(block, file, runs, onChange = () => {}) {
   root.about = (i) => `<strong>${escapeHtml(pointText(runs, runs.points[i]))}</strong><br>${estimateText(now.q.known[i])}<br><small>Прогонів: ${runs.points[i].count}</small>`;
   const plot = root.querySelector(".plot");
   const spread = root.querySelector(".spread");
-  const draw = () => {
+  // Beside the words the charts share the height of the window.
+  const room = (part) => (root.closest(".charts") ? part.clientHeight : 0);
+  const drawSpread = () => {
     spread.hidden = !isTime(now.q);
-    if (!plot.clientWidth) return;
-    plot.innerHTML = (map ? mapChart : lineChart)(runs, now.q, { ...now, name: nameIn(block, now.q) }, plot.clientWidth);
-    const best = runs.found && runs.goal && keyOf(runs.goal.quantity) === keyOf(now.q) && runs.points[runs.found.best];
-    root.querySelector(".found").textContent = best
-      ? `${runs.goal.greatest ? "Найбільше" : "Найменше"}: ${estimateText(now.q.known[runs.found.best])}, при ${pointText(runs, best)}.` : "";
     const point = runs.points[now.picked];
     const times = isTime(now.q) && point?.times[now.q.colour === null ? 0 : now.q.colour + 1]?.[now.q.of];
     if (!times || !times.values.length) {
       spread.innerHTML = `<p class="muted">Натисніть точку, щоб побачити розподіл часу в ній.</p>`;
       return;
     }
-    spread.innerHTML = `<p><strong>Розподіл часу</strong><br><span class="muted">${escapeHtml(pointText(runs, point))}</span></p><div class="bars"></div>
+    spread.innerHTML = `<button type="button" class="icon shut" data-do="shut" title="Сховати розподіл" aria-label="Сховати розподіл">${icon(ICONS.close, "1rem")}</button><p><strong>Розподіл часу</strong><br><span class="muted">${escapeHtml(pointText(runs, point))}</span></p><div class="bars"></div>
       <p class="muted">Маркерів: ${times.count.toLocaleString("uk")}, відхилення ${shortNumber(times.deviation)}, від ${shortNumber(times.least)} до ${shortNumber(times.most)}</p>`;
     const bars = spread.querySelector(".bars");
-    bars.innerHTML = histogram(times, bars.clientWidth);
+    bars.innerHTML = histogram(times, bars.clientWidth, room(bars));
+  };
+  const draw = () => {
+    if (!plot.clientWidth) return;
+    const best = runs.found && runs.goal && keyOf(runs.goal.quantity) === keyOf(now.q) && runs.points[runs.found.best];
+    const told = best
+      ? [`${runs.goal.greatest ? "Найбільше" : "Найменше"}: ${estimateText(now.q.known[runs.found.best])}, при ${pointText(runs, best)}.`] : [];
+    if (best && runs.found.alike) told.push(`Через похибку від неї не відрізнити інших точок останнього уточнення: ${runs.found.alike}.`);
+    if (best && !map && marksOn(block).includes("sure")) told.push(`Смуга – похибка ${runs.goal.greatest ? "найбільшої" : "найменшої"} точки на графіку.`);
+    if (nearest) {
+      const steps = looksOf(runs)[now.look];
+      told.push(`Крок на графіку: ${runs.parameters.slice(0, 2).map((name, k) => `${name} ${valueText(steps[k], steps[k])}`).join(", ")}.`);
+      root.querySelector(".looks output").textContent = now.look ? `Уточнення ${now.look} з ${nearest}` : `Уточнень: ${nearest}`;
+      root.querySelector("[data-do=wider]").disabled = now.look === 0;
+      root.querySelector("[data-do=nearer]").disabled = now.look === nearest;
+    }
+    root.querySelector(".found").textContent = told.join(" ");
+    // Before the chart, which has the height it leaves.
+    drawSpread();
+    plot.innerHTML = (map ? mapChart : lineChart)(runs, now.q, { ...now, name: nameIn(block, now.q), marks: marksOn(block) }, plot.clientWidth, room(plot));
   };
   const changed = () => {
     draw();
-    onChange({ quantity: keyOf(now.q), log: now.log, picked: runs.points[now.picked]?.at || null });
+    onChange({ quantity: keyOf(now.q), log: now.log, look: now.look, picked: runs.points[now.picked]?.at || null });
   };
   root.addEventListener("change", (e) => {
     if (e.target.dataset.is === "quantity") now.q = quantityOf(runs, e.target.value);
@@ -95,18 +121,26 @@ function chartBlock(block, file, runs, onChange = () => {}) {
   });
   root.addEventListener("click", (e) => {
     const mark = e.target.closest(".plot .mark");
-    const what = e.target.dataset.do;
-    if (mark) now.picked = Number(mark.dataset.point);
+    const what = e.target.closest("[data-do]")?.dataset.do;
+    // The point shown already is let go.
+    if (mark) now.picked = now.picked === Number(mark.dataset.point) ? -1 : Number(mark.dataset.point);
+    else if (what === "shut") now.picked = -1;
     else if (what === "log") now.log = !now.log;
-    else if (what === "near") now.near = now.near ? null : near;
-    else return;
-    if (what) e.target.setAttribute("aria-pressed", Boolean(now[what]));
+    else if (what === "wider" || what === "nearer") {
+      now.look += what === "nearer" ? 1 : -1;
+      // The best point is in one of the maps.
+      now.slice = sliceOf(runs.points[runs.found.best]);
+      const slice = root.querySelector("[data-is=slice]");
+      if (slice) slice.value = now.slice;
+    } else return;
+    if (what === "log") e.target.setAttribute("aria-pressed", Boolean(now[what]));
     changed();
   });
-  let width = 0;
+  let size = "";
   new ResizeObserver(() => {
-    if (root.clientWidth === width) return;
-    width = root.clientWidth;
+    const next = [root.clientWidth, room(root)].join();
+    if (next === size) return;
+    size = next;
     draw();
   }).observe(root);
   root.redraw = draw;
@@ -128,7 +162,7 @@ function tableBlock(block, file, runs) {
 // A block as the visitor sees it.
 function blockHtml(block, files, onChange) {
   const root = document.createElement("div");
-  if (block.type === "text" || block.type === "result") {
+  if (isWords(block)) {
     root.className = block.type === "text" ? "words" : "words result";
     root.innerHTML = (block.type === "text" ? "" : "<h2>Висновок</h2>") + markdown(block.text);
     return root;
@@ -148,14 +182,75 @@ function blockHtml(block, files, onChange) {
   return root;
 }
 
-function showStudy(root, study) {
-  root.replaceChildren(...study.blocks.map((block) => blockHtml(block, study.files)));
+const isWords = (block) => block.type === "text" || block.type === "result";
+const narrow = matchMedia("(max-width: 900px)");
+
+// Puts the words of `study` into `root` and what they tell of into `pane`, the right part of the
+// page. In a narrow window all of it stands among the words.
+function showStudy(root, pane, study) {
+  const shown = study.blocks.filter((b) => !isWords(b));
+  const names = shown.map((b, i) => b.title || (shown.length > 1 ? `${BLOCKS[b.type]} ${i + 1}` : BLOCKS[b.type]));
+  const buttonHtml = (i) => `<button type="button" data-show="${i}">${escapeHtml(names[i])}</button>`;
+  const parts = shown.map((b) => blockHtml(b, study.files));
+  const places = [];
+  root.replaceChildren(...study.blocks.map((b) => {
+    if (isWords(b)) return blockHtml(b, study.files);
+    const place = document.createElement("div");
+    place.className = "place";
+    place.innerHTML = buttonHtml(places.length);
+    places.push(place);
+    return place;
+  }));
   // The files of runs that no block shows can only be taken.
   const apart = study.files.filter((f) => isRuns(f) && !study.blocks.some((b) => b.file === f.name));
-  if (!apart.length) return;
-  const links = document.createElement("p");
-  links.innerHTML = `Ще прогони: ${apart.map((f) => `<a href="${escapeHtml(studyAddress(f, true))}" download="${escapeHtml(f.name)}">${escapeHtml(f.name)}</a>`).join(", ")}`;
-  root.append(links);
+  if (apart.length) {
+    const links = document.createElement("p");
+    links.innerHTML = `Ще прогони: ${apart.map((f) => `<a href="${escapeHtml(studyAddress(f, true))}" download="${escapeHtml(f.name)}">${escapeHtml(f.name)}</a>`).join(", ")}`;
+    root.append(links);
+  }
+  pane.innerHTML = `<div class="canvas-bar"><div class="segments" role="group" aria-label="Графіки й таблиці">${shown.map((_, i) => buttonHtml(i)).join("")}</div>
+    <button type="button" class="icon" data-do="full"></button></div><div class="shown"></div>`;
+  const stage = pane.querySelector(".shown");
+  const { full, setFull } = fullWindow(pane, pane.querySelector("[data-do=full]"));
+
+  const show = (i) => {
+    parts.forEach((part, k) => { part.hidden = !narrow.matches && k !== i; });
+    for (const b of [...pane.querySelectorAll("[data-show]"), ...root.querySelectorAll("[data-show]")]) b.setAttribute("aria-pressed", Number(b.dataset.show) === i);
+    stage.scrollTop = 0;
+  };
+  // What the words being read tell of is shown. The line it is found by goes down with the page, so
+  // that the last one is reached too.
+  let read = 0;
+  const follow = () => {
+    const way = document.documentElement.scrollHeight - window.innerHeight;
+    if (narrow.matches || full() || way < 40) return;
+    const line = window.innerHeight * (0.35 + 0.65 * Math.min(window.scrollY / way, 1));
+    const next = Math.max(places.findLastIndex((p) => p.getBoundingClientRect().top < line), 0);
+    if (next !== read) show(read = next);
+  };
+  const lay = () => {
+    if (full()) setFull(false);
+    parts.forEach((part, i) => (narrow.matches ? places[i] : stage).append(part));
+    show(read);
+  };
+  const press = (e) => {
+    const b = e.target.closest("[data-show]");
+    if (b) show(Number(b.dataset.show));
+  };
+  pane.addEventListener("click", (e) => { if (e.target.closest("[data-do=full]")) setFull(!full()); else press(e); });
+  root.addEventListener("click", press);
+  const onKey = (e) => { if (e.key === "Escape" && full()) setFull(false); };
+  document.addEventListener("keydown", onKey);
+  window.addEventListener("scroll", follow, { passive: true });
+  narrow.addEventListener("change", lay);
+  leaveCanvas = () => {
+    document.removeEventListener("keydown", onKey);
+    window.removeEventListener("scroll", follow);
+    narrow.removeEventListener("change", lay);
+    if (full()) setFull(false);
+    leaveCanvas = () => {};
+  };
+  lay();
 }
 
 // What is under the pointer in any of the charts.

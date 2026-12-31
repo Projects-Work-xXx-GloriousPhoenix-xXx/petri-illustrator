@@ -13,11 +13,14 @@ const ICONS = {
   full: "M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5",
   small: "M8 3v5H3M17 8h-5V3M12 17v-5h5M3 12h5v5",
   add: "M10 4v12M4 10h12",
+  close: "M5 5l10 10M15 5 5 15",
+  up: "M10 16.5V4M5 9l5-5 5 5",
+  down: "M10 3.5V16M5 11l5 5 5-5",
   enter: "M11 3h5v14h-5M3 10h9M8.5 6.5 12 10l-3.5 3.5",
   leave: "M9 3H4v14h5M8 10h9M13.5 6.5 17 10l-3.5 3.5",
 };
-const icon = (path) =>
-  `<svg viewBox="0 0 20 20" width="1.25rem" height="1.25rem" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+const icon = (path, size = "1.25rem") =>
+  `<svg viewBox="0 0 20 20" width="${size}" height="${size}" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
 
 // The program fills a drawing's whole background; without it the grid shows between the elements,
 // and they keep their own fill.
@@ -90,6 +93,24 @@ function canvasHtml(t, s) {
 
 let leaveCanvas = () => {};
 
+// The button `button` spreads `root`, the right part of a task, over the whole window; `then` is
+// called after each change.
+function fullWindow(root, button, then = () => {}) {
+  const full = () => root.classList.contains("full");
+  const setFull = (on) => {
+    root.classList.toggle("full", on);
+    document.body.classList.toggle("still", on);
+    for (const e of [document.getElementById("top"), ...document.querySelectorAll(".about, .rest")]) e.inert = on;
+    const title = on ? "Згорнути (Esc)" : "На весь екран";
+    button.innerHTML = icon(on ? ICONS.small : ICONS.full);
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    then();
+  };
+  setFull(false);
+  return { full, setFull };
+}
+
 function startCanvas(t, s) {
   const root = document.getElementById("canvas");
   const stage = root.querySelector(".stage");
@@ -145,18 +166,7 @@ function startCanvas(t, s) {
   img.addEventListener("load", () => { if (fitted) fit(); else draw(); img.style.visibility = ""; });
   img.addEventListener("error", () => { stage.querySelector("p").hidden = false; });
 
-  const full = () => root.classList.contains("full");
-  const setFull = (on) => {
-    root.classList.toggle("full", on);
-    document.body.classList.toggle("still", on);
-    for (const e of [document.getElementById("top"), ...document.querySelectorAll(".about, .rest")]) e.inert = on;
-    const title = on ? "Згорнути (Esc)" : "На весь екран";
-    part("full").innerHTML = icon(on ? ICONS.small : ICONS.full);
-    part("full").title = title;
-    part("full").setAttribute("aria-label", title);
-    fit();
-  };
-  setFull(false);
+  const { full, setFull } = fullWindow(root, part("full"), fit);
 
   root.addEventListener("click", (e) => {
     const button = e.target.closest("button");
