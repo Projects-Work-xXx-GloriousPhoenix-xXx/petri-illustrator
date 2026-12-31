@@ -53,7 +53,7 @@ function studyForm(old) {
         ${nameField(keyOf(quantityOf(runs, b.quantity)), "Назва величини для читача")}${caption}<small>Величину, логарифм і точку з розподілом можна вибрати просто в перегляді: з ними графік і відкриється.</small>`;
     }
     return `<div class="row">${fileSelect}${set("rows", "Скільки рядків", `<input type="number" min="1" max="1000" value="${b.rows || 10}">`)}</div>
-      <div class="columns">${(b.quantities || []).map((key) => `<button type="button" class="chip" data-column="${escapeHtml(key)}" title="Прибрати стовпець">${escapeHtml(quantityTitle(quantityOf(runs, key)))} ×</button>`).join("")}
+      <div class="columns">${(b.quantities || []).map((key) => `<button type="button" class="chip" data-column="${escapeHtml(key)}" title="Прибрати стовпець">${escapeHtml(quantityTitle(quantityOf(runs, key)))} ${icon(ICONS.close, "0.8rem")}</button>`).join("")}
         <select data-set="column" aria-label="Додати стовпець"><option value="">＋ Стовпець</option>${quantities()}</select></div>
       ${b.quantities?.length ? `<div class="row">${b.quantities.map((key, i) => nameField(key, `Назва стовпця ${i + 1}`)).join("")}</div>` : ""}
       <small>Рядки впорядковано за першим стовпцем, від більшого.</small>${caption}`;
@@ -64,16 +64,16 @@ function studyForm(old) {
     part("study-files").innerHTML = files.map((f, i) => {
       const runs = known.get(f);
       return `<span class="file">${escapeHtml(f.name)}${runs ? ` <small>${runs.parameters.length ? `${escapeHtml(runs.parameters.join(", "))}: ${runs.points.length}` : "без параметрів"}</small>` : ""}
-        <button type="button" class="quiet danger" data-drop="${i}" aria-label="Прибрати ${escapeHtml(f.name)}">✕</button></span>`;
+        <button type="button" class="quiet danger" data-drop="${i}" aria-label="Прибрати ${escapeHtml(f.name)}">${icon(ICONS.close, "1rem")}</button></span>`;
     }).join("");
     part("blocks").replaceChildren(...blocks.map((b, i) => {
       const card = document.createElement("div");
       card.className = "block";
       card.innerHTML = `<div class="block-head"><span class="handle" draggable="true" title="Перетягніть, щоб переставити" aria-hidden="true">⠿</span><strong>${BLOCKS[b.type]}</strong>
         <span class="block-buttons"><button type="button" class="link" data-do="view" aria-pressed="${open.has(b)}">Перегляд</button>
-          <button type="button" class="icon" data-do="up" aria-label="Вище" title="Вище"${i ? "" : " disabled"}>↑</button>
-          <button type="button" class="icon" data-do="down" aria-label="Нижче" title="Нижче"${i < blocks.length - 1 ? "" : " disabled"}>↓</button>
-          <button type="button" class="icon danger" data-do="remove" aria-label="Прибрати блок" title="Прибрати блок">✕</button></span></div><div class="fields"></div>`;
+          <button type="button" class="icon" data-do="up" aria-label="Вище" title="Вище"${i ? "" : " disabled"}>${icon(ICONS.up, "1rem")}</button>
+          <button type="button" class="icon" data-do="down" aria-label="Нижче" title="Нижче"${i < blocks.length - 1 ? "" : " disabled"}>${icon(ICONS.down, "1rem")}</button>
+          <button type="button" class="icon danger" data-do="remove" aria-label="Прибрати блок" title="Прибрати блок">${icon(ICONS.close, "1rem")}</button></span></div><div class="fields"></div>`;
       const fields = card.querySelector(".fields");
       if (open.has(b)) fields.append(blockHtml(b, files, (now) => Object.assign(b, now)));
       else fields.innerHTML = fieldsHtml(b);

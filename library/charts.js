@@ -164,6 +164,7 @@ function lineChart(runs, q, { picked, look, name }, width, tall) {
   const Y = (v) => T + (1 - (v - low) / (top - low)) * (height - T - B);
   let out = "";
   const levels = roundNumbers(low, top, 6);
+  out += `<rect class="frame" x="${L}" y="${T}" width="${width - L - R}" height="${height - T - B}"/>`;
   for (const v of levels) out += `<line class="grid" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/>${textAt("tick", L - 7, Y(v) + 4, "end", valueText(v, levels[1] - levels[0]))}`;
   const places = (width - L) / 48;
   for (const v of all.length <= places ? all.map((c) => c.x) : roundNumbers(x0, x1, places)) out += textAt("tick", X(v), height - B + 16, "middle", valueText(v, looks[look][0]));

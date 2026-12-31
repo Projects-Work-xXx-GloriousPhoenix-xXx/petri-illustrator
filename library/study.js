@@ -81,7 +81,7 @@ function chartBlock(block, file, runs, onChange = () => {}) {
       spread.innerHTML = `<p class="muted">Натисніть точку, щоб побачити розподіл часу в ній.</p>`;
       return;
     }
-    spread.innerHTML = `<button type="button" class="icon shut" data-do="shut" title="Сховати розподіл" aria-label="Сховати розподіл"><span aria-hidden="true">×</span></button><p><strong>Розподіл часу</strong><br><span class="muted">${escapeHtml(pointText(runs, point))}</span></p><div class="bars"></div>
+    spread.innerHTML = `<button type="button" class="icon shut" data-do="shut" title="Сховати розподіл" aria-label="Сховати розподіл">${icon(ICONS.close, "1rem")}</button><p><strong>Розподіл часу</strong><br><span class="muted">${escapeHtml(pointText(runs, point))}</span></p><div class="bars"></div>
       <p class="muted">Маркерів: ${times.count.toLocaleString("uk")}, відхилення ${shortNumber(times.deviation)}, від ${shortNumber(times.least)} до ${shortNumber(times.most)}</p>`;
     const bars = spread.querySelector(".bars");
     bars.innerHTML = histogram(times, bars.clientWidth, room(bars));
