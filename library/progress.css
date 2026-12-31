@@ -1,0 +1,34 @@
+/* The progress: the shares of the sections, and the plan as cells */
+.shares { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; margin: 1.25rem 0 1rem; }
+.share {
+  display: grid; gap: 0.5rem; padding: 0.9rem 1.1rem; font: inherit; color: inherit; text-align: left; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+.share:hover { border-color: var(--accent); }
+.share-head { display: flex; justify-content: space-between; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.share-bar { display: flex; height: 0.55rem; background: var(--raised); border-radius: 5px; overflow: hidden; }
+.share-bar i { background: var(--series); }
+.share-bar .near, .cell.near { background: repeating-linear-gradient(135deg, var(--accent-soft) 0 5px, transparent 5px 10px); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; margin: 0; font-size: 0.9rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 0.5rem; }
+.legend .cell { width: 1.5rem; height: 1rem; min-height: 0; padding: 0; border-radius: 4px; }
+.plan { scroll-margin-top: var(--bar); padding-top: 1.75rem; }
+.plan h2 { font-size: 1.3rem; }
+.plan h3 { margin: 1rem 0 0.5rem; font-size: 1rem; }
+.cells { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.5rem; }
+.cell {
+  display: flex; flex-direction: column; gap: 0.15rem; height: 100%; min-height: 5.25rem; padding: 0.5rem 0.7rem;
+  color: var(--muted); text-decoration: none; font-size: 0.85rem; line-height: 1.35;
+  border: 1px solid var(--line); border-radius: 8px;
+}
+a.cell:hover { border-color: var(--accent); }
+.cell-head { display: flex; align-items: center; gap: 0.3rem; font-size: 1rem; }
+.cell-head b { margin-right: auto; }
+.cell-title { overflow-wrap: break-word; }
+.cell-note { margin-top: auto; font-size: 0.78rem; }
+.cell.done { color: var(--text); background: var(--accent-soft); border-color: var(--accent); }
+.cell.done .cell-head { color: var(--accent); }
+.cell.near { border: 1px dashed var(--accent); }
+.cell.near .cell-head, .cell.near .cell-note { color: var(--accent); }
+.cell.aside { background: var(--raised); border-color: transparent; }
+@media (max-width: 420px) { .cells { grid-template-columns: repeat(2, 1fr); } }
