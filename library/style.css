@@ -327,6 +327,8 @@ figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap
 .chart text { pointer-events: none; }
 .chart .tick { fill: var(--muted); }
 .chart .axis { fill: var(--text); }
+.chart .end { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.chart .end-text { fill: var(--text); }
 .chart .frame { fill: none; stroke: var(--line); }
 .chart .grid { stroke: var(--line); stroke-width: 1; opacity: 0.5; }
 .plot .mark { cursor: pointer; }

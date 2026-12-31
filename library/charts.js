@@ -150,7 +150,11 @@ function lineChart(runs, q, { picked, look, name }, width, tall) {
   const all = runs.points.map((p, i) => ({ i, x: p.at[0] ?? 0, of: q.known[i] }))
     .filter((c) => c.of.runs && c.x >= from && c.x <= to && runs.points[c.i].areas.some((steps) => seenAt(steps, looks[look])));
   if (!all.length) return "";
-  const [L, T, R, B] = [66, 12, 10, 42];
+  // The least and the greatest of the points at a look are told at the right, beyond the frame.
+  const means = all.map((c) => c.of.mean);
+  const ends = looks.length > 1 && all.length > 1 ? [["макс.", Math.max(...means)], ["мін.", Math.min(...means)]] : [];
+  const wide = width > 520;
+  const [L, T, R, B] = [66, 12, ends.length ? (wide ? 84 : 48) : 10, 42];
   const height = tall || Math.round(Math.min(Math.max(width * 0.55, 250), 420));
   const [x0, x1] = [Math.min(...all.map((c) => c.x)), Math.max(...all.map((c) => c.x))];
   const pad = (x1 - x0 || 1) * 0.05;
@@ -167,9 +171,23 @@ function lineChart(runs, q, { picked, look, name }, width, tall) {
   out += `<rect class="frame" x="${L}" y="${T}" width="${width - L - R}" height="${height - T - B}"/>`;
   for (const v of levels) out += `<line class="grid" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/>${textAt("tick", L - 7, Y(v) + 4, "end", valueText(v, levels[1] - levels[0]))}`;
   const places = (width - L) / 48;
-  for (const v of all.length <= places ? all.map((c) => c.x) : roundNumbers(x0, x1, places)) out += textAt("tick", X(v), height - B + 16, "middle", valueText(v, looks[look][0]));
+  // Long values are left out where they would run into the one before.
+  let free = -Infinity;
+  for (const v of all.length <= places ? all.map((c) => c.x) : roundNumbers(x0, x1, places)) {
+    const text = valueText(v, looks[look][0]);
+    const half = text.length * 3.4;
+    if (X(v) - half < free) continue;
+    free = X(v) + half + 6;
+    out += textAt("tick", X(v), height - B + 16, "middle", text);
+  }
   if (runs.parameters.length) out += textAt("axis", (L + width - R) / 2, height - 6, "middle", runs.parameters[0]);
   out += uprightName((T + height - B) / 2, name || KINDS[q.kind][0]);
+  // Where the two are nearly the same their texts stand apart.
+  const apart = ends.length ? Math.max(14 - (Y(ends[1][1]) - Y(ends[0][1])), 0) / 2 : 0;
+  ends.forEach(([name, v], k) => {
+    out += `<line class="end" x1="${L}" x2="${width - R}" y1="${Y(v)}" y2="${Y(v)}"/>${
+      textAt("end-text", width - R + 6, Y(v) + 4 + (k ? apart : -apart), "start", `${wide ? `${name} ` : ""}${shortNumber(v)}`)}`;
+  });
   out += `<polyline class="line" points="${all.map((c) => `${X(c.x)},${Y(c.of.mean)}`).join(" ")}"/>`;
   const reach = Math.max(...all.slice(1).map((c, k) => X(c.x) - X(all[k].x)), 12);
   for (const { i, x, of } of all) {
