@@ -2,7 +2,7 @@
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .plan { display: grid; gap: 1rem; }
 .plan-part {
-  display: grid; grid-template-columns: 13rem 1fr; gap: 1rem 2.5rem; padding: 1.4rem 1.6rem;
+  display: grid; grid-template-columns: 11rem 1fr; gap: 1rem 2.25rem; padding: 1.4rem 1.6rem;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
 }
 .plan-part h2 { margin: 0; font-size: 1.15rem; }
@@ -10,13 +10,8 @@
 .done-of b { color: var(--text); font-size: 2.4rem; font-weight: 600; line-height: 1.15; }
 .share { display: block; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
 .share i { display: block; height: 100%; background: var(--accent); }
-.groups { display: grid; gap: 0.9rem; align-content: center; }
-.group { display: flex; gap: 0.5rem 1rem; }
-.group h3 { flex: 0 0 6.5rem; margin: 0; font-size: 0.9rem; font-weight: 400; color: var(--muted); line-height: 2.4rem; }
+.rows { display: grid; gap: 0.6rem; align-content: center; }
 .tiles { display: flex; flex-wrap: wrap; gap: 0.3rem 0.15rem; }
-/* The labs are few: beside each other. */
-#plan-labs .groups { display: flex; flex-wrap: wrap; justify-content: start; align-items: center; gap: 0.9rem 3rem; }
-#plan-labs .group + .group h3 { flex-basis: auto; }
 .tile {
   width: 2.5rem; height: 2.4rem; padding: 0; display: grid; place-items: center; font: inherit; font-size: 0.84rem;
   font-variant-numeric: tabular-nums; text-decoration: none; cursor: default;
@@ -40,9 +35,11 @@ a.tile.done:hover { filter: brightness(1.12); }
 .sign .tile { width: 1.4rem; height: 1.2rem; border-radius: 4px; }
 @media (max-width: 760px) {
   .plan-part { grid-template-columns: 1fr; padding: 1.1rem; }
-  .group { flex-direction: column; }
-  .group h3 { flex: none; line-height: 1.4; }
   .tiles { gap: 0.35rem; }
-  #plan-labs .groups { gap: 0.9rem 1.5rem; }
   .told { padding: 0.6rem 1.1rem; }
+}
+/* The longest row, 34 places of the exam, fits in one line; the tiles of all rows are as wide. */
+@media (min-width: 85em) {
+  .tiles { display: grid; grid-template-columns: repeat(34, minmax(0, 2.5rem)); }
+  .tiles .tile { width: auto; }
 }

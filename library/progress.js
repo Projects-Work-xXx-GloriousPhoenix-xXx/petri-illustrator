@@ -14,13 +14,9 @@ function loadPlan() {
 const placesOf = (t) => (t.section === "exam" ? t.tickets : t.section === "labs" ? labPlaces(t).map((p) => p.join("."))
   : t.level && t.number ? [`${t.level}${t.number}`] : []);
 
-// How a section's cells lie in rows, each with a name; the exam's in one, by the tickets.
+// The coursework lies in a row for each level, the easy one first; the rest in one row.
 const LEVELS = ["D", "B", "A"];
-const planGroups = {
-  labs: (mark) => [Number(mark.split(".")[0]), `Лабораторна ${mark.split(".")[0]}`],
-  coursework: (mark) => [LEVELS.indexOf(mark[0]), `Рівень ${mark[0]}`],
-  exam: () => [0, ""],
-};
+const rowOf = (section, mark) => (section.id === "coursework" ? LEVELS.indexOf(mark[0]) : 0);
 const byMark = (a, b) => a.mark.localeCompare(b.mark, "en", { numeric: true });
 
 // The cells of a section: the plan's places, and those of tasks the plan does not tell of.
@@ -67,17 +63,15 @@ async function showProgress() {
     const cells = planCells(section, plan, tasks);
     const counted = cells.filter((c) => c.counted).length;
     const done = cells.filter((c) => c.task).length;
-    const groups = new Map();
+    const rows = new Map();
     for (const c of cells) {
-      const [order, name] = planGroups[section.id](c.mark);
-      if (!groups.has(order)) groups.set(order, { name, tiles: "" });
-      groups.get(order).tiles += tileHtml(c, all.push(c) - 1);
+      const row = rowOf(section, c.mark);
+      rows.set(row, (rows.get(row) || "") + tileHtml(c, all.push(c) - 1));
     }
     return `<section class="plan-part" id="plan-${section.id}">
       <div><h2>${section.short}</h2><p class="done-of"><b>${done}</b> з ${counted}</p>
         <span class="share"><i style="width:${counted ? (100 * done) / counted : 0}%"></i></span></div>
-      <div class="groups">${[...groups].sort((a, b) => a[0] - b[0]).map(([, g]) =>
-        `<div class="group">${g.name ? `<h3>${escapeHtml(g.name)}</h3>` : ""}<div class="tiles">${g.tiles}</div></div>`).join("")}</div>
+      <div class="rows">${[...rows].sort((a, b) => a[0] - b[0]).map(([, tiles]) => `<div class="tiles">${tiles}</div>`).join("")}</div>
     </section>`;
   });
   view.innerHTML = `<h1 class="unseen">Прогрес</h1><div class="plan">${parts.join("")}</div>
