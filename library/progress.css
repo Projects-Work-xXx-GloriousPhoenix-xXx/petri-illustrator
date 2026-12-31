@@ -10,10 +10,10 @@
 .done-of b { color: var(--text); font-size: 2.4rem; font-weight: 600; line-height: 1.15; }
 .share { display: block; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
 .share i { display: block; height: 100%; background: var(--accent); }
-.rows { display: grid; gap: 0.6rem; align-content: center; }
-.tiles { display: flex; flex-wrap: wrap; gap: 0.3rem 0.15rem; }
+.rows { display: grid; gap: 0.5rem; align-content: center; }
+.tiles { display: flex; flex-wrap: wrap; gap: 0.2rem; }
 .tile {
-  width: 2.5rem; height: 2.4rem; padding: 0; display: grid; place-items: center; font: inherit; font-size: 0.84rem;
+  width: 2.5rem; aspect-ratio: 1; padding: 0; display: grid; place-items: center; font: inherit; font-size: 0.84rem;
   font-variant-numeric: tabular-nums; text-decoration: none; cursor: default;
   color: var(--muted); background: var(--raised); border: 1px solid transparent; border-radius: 6px;
 }
@@ -32,7 +32,7 @@ a.tile.done:hover { filter: brightness(1.12); }
 }
 .told b { color: var(--accent); margin-right: -0.6rem; }
 .sign { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.9rem; }
-.sign .tile { width: 1.4rem; height: 1.2rem; border-radius: 4px; }
+.sign .tile { width: 1.25rem; border-radius: 4px; }
 @media (max-width: 760px) {
   .plan-part { grid-template-columns: 1fr; padding: 1.1rem; }
   .tiles { gap: 0.35rem; }
