@@ -214,10 +214,15 @@ a.card-title:focus-visible::after { outline: 2px solid var(--accent); outline-of
 @media (prefers-reduced-motion: reduce) { .glyph .runner, .heart path { animation: none !important; } }
 .lead { margin: 0.5rem 0 0; color: var(--muted); }
 /* A template's card: nothing opens by a click on it. */
-.still-card { min-height: 15rem; }
+.still-card, .still-card:has(.drawn) { min-height: 15rem; }
+.still-card:has(.drawn) .excerpt { -webkit-line-clamp: 6; }
+/* Its net is there as well, behind a button. */
+.thumb.drawn > img, .thumb:not(.drawn) > .glyph { display: none; }
+[data-theme="dark"] .by-day, :root:not([data-theme="dark"]) .by-night { display: none; }
+.theme[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .still-card:hover { border-color: var(--line); }
 h2.card-title { margin: 0; }
-.card-actions { display: flex; align-items: center; gap: 0.6rem; margin-top: auto; padding-top: 0.6rem; }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: auto; padding-top: 0.6rem; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
 .card-title { font-size: 1.15rem; font-weight: 600; line-height: 1.35; }
 

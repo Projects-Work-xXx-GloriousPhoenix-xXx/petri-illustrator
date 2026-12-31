@@ -44,12 +44,19 @@ function wholeTemplates(file) {
   });
 }
 
-// An SVG in an <img> cannot run scripts.
+// The places a template gets from outside are grey in its picture: here they are dashed, as in the
+// program.
+const dashed = (svg) => svg.replace(/(<circle [^>]*fill=")#c8c8c8"/g, '$1#ffffff" stroke-dasharray="5 4"');
+
+// An SVG in an <img> cannot run scripts. The style shows the one for the theme.
 const drawn = new Map();
 function pictureHtml(svg) {
   if (!svg) return "";
-  if (!drawn.has(svg)) drawn.set(svg, svgSource(svg));
-  return `<img src="${drawn.get(svg)}" alt="">`;
+  if (!drawn.has(svg)) {
+    const own = dashed(svg);
+    drawn.set(svg, `<img class="by-day" src="${svgSource(own)}" alt=""><img class="by-night" src="${svgSource(outlined(own))}" alt="">`);
+  }
+  return drawn.get(svg);
 }
 
 function saveFile(t) {
@@ -89,15 +96,17 @@ async function showTemplates() {
     const q = search.value.trim().toLowerCase();
     const shown = all.filter((t) => `${t.name} ${t.description}`.toLowerCase().includes(q));
     cards.innerHTML = shown.map((t) => {
+      const glyph = glyphHtml(t.glyph);
       const parts = t.file.templates.slice(0, -1).map((p) => p.name);
       return `<li><article class="card still-card">
-        <span class="thumb">${pictureHtml(t.picture)}</span>
+        <span class="thumb${glyph ? " drawn" : ""}">${glyph}${pictureHtml(t.picture)}</span>
         <span class="card-text">
           <h2 class="card-title">${escapeHtml(t.name)}</h2>
           <span class="excerpt">${escapeHtml(t.description)}</span>
           ${parts.length ? `<span class="muted">Разом із: ${parts.map(escapeHtml).join(", ")}</span>` : ""}
           <span class="card-actions">
             <button type="button" class="button" data-save="${all.indexOf(t)}">Завантажити</button>
+            ${glyph && t.picture ? `<button type="button" class="theme" data-net aria-pressed="false">Схема</button>` : ""}
             ${session.get() ? `<a class="link" href="#/templates/${encodeURIComponent(t.name)}">Змінити</a>` : ""}
           </span>
         </span></article></li>`;
@@ -106,8 +115,11 @@ async function showTemplates() {
   };
   search.addEventListener("input", draw);
   cards.addEventListener("click", (e) => {
-    const button = e.target.closest("[data-save]");
-    if (button) saveFile(all[button.dataset.save]);
+    const button = e.target.closest("[data-save], [data-net]");
+    if (!button) return;
+    if (button.dataset.save) return saveFile(all[button.dataset.save]);
+    const net = button.closest(".card").querySelector(".thumb").classList.toggle("drawn");
+    button.setAttribute("aria-pressed", !net);
   });
   draw();
 }
@@ -149,10 +161,16 @@ async function showTemplateEditor(name) {
         <div>
           ${old ? "" : `<label class="check"><input type="checkbox" data-take="${i}" checked>${escapeHtml(t.name)}${known ? " (замінить наявний)" : ""}</label>`}
           <label>Опис<textarea data-about="${i}" rows="4">${escapeHtml(known ? known.description : "")}</textarea></label>
+          <div class="glyph-form"><label>Значок<textarea data-glyph="${i}" rows="4" spellcheck="false" placeholder="line 4,22 22,22 38,10&#10;dot 4,22 38,10">${escapeHtml(known?.glyph || "")}</textarea>
+            <small>Як у задачі: line – лінія, dot і big – позиції, run – шлях маркера.</small></label>
+            <span class="glyph-shown">${glyphHtml(known?.glyph)}</span></div>
         </div></div>`;
     }).join("");
   };
   if (old) show([old]);
+  chosen.addEventListener("input", (e) => {
+    if (e.target.dataset.glyph) e.target.closest(".glyph-form").querySelector(".glyph-shown").innerHTML = glyphHtml(e.target.value);
+  });
   document.getElementById("file")?.addEventListener("change", async (e) => {
     const error = form.querySelector(".error");
     error.textContent = "";
@@ -170,10 +188,15 @@ async function showTemplateEditor(name) {
     busy(form, async () => {
       if (!session.get()) throw new Error("Час входу минув. Скопіюйте незбережений текст і увійдіть знову");
       const about = (i) => chosen.querySelector(`[data-about="${i}"]`).value.trim();
+      const glyphs = found.map((_, i) => chosen.querySelector(`[data-glyph="${i}"]`).value.trim());
+      glyphs.forEach(readGlyph);
+      // A database without the column (upgrade-6-template-glyphs.sql) saves the rest.
+      const withGlyphs = glyphs.some(Boolean) || all.some((t) => t.glyph);
+      const glyph = (i) => (withGlyphs ? { glyph: glyphs[i] } : {});
       if (old) {
-        await changed(request(templateAddress(old.name), json("PATCH", { description: about(0) }, WANTED)));
+        await changed(request(templateAddress(old.name), json("PATCH", { description: about(0), ...glyph(0) }, WANTED)));
       } else {
-        const rows = found.map((t, i) => ({ ...t, description: about(i) }))
+        const rows = found.map((t, i) => ({ ...t, description: about(i), ...glyph(i) }))
           .filter((_, i) => chosen.querySelector(`[data-take="${i}"]`).checked);
         if (!rows.length) throw new Error("Немає що зберігати: виберіть файл і шаблони в ньому");
         await changed(request("/rest/v1/library_templates",
