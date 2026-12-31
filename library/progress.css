@@ -1,0 +1,40 @@
+/* The page of the progress: a panel for each section, its share on the left, its places as tiles */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.plan { display: grid; gap: 1rem; }
+.plan-part {
+  display: grid; grid-template-columns: 11rem 1fr; gap: 1rem 2.25rem; padding: 1.4rem 1.6rem;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+.plan-part h2 { margin: 0; font-size: 1.15rem; }
+.done-of { margin: 0.1rem 0 0.7rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.done-of b { color: var(--text); font-size: 2.4rem; font-weight: 600; line-height: 1.15; }
+.share { display: block; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+.share i { display: block; height: 100%; background: var(--accent); }
+.rows { display: grid; gap: 0.7rem; align-content: center; }
+.tiles { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.tile {
+  width: 2.75rem; aspect-ratio: 1; padding: 0; display: grid; place-items: center; font: inherit; font-size: 0.92rem;
+  font-variant-numeric: tabular-nums; text-decoration: none; cursor: default;
+  color: var(--muted); background: var(--raised); border: 1px solid transparent; border-radius: 6px;
+}
+a.tile { cursor: pointer; }
+.tile.done { color: var(--on-accent); background: var(--accent); font-weight: 650; }
+.tile.studied { box-shadow: inset 0 -4px 0 color-mix(in srgb, var(--on-accent) 45%, transparent); }
+.tile.near { color: var(--accent); background: none; border: 1px dashed; }
+.tile.aside { opacity: 0.45; }
+button.tile:hover, a.tile.near:hover { border-color: var(--accent); border-style: solid; }
+a.tile.done:hover { filter: brightness(1.12); }
+/* What the tile pointed at is; the signs when there is none. */
+.told {
+  position: sticky; bottom: 0.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.4rem;
+  min-height: 3.25rem; margin: 1rem 0 0; padding: 0.6rem 1.6rem; font-size: 0.95rem;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+}
+.told b { color: var(--accent); margin-right: -0.6rem; }
+.sign { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.9rem; }
+.sign .tile { width: 1.25rem; border-radius: 4px; }
+@media (max-width: 760px) {
+  .plan-part { grid-template-columns: 1fr; padding: 1.1rem; }
+  .tiles { gap: 0.35rem; }
+  .told { padding: 0.6rem 1.1rem; }
+}

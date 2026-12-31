@@ -3,7 +3,7 @@
 // store.js reads the tasks; glyph.js has their small drawings and the hearts;
 // study.js shows the studies, runs.js reads the results of runs for them and charts.js draws these;
 // blocks.js is the form of a study; edit.js has the editor's pages; canvas.js shows the drawings;
-// templates.js has the pages of the templates.
+// templates.js has the pages of the templates; progress.js tells how much of the plan is solved.
 "use strict";
 
 const view = document.getElementById("view");
@@ -111,7 +111,8 @@ const sections = document.getElementById("sections");
 function showSections(active, tasks, templates) {
   sections.innerHTML = SECTIONS.map((s) => `<a href="#/${s.id}"${s === active ? ` aria-current="true"` : ""}>${s.short}${
     tasks ? ` <span class="count">${tasks.filter((t) => sectionOf(t) === s).length}</span>` : ""}</a>`).join("") +
-    `<a class="apart" href="#/templates"${active === "templates" ? ` aria-current="true"` : ""}>Шаблони${
+    `<a class="apart" href="#/progress"${active === "progress" ? ` aria-current="true"` : ""}>Прогрес</a>
+    <a href="#/templates"${active === "templates" ? ` aria-current="true"` : ""}>Шаблони${
       templates === undefined ? "" : ` <span class="count">${templates}</span>`}</a>`;
 }
 showSections();
@@ -333,6 +334,7 @@ async function route() {
     else if (id === "edit") await showEditor(more, part);
     else if (id === "new-template") await showTemplateEditor();
     else if (id === "templates") await (more ? showTemplateEditor(more) : showTemplates());
+    else if (id === "progress") await showProgress();
     else if (id && !section) await showTask(id, more, part);
     else {
       ask(section || SECTIONS[0], more);
