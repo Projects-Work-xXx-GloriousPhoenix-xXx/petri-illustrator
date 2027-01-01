@@ -37,7 +37,7 @@ function runsOf(file) {
 
 // What the visitor may switch between: the quantity of the block, and those the series was run for.
 const choicesOf = (runs, key) => runs.quantities.filter((q) => keyOf(q) === key ||
-  runs.setup.columns.some((c) => c.kind === q.kind && c.of === q.of && (q.colour === c.colour || isTime(q))));
+  runs.setup.columns.some((c) => c.kind === q.kind && c.of === q.of && !c.one_copy === !q.one_copy && (q.colour === c.colour || isTime(q))));
 const optionsHtml = (all, chosen) => all.map(([value, text]) =>
   `<option value="${escapeHtml(value)}"${value === chosen ? " selected" : ""}>${escapeHtml(text)}</option>`).join("");
 
