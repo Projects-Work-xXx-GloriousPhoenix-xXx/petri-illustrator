@@ -19,7 +19,11 @@
 }
 a.tile { cursor: pointer; }
 .tile.done { color: var(--on-accent); background: var(--accent); font-weight: 650; }
-.tile.studied { box-shadow: inset 0 -4px 0 color-mix(in srgb, var(--on-accent) 45%, transparent); }
+.tile.studied {
+  --strip: color-mix(in srgb, var(--on-accent) 45%, transparent);
+  background: linear-gradient(var(--strip) 0 0) 0 100% / var(--studied, 100%) 4px no-repeat border-box var(--accent);
+}
+.sign .part { --studied: 50%; }
 .tile.near { color: var(--accent); background: none; border: 1px dashed; }
 .tile.aside { opacity: 0.45; }
 button.tile:hover, a.tile.near:hover { border-color: var(--accent); border-style: solid; }
