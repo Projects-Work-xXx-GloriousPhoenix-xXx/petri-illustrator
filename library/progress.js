@@ -36,24 +36,31 @@ function planCells(section, plan, tasks) {
   return cells.sort(byMark).map((p) => {
     const task = solved.get(`${section.id} ${p.mark}`);
     const near = !task && p.alike ? alike(p.alike) : null;
-    return { ...p, task, near, counted: Boolean(task) || !p.aside, study: Boolean(task?.solutions.some(hasStudy)) };
+    return { ...p, task, near, counted: Boolean(task) || !p.aside, studied: task ? task.solutions.filter(hasStudy).length : 0 };
   });
 }
 
 const stateOf = (c) => (c.task ? "done" : c.near ? "near" : c.aside ? "aside" : "open");
+// Of several solutions, how many have a study.
+const studyText = (c) => (!c.studied ? "" : c.studied === c.task.solutions.length ? "є дослідження"
+  : `дослідження є в ${c.studied} з ${c.task.solutions.length}`);
 const stateText = (c) => (c.task
-  ? ["розв'язано", several(c.task) && solutionsText(c.task), c.study && "є дослідження"].filter(Boolean).join(", ")
+  ? ["розв'язано", several(c.task) && solutionsText(c.task), studyText(c)].filter(Boolean).join(", ")
   : c.near ? `є схожа задача – ${c.alike}` : c.aside ? `не рахується – ${c.aside}` : "ще не розв'язано");
 
+// The strip under a tile is as long as the part of its solutions that have a study.
+const shareOf = (c) => c.studied / (c.task?.solutions.length || 1);
 // A tile has only its mark; the line under the plan tells the rest of the one pointed at.
 function tileHtml(c, i) {
   const to = c.task || c.near;
-  const told = `class="tile ${stateOf(c)}${c.study ? " studied" : ""}" data-cell="${i}"
+  const share = shareOf(c);
+  const told = `class="tile ${stateOf(c)}${share ? " studied" : ""}${share && share < 1 ? " part" : ""}" style="--studied:${100 * share}%" data-cell="${i}"
     aria-label="${escapeHtml(`${c.mark}. ${c.title}: ${stateText(c)}`)}"`;
   return to ? `<a ${told} href="#/${encodeURIComponent(to.id)}">${escapeHtml(c.mark)}</a>`
     : `<button type="button" ${told}>${escapeHtml(c.mark)}</button>`;
 }
-const LEGEND = [["done", "розв'язано"], ["done studied", "є й дослідження"], ["near", "є схожа задача"],
+const LEGEND = [["done", "розв'язано"], ["done studied", "є й дослідження"],
+  ["done studied part", "дослідження не в усіх розв'язків"], ["near", "є схожа задача"],
   ["open", "ще ні"], ["aside", "не рахується: модель не потрібна"]]
   .map(([kind, text]) => `<span class="sign"><i class="tile ${kind}"></i>${text}</span>`).join("");
 
