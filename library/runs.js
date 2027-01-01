@@ -131,9 +131,13 @@ function quantityName(net, q) {
   const way = isTime(q) && net.token_times[q.of];
   const name = way ? way.name || `${place(way.from)} → ${place(way.to)}`
     : list === net.places ? place(q.of) : nodeName(list, net.objects, q.of);
-  return q.colour === null ? name : `${name}, ${q.colour ? net.colours[q.colour - 1].name : "звичайні"}`;
+  const told = [name];
+  if (q.colour !== null) told.push(q.colour ? net.colours[q.colour - 1].name : "звичайні");
+  if (q.one_copy) told.push("одна копія");
+  return told.join(", ");
 }
-const keyOf = (q) => `${q.kind} ${q.of} ${q.colour ?? "all"}`;
+// Of one copy of an object ×N, if so told, else of all of them together.
+const keyOf = (q) => `${q.kind} ${q.of} ${q.colour ?? "all"}${q.one_copy ? " one" : ""}`;
 const quantityOf = (runs, key) => runs.quantities.find((q) => keyOf(q) === key) || runs.quantities.find((q) => q.kind === runs.setup.columns[0]?.kind && q.of === runs.setup.columns[0].of) || runs.quantities[0];
 const quantityTitle = (q) => `${KINDS[q.kind][0]}: ${q.name}`;
 
