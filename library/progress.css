@@ -19,10 +19,14 @@
 }
 a.tile { cursor: pointer; }
 .tile.done { color: var(--on-accent); background: var(--accent); font-weight: 650; }
-.tile.studied {
-  --strip: color-mix(in srgb, var(--on-accent) 45%, transparent);
-  background: linear-gradient(var(--strip) 0 0) 0 100% / var(--studied, 100%) 4px no-repeat border-box var(--accent);
+.tile.studied { position: relative; overflow: hidden; border: 0; }
+.tile.studied::before, .tile.part::after {
+  content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--studied, 100%);
+  background: color-mix(in srgb, var(--on-accent) 45%, transparent);
 }
+/* Of some of the solutions only: a round end, and a trace of the rest. */
+.tile.part::before { border-radius: 0 2px 2px 0; }
+.tile.part::after { width: 100%; opacity: 0.4; }
 .sign .part { --studied: 50%; }
 .tile.near { color: var(--accent); background: none; border: 1px dashed; }
 .tile.aside { opacity: 0.45; }

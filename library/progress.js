@@ -49,11 +49,12 @@ const stateText = (c) => (c.task
   : c.near ? `є схожа задача – ${c.alike}` : c.aside ? `не рахується – ${c.aside}` : "ще не розв'язано");
 
 // The strip under a tile is as long as the part of its solutions that have a study.
-const strip = (c) => (c.studied ? ` style="--studied:${(100 * c.studied) / c.task.solutions.length}%"` : "");
+const shareOf = (c) => c.studied / (c.task?.solutions.length || 1);
 // A tile has only its mark; the line under the plan tells the rest of the one pointed at.
 function tileHtml(c, i) {
   const to = c.task || c.near;
-  const told = `class="tile ${stateOf(c)}${c.studied ? " studied" : ""}"${strip(c)} data-cell="${i}"
+  const share = shareOf(c);
+  const told = `class="tile ${stateOf(c)}${share ? " studied" : ""}${share && share < 1 ? " part" : ""}" style="--studied:${100 * share}%" data-cell="${i}"
     aria-label="${escapeHtml(`${c.mark}. ${c.title}: ${stateText(c)}`)}"`;
   return to ? `<a ${told} href="#/${encodeURIComponent(to.id)}">${escapeHtml(c.mark)}</a>`
     : `<button type="button" ${told}>${escapeHtml(c.mark)}</button>`;
